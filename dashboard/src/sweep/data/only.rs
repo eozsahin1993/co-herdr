@@ -10,7 +10,7 @@ use crate::sweep::logic::Only;
 use crate::system::is_nothing;
 use sha2::{Digest, Sha256};
 use std::cell::OnceCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
@@ -148,14 +148,14 @@ impl Elsewhere<'_> {
     fn needed(&self, folder: &Path, inside: &Inside) -> Vec<PathBuf> {
         let can_lend = |one: &&PathBuf| {
             let its = look(one, self.project);
-            *one != folder && !(its.repos.is_empty() && its.unsure.is_empty())
+            *one != folder && !(its.repos.is_empty() && its.half.is_empty() && its.unsure.is_empty())
         };
         let any = OnceCell::new();
-        let from = |git: &PathBuf| match self.sources(git) {
-            Ok(sources) => {
+        let from = |git: &PathBuf| match self.sources(git).and_then(|sources| Ok((sources, files_at(git)?))) {
+            Ok((sources, files)) => {
                 let from =
                     sources.into_iter().filter_map(|(from, _)| if let Source::Goes(git) = from { Some(git) } else { None });
-                from.chain(lent(git)).filter_map(|from| self.folder_of(&from).cloned()).collect::<Vec<_>>()
+                from.chain(lent(git)).chain(files).filter_map(|from| self.folder_of(&from).cloned()).collect::<Vec<_>>()
             }
             // Of one that can't be asked nobody can tell: it can be any of them that has a repository.
             Err(_) if can_keep_it_anywhere(git) => self.all.to_vec(),
@@ -175,28 +175,46 @@ impl Elsewhere<'_> {
     pub fn only_in(&self, folder: &Path) -> Found {
         let inside = look(folder, self.project);
         let needs = self.needed(folder, &inside);
-        let Inside { repos, mut trees, copies, lost, mut known, unsure, .. } = inside;
+        let Inside { repos, half, mut trees, copies, lost, mut known, unsure, .. } = inside;
         let mut found = Found { unsure, needs, ..Found::default() };
         let (mut passed, mut made_up, mut odd) = (HashSet::new(), HashSet::new(), HashSet::new());
         // Files can be in a place that only the settings of a repository name.
+        let (mut far, mut outside, mut nowhere) = (vec![], vec![], HashSet::new());
         for git in &repos {
-            // Of one without a plain name it's said below, and of one with odd settings too.
-            let Ok(its) = text(git).map(Stray::found) else { continue };
-            match its.files_at() {
-                Ok(at) => {
-                    let at = at.and_then(|at| fs::canonicalize(git.join(at)).ok());
-                    let at = at.filter(|at| at.is_dir() && at.starts_with(folder) && known.insert(at.clone()));
-                    trees.extend(at.map(|at| (at, git.clone())));
+            match files_at(git) {
+                Ok(Some(at)) if !at.is_dir() => drop(nowhere.insert(git)),
+                Ok(Some(at)) if at.starts_with(folder) => far.extend(Some((at, git.clone())).filter(|one| !trees.contains(one))),
+                // It's in use there, or that one goes too.
+                Ok(Some(at)) => {
+                    found.unsure.push(format!("{}: its files are in {}", git.display(), at.display()));
+                    outside.push((at, git.clone()));
                 }
-                Err(failed) if its.is_harmless().is_ok() => found.unsure.push(format!("{}: {failed}", git.display())),
+                Ok(None) => {}
+                // Of one without a plain name it's said below, and of one with odd settings too.
+                Err(why) if text(git).is_ok_and(|git| Stray::found(git).is_harmless().is_ok()) => found.unsure.push(why),
                 Err(_) => {}
             }
         }
+        let mut trees_of: HashMap<PathBuf, Vec<&Path>> = HashMap::new();
+        for (tree, git) in trees.iter().chain(&far).chain(&outside) {
+            trees_of.entry(common(git).unwrap_or_else(|_| git.clone())).or_default().push(tree);
+        }
+        nowhere.extend(repos.iter().filter(|git| !trees_of.contains_key(*git)));
+        // What is ignored where only the settings of one say that its files are is no package of a build.
         let around = trees.iter().map(|(tree, git)| (tree, text(git).map(Stray::found)));
         let around = around.chain(copies.iter().map(|copy| (copy, Ok(Stray::known(self.project)))));
+        let (all, mut own_files) = (repos.iter().chain(&half).collect::<Vec<_>>(), HashSet::new());
         for (tree, git) in around {
-            passed.extend(git.map(|git| self.passed_over(tree, &git, &repos)).unwrap_or_default());
+            let Ok(git) = git else { continue };
+            let [these, files] = self.passed_over(tree, &git, &all, &trees_of);
+            passed.extend(these);
+            own_files.extend(files);
         }
+        known.extend(far.iter().map(|(at, _)| at.clone()));
+        trees.extend(far);
+        // Of what such a one has lost, the clone around it says it.
+        let half = half.iter().filter(|one| !own_files.contains(*one));
+        found.unsure.extend(half.map(|one| format!("{}: git can't read that", one.display())));
         for git in &repos {
             let worktrees = worktrees(git).unwrap_or_else(|why| found.cant_tell(why));
             if let Some(tree) = worktrees.iter().find(|tree| !tree.starts_with(folder)) {
@@ -221,10 +239,22 @@ impl Elsewhere<'_> {
                 }
             }
         }
-        // What is new in these, git says of the clone around them. But not of one that was made up, which nobody asks.
-        let is_asked = |(_, git): &&(PathBuf, PathBuf)| !common(git).is_ok_and(|git| made_up.contains(&git));
-        let asked: Vec<&PathBuf> = trees.iter().filter(is_asked).map(|(tree, _)| tree).chain(&copies).collect();
-        for at in lost.iter().filter(|at| !asked.iter().any(|tree| at.starts_with(tree))) {
+        // Somebody has moved one of the two, or has named both only to git. But that of a submodule is left there when its folder goes.
+        let is_of_submodule = |git: &Path| git.ancestors().skip(1).any(|at| at.ends_with(".git"));
+        let is_judged = |git: &PathBuf| passed.contains(git) || own_files.contains(git);
+        let nowhere = repos.iter().filter(|git| nowhere.contains(git) && !is_judged(git) && !is_of_submodule(git));
+        let nowhere = nowhere.filter(|git| fs::symlink_metadata(git.join("index")).is_ok());
+        found.unsure.extend(nowhere.map(|git| format!("{}: nobody can tell where its files are", git.display())));
+        // What is new in these, git says of the clone that they're in. But not of one that was made up, which nobody asks.
+        let is_asked = |git: &PathBuf| !common(git).is_ok_and(|git| made_up.contains(&git));
+        let asked = trees.iter().map(|(tree, git)| (tree, is_asked(git))).chain(copies.iter().map(|copy| (copy, true)));
+        let asked: Vec<(&PathBuf, bool)> = asked.collect();
+        for at in &lost {
+            let around = asked.iter().filter(|(tree, _)| at.starts_with(tree));
+            let innermost = around.max_by_key(|(tree, is_asked)| (tree.components().count(), *is_asked));
+            if innermost.is_some_and(|(_, is_asked)| *is_asked) {
+                continue;
+            }
             if is_written_since(at, self.began(at)).unwrap_or_else(|why| found.cant_tell(why)) {
                 let state = state(at).unwrap_or_else(|why| found.cant_tell(why));
                 found.only.push(Only { repo: shown(at), what: "files of a repository that isn't there".to_owned(), state });
@@ -281,17 +311,27 @@ impl Elsewhere<'_> {
 
     /// Those in that clone or copy that git passes over there, as the packages that a build has got. They go like other files that it ignores,
     /// as they do with the topic's own worktree. But not one with a commit of the project or one that was made in it, or with files elsewhere.
-    fn passed_over(&self, tree: &Path, its: &Stray, repos: &[PathBuf]) -> Vec<PathBuf> {
-        let is_inner = |git: &&PathBuf| top(git).starts_with(tree) && top(git) != tree && !git.starts_with(tree.join(".git"));
-        let inner: Vec<&PathBuf> = repos.iter().filter(is_inner).collect();
-        let (Some(at), names) = (tree.to_str(), inner.iter().filter_map(|git| top(git).to_str()).collect::<Vec<_>>()) else {
-            return vec![];
-        };
+    /// Then all those that are files of the clone themselves.
+    fn passed_over(
+        &self,
+        tree: &Path,
+        its: &Stray,
+        all: &[&PathBuf],
+        trees_of: &HashMap<PathBuf, Vec<&Path>>,
+    ) -> [Vec<PathBuf>; 2] {
+        let is_within = |at: &Path| at.starts_with(tree) && at != tree;
+        let trees = |git: &PathBuf| trees_of.get(git).into_iter().flatten().copied();
+        let is_inner = |git: &&&PathBuf| is_within(top(git)) && !git.starts_with(tree.join(".git")) && trees(git).all(is_within);
+        let inner: Vec<&PathBuf> = all.iter().filter(is_inner).copied().collect();
+        let names = inner.iter().flat_map(|git| [top(git)].into_iter().chain(trees(git))).filter_map(Path::to_str);
+        let (Some(at), names) = (tree.to_str(), names.collect::<Vec<_>>()) else { return Default::default() };
         if names.is_empty() {
-            return vec![];
+            return Default::default();
         }
         // Where git can't tell, each is looked at.
         let [ignored, files] = its.passes_over(at, &names).unwrap_or_default();
+        let is_ignored = |at: &Path| at.to_str().is_some_and(|at| ignored.contains(&at));
+        let is_files = |git: &&PathBuf| top(git).to_str().is_some_and(|name| files.contains(&name));
         // What a shallow one begins with can be any commit.
         let is_whole = |git: &Path| !git.join("shallow").exists();
         let is_another = |git: &PathBuf| match text(git).map(|git| Stray::found(git).first_commits()) {
@@ -304,13 +344,16 @@ impl Elsewhere<'_> {
             _ => borrows(git).iter().any(|from| !from.exists() && self.trees.iter().any(|tree| from.starts_with(tree))),
         };
         let is_untouched = |its: &str, git: &Path| Stray::found(its).was_worked_in(top(git) == git).is_ok_and(|was| !was);
-        let is_passed = |git: &&PathBuf| match (top(git).to_str(), git.to_str()) {
-            (Some(name), Some(its)) if ignored.contains(&name) => is_untouched(its, git) && is_another(git),
+        let is_passed = |git: &&PathBuf| match git.to_str() {
+            Some(its) if is_ignored(top(git)) => trees(git).all(is_ignored) && is_untouched(its, git) && is_another(git),
             // Of what is new in there, the clone around it says that it isn't committed.
-            (Some(name), Some(_)) => files.contains(&name) && is_another(git),
-            _ => false,
+            Some(_) => is_files(git) && is_another(git),
+            None => false,
         };
-        inner.into_iter().filter(is_passed).cloned().collect()
+        [
+            inner.iter().filter(|git| is_passed(git)).map(|git| (*git).clone()).collect(),
+            inner.iter().filter(|git| is_files(git)).map(|git| (*git).clone()).collect(),
+        ]
     }
 
     /// The commits that are only in that repository, each with its first line. None if it's one that was made up there.
@@ -546,12 +589,23 @@ fn fetched(git: &Path) -> Vec<(String, How)> {
     String::from_utf8_lossy(&all).lines().filter_map(one).collect()
 }
 
-/// Whether its settings can say that its commits or its names are in some folder, which doesn't look like a repository then. A newer git has
-/// that among its extensions.
+/// Whether its settings can say that its commits, its names or its files are in some folder, which doesn't look like a repository then. A
+/// newer git has that among its extensions.
 fn can_keep_it_anywhere(git: &Path) -> bool {
     let file = common(git).map(|git| git.join("config")).ok().filter(|file| file.is_file());
     let text = file.and_then(|file| fs::read(file).ok());
-    text.is_none_or(|text| String::from_utf8_lossy(&text).to_ascii_lowercase().contains("[extensions"))
+    let text = text.map(|text| String::from_utf8_lossy(&text).to_ascii_lowercase());
+    text.is_none_or(|text| text.contains("[extensions") || text.contains("worktree"))
+}
+
+/// Where the files of that repository are, if its settings say that. By its real path, if it's there.
+fn files_at(git: &Path) -> Told<Option<PathBuf>> {
+    let at = Stray::found(text(git)?).files_at().map_err(|failed| format!("{}: {failed}", git.display()))?;
+    let Some(at) = at.map(|at| git.join(at)) else { return Ok(None) };
+    match fs::canonicalize(&at) {
+        Err(error) if is_nothing(&error) => Ok(Some(at)),
+        real => real.map(Some).map_err(|error| why(&at, &error)),
+    }
 }
 
 /// Where it has commits and files from without having them itself, as with `git clone --shared`, or where that folder itself leads.
@@ -590,7 +644,8 @@ fn has_any(folder: &Path) -> bool {
     all.map_or(true, |all| all.iter().any(|name| name != ".git"))
 }
 
-/// Whether any file in that folder was written since then: what somebody has unpacked there is older.
+/// Whether any file in that folder was written since then: what somebody has unpacked there is older. Or whether it's in there longer, as if
+/// the folder was moved here from where its repository is: then it can have been changed before that.
 fn is_written_since(folder: &Path, when: Option<i64>) -> Told<bool> {
     let mut todo = vec![folder.to_owned()];
     while let Some(at) = todo.pop() {
@@ -600,7 +655,7 @@ fn is_written_since(folder: &Path, when: Option<i64>) -> Told<bool> {
             match about.is_dir() {
                 _ if one.file_name() == ".git" => {}
                 true => todo.push(one.path()),
-                false if when.is_none_or(|when| about.mtime() >= when) => return Ok(true),
+                false if when.is_none_or(|when| about.mtime() >= when || about.ctime() < when) => return Ok(true),
                 false => {}
             }
         }
@@ -617,6 +672,8 @@ struct Inside {
     trees: Vec<(PathBuf, PathBuf)>,
     /// The copies of the project's worktrees.
     copies: Vec<PathBuf>,
+    /// What was one, but lacks one of its parts, if it isn't called ".git".
+    half: Vec<PathBuf>,
     /// Those with files of one that isn't there.
     lost: Vec<PathBuf>,
     /// All folders with files that are judged by what their ".git" says, or of which it's said that they can't be.
@@ -634,7 +691,7 @@ fn look(folder: &Path, project: &str) -> Inside {
         Ok(own) => own,
         Err(error) => return Inside { unsure: vec![why(folder, &error)], is_hidden: true, ..inside },
     };
-    let mut todo = vec![folder.to_owned()];
+    let (mut todo, mut locked) = (vec![folder.to_owned()], vec![]);
     while let Some(at) = todo.pop() {
         let all = fs::read_dir(&at).and_then(|all| all.collect::<io::Result<Vec<_>>>());
         let all = all.unwrap_or_else(|error| {
@@ -653,9 +710,8 @@ fn look(folder: &Path, project: &str) -> Inside {
                 // The parts of one can be links to those of another one.
                 parts += usize::from(name == "HEAD" || (name == "objects" || name == "refs") && path.is_dir());
                 has_objects |= name == "objects" && path.is_dir();
-                // These are read here too, and git wouldn't say that it can't.
-                if about.is_file() && (name == "FETCH_HEAD" || name == "alternates" || name == "gitdir") {
-                    fs::File::open(&path).map_err(|error| why(&path, &error))?;
+                if about.is_file() && (about.mode() & 0o400 == 0 || about.uid() != own.uid()) {
+                    locked.push(path.clone());
                 }
                 if about.is_dir() {
                     if (about.dev(), about.uid()) != (own.dev(), own.uid()) {
@@ -685,8 +741,12 @@ fn look(folder: &Path, project: &str) -> Inside {
         if parts == 3 {
             inside.repos.push(at);
         } else if parts == 2 && has_objects && !at.ends_with(".git") {
-            inside.unsure.push(format!("{}: git can't read that", at.display()));
+            inside.half.push(at);
         }
+    }
+    // Of some of its own files, as of its logs, git doesn't say that it can't read them.
+    for file in locked.iter().filter(|file| inside.repos.iter().any(|git| file.starts_with(git))) {
+        inside.unsure.extend(fs::File::open(file).err().map(|error| why(file, &error)));
     }
     inside
 }

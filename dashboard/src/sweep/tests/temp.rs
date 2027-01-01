@@ -11,6 +11,7 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 const LEAD: &str = "00000000-0000-4000-8000-00000000000a";
@@ -558,14 +559,42 @@ fn files_of_a_repository_that_is_not_there_count_once_one_is_new() {
         unpacked(&format!("{copy}/lib"), all[0], true);
         its.fails("--check w1", 1).has("sessions, 2:\n").has(&format!("{copy}: ?? lib/src/b.txt\n"));
     }));
-    for is_new in [false, true] {
+    // Nor does a clone say anything of what is in such a one.
+    for (is_new, made_up) in [(false, "-2"), (true, "-2"), (false, "/inner"), (true, "/inner")] {
         let is_asked = asks(|its, copy| {
-            its.git(&format!("init -q {copy}-2"));
-            commits_now(&format!("{copy}-2"));
-            unpacked(&format!("{copy}-2/lib"), all[0], is_new);
+            its.git(&format!("init -q {copy}{made_up}"));
+            commits_now(&format!("{copy}{made_up}"));
+            unpacked(&format!("{copy}{made_up}/lib"), all[0], is_new);
         });
         assert_eq!(is_asked, is_new);
     }
+    // Of a copy of a worktree the project names each.
+    assert!(asks(|its, copy| {
+        copies(&its.tree("feat/x"), &format!("{copy}-2"));
+        unpacked(&format!("{copy}-2/lib"), all[0], true);
+        its.fails("--check w1", 1).has("sessions, 2:\n").has(&format!("{copy}-2: lib/src/b.txt\n"));
+    }));
+    // An empty one never said anything.
+    for empty in [|git: &str| fs::write(git, "").unwrap(), |git: &str| fs::create_dir(git).unwrap()] {
+        assert!(!asks(|_, copy| unpacked(&format!("{copy}-2"), empty, true)));
+    }
+}
+
+/// Then it can have been changed before the session began, and the only one is here now.
+#[test]
+fn files_that_were_moved_away_from_their_repository_count() {
+    assert!(asks(|its, copy| {
+        let (from, scratchpad) = (its.folder().join("lib"), Path::new(copy).parent().unwrap());
+        fs::create_dir(&from).unwrap();
+        fs::write(from.join(".git"), "gitdir: ../.git/modules/lib\n").unwrap();
+        writes(&from.to_string_lossy(), "a.txt");
+        // That folder is a later one.
+        thread::sleep(Duration::from_millis(1100));
+        fs::remove_dir_all(scratchpad).unwrap();
+        fs::create_dir(scratchpad).unwrap();
+        fs::rename(&from, format!("{copy}-2")).unwrap();
+        its.fails("--check w1", 1).has("sessions, 1:\n").has("copy-2: files of a repository that isn't there\n");
+    }));
 }
 
 /// Only its settings say that, and no ".git" is beside them.
@@ -587,6 +616,162 @@ fn files_count_that_a_repository_has_elsewhere() {
         });
         assert_eq!(is_asked, is_new);
     }
+}
+
+/// What a clone ignores is a package that its build has got. But not where only the settings of a repository say that its files are, as with
+/// those for a home. Nor is it one if its own files aren't in there.
+#[test]
+fn files_count_though_something_around_them_is_ignored() {
+    /// With a file, at that place: its name.
+    fn other_at(its: &Topic, at: &str) -> String {
+        let other = other(its);
+        writes(&other, "a.txt");
+        its.git(&format!("-C {other} add a.txt"));
+        commits(its, &other);
+        its.git(&format!("clone -q file://{other} {at}"));
+        is_from_afar(&other, at);
+        at.to_owned()
+    }
+    fn changes(tree: &str) {
+        fs::write(format!("{tree}/a.txt"), "tried").unwrap();
+    }
+    fn is_ignored(git: &str, what: &str) {
+        fs::create_dir_all(format!("{git}/info")).unwrap();
+        fs::write(format!("{git}/info/exclude"), format!("{what}\n")).unwrap();
+    }
+    type Does = fn(&Topic, &str) -> String;
+    let all: [Does; 5] = [
+        |its, copy| {
+            let (config, home) = (format!("{copy}-config"), format!("{copy}-home"));
+            its.git(&format!("clone -q --bare {} {config}", its.main()));
+            its.git(&format!("-C {config} config core.bare false"));
+            its.git(&format!("-C {config} config core.worktree {home}"));
+            is_ignored(&config, "*");
+            other_at(its, &format!("{home}/lib"))
+        },
+        // It's in its own files, which ignore it.
+        |its, copy| {
+            let tree = other_at(its, &format!("{copy}-2"));
+            fs::rename(format!("{tree}/.git"), format!("{tree}/.config")).unwrap();
+            its.git(&format!("--git-dir={tree}/.config config core.worktree {tree}"));
+            is_ignored(&format!("{tree}/.config"), ".config");
+            tree
+        },
+        |its, copy| {
+            let tree = other_at(its, &format!("{copy}-2"));
+            fs::rename(format!("{tree}/.git"), format!("{tree}/.config")).unwrap();
+            fs::write(format!("{tree}/.git"), "gitdir: .config\n").unwrap();
+            is_ignored(&format!("{tree}/.config"), ".config");
+            tree
+        },
+        |its, copy| {
+            ignores(&format!("{copy}/.git"));
+            let (one, files) = (other_at(its, &format!("{copy}/.build/lib")), format!("{copy}-files"));
+            fs::create_dir(&files).unwrap();
+            its.git(&format!("-C {one} config core.worktree {files}"));
+            its.git(&format!("-C {one} reset -q --hard"));
+            files
+        },
+        // Only the repository is ignored, and for the clone its files are in one of their own.
+        |its, copy| {
+            ignores(&format!("{copy}/.git"));
+            let tree = other_at(its, &format!("{copy}/lib"));
+            fs::create_dir(format!("{copy}/.build")).unwrap();
+            fs::rename(format!("{tree}/.git"), format!("{copy}/.build/lib")).unwrap();
+            fs::write(format!("{tree}/.git"), "gitdir: ../.build/lib\n").unwrap();
+            tree
+        },
+    ];
+    for (n, does) in all.into_iter().enumerate() {
+        for is_new in [false, true] {
+            let is_asked = asks(|its, copy| {
+                let tree = does(its, copy);
+                if is_new {
+                    changes(&tree);
+                    its.fails("--check w1", 1).has("sessions, 1:\n").has(&format!("{tree}:  M a.txt\n"));
+                }
+            });
+            assert_eq!(is_asked, is_new, "{n}");
+        }
+    }
+}
+
+/// Its files go like any others that aren't in a repository. But there is one, and it would know what has changed there.
+#[test]
+fn one_whose_files_nobody_knows_stays() {
+    type Does = fn(&Topic, &str);
+    let all: [(Does, bool); 5] = [
+        (|_, copy| fs::rename(format!("{copy}/.git"), format!("{copy}/.git.bak")).unwrap(), true),
+        (
+            |its, copy| {
+                its.git(&format!("clone -q --bare {copy} {copy}.git"));
+                fs::create_dir(format!("{copy}-files")).unwrap();
+                its.git(&format!("--git-dir={copy}.git --work-tree={copy}-files checkout -q -f"));
+            },
+            true,
+        ),
+        (|its, copy| its.git_with(copy, &["config", "core.worktree", "../../none"]), true),
+        // Nobody asks about one that was made up, and that of a submodule is left where it was when its folder goes.
+        (
+            |its, copy| {
+                its.git(&format!("init -q {copy}-2"));
+                commits_now(&format!("{copy}-2"));
+                writes(&format!("{copy}-2"), "new");
+                its.git(&format!("-C {copy}-2 add new"));
+                fs::rename(format!("{copy}-2/.git"), format!("{copy}-2/.git.bak")).unwrap();
+            },
+            false,
+        ),
+        (|its, copy| fs::remove_dir_all(has_lib(its, copy)).unwrap(), false),
+    ];
+    for (n, (does, stays)) in all.into_iter().enumerate() {
+        let (its, scratchpad) = finished();
+        let copy = its.cloned(&its.main(), &scratchpad.join("copy"));
+        // So that it has an index.
+        its.git(&format!("-C {copy} read-tree HEAD"));
+        does(&its, &copy);
+        let said = its.passes("--remove w1");
+        if stays {
+            said.has(": nobody can tell where its files are");
+        } else {
+            said.has(FREED).lacks("stays");
+        }
+        assert_eq!(scratchpad.exists(), stays, "{n}");
+    }
+}
+
+/// Only of git's own files it matters.
+#[test]
+fn a_file_that_nobody_may_read_keeps_nothing() {
+    assert!(!asks(|_, copy| {
+        writes(&Path::new(copy).parent().unwrap().to_string_lossy(), "locked");
+        fs::set_permissions(Path::new(copy).with_file_name("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+    }));
+}
+
+/// Wherever the two are, none of them is any good without the other one.
+#[test]
+fn a_repository_and_its_files_stay_together() {
+    for (lead_is, is_leads) in [(1, true), (1, false), (2, true), (2, false)] {
+        let (its, lead, worker) = two(lead_is, |its, origin, copy| {
+            let (git, files) = if is_leads { (origin, copy) } else { (copy, origin) };
+            its.cloned(&its.main(), Path::new(git));
+            fs::create_dir(files).unwrap();
+            its.git(&format!("-C {git} config core.worktree {files}"));
+            writes(files, "tried");
+        });
+        let (git, files) = if is_leads { (&lead, &worker) } else { (&worker, &lead) };
+        let said = its.passes("--remove w1");
+        said.has(": its files are in ").has(&format!("{} can have something from it, and stays", git.display()));
+        assert!(git.exists() && files.exists());
+    }
+    // One of these can also be in use elsewhere.
+    let (its, scratchpad) = finished();
+    let (copy, files) = (its.cloned(&its.main(), &scratchpad.join("copy")), its.folder().join("files"));
+    fs::create_dir(&files).unwrap();
+    its.git(&format!("-C {copy} config core.worktree {}", files.display()));
+    its.passes("--remove w1").has(&format!(": its files are in {}", files.display()));
+    assert!(Path::new(&copy).exists());
 }
 
 /// Git runs what the settings of a repository name, also to look what has changed there. Anybody can have written these.
@@ -911,12 +1096,14 @@ fn what_cannot_be_told_hides_nothing() {
         its.git(&format!("clone -q --bare {} {}", its.main(), at.join("all.git").display()));
         fs::remove_dir_all(at.join("all.git/refs")).unwrap();
     };
-    // Git goes on without a word if it can't read that.
-    let unread: Does = |its, at| {
-        let unread = Path::new(&its.cloned(&its.main(), &at.join("unread"))).join(".git/FETCH_HEAD");
+    // Git goes on without a word if it can't read one of these.
+    fn unread(its: &Topic, at: &Path, file: &str) {
+        let unread = Path::new(&its.cloned(&its.main(), &at.join("unread"))).join(file);
         fs::write(&unread, "").unwrap();
         fs::set_permissions(&unread, fs::Permissions::from_mode(0o000)).unwrap();
-    };
+    }
+    let unread_fetches: Does = |its, at| unread(its, at, ".git/FETCH_HEAD");
+    let unread_log: Does = |its, at| unread(its, at, ".git/logs/HEAD");
     let all = [
         (worktree, " is a worktree of "),
         (broken, " leads to /nowhere/.git, which isn't there"),
@@ -924,7 +1111,8 @@ fn what_cannot_be_told_hides_nothing() {
         (headless, "headless/.git: git can't read that"),
         (bare_headless, "all.git: git can't read that"),
         (bare_half, "all.git: git can't read that"),
-        (unread, "unread/.git/FETCH_HEAD: "),
+        (unread_fetches, "unread/.git/FETCH_HEAD: "),
+        (unread_log, "unread/.git/logs/HEAD: "),
     ];
     for (does, why) in all {
         for changes in [false, true] {
@@ -1681,7 +1869,18 @@ fn nothing_goes_that_one_with_odd_settings_can_need() {
     // Nothing is needed of one without a repository.
     assert!(!its.prints(LEAD).exists());
 
-    // But for where a newer git is told to keep its commits.
+    // But for where it's told to have its files.
+    let (its, lead, worker) = two(1, |its, origin, copy| {
+        its.cloned(&its.main(), Path::new(copy));
+        its.git(&format!("-C {copy} config http.proxy x"));
+        its.git(&format!("-C {copy} config core.worktree {origin}"));
+        fs::create_dir(origin).unwrap();
+        writes(origin, "tried");
+    });
+    its.passes("--remove w1").has(&format!("{} can have something from it, and stays", worker.display()));
+    assert!(lead.exists());
+
+    // And for where a newer git is told to keep its commits.
     let (its, lead, worker) = two(1, |its, origin, copy| {
         its.cloned(&its.main(), Path::new(copy));
         its.git(&format!("-C {copy} config extensions.objectStorage files://{origin}"));
@@ -2223,6 +2422,13 @@ fn a_repository_can_be_files_of_a_clone() {
             );
             fs::create_dir_all(Path::new(&its.main()).join("fixtures/app.git/logs")).unwrap();
             fs::write(Path::new(&its.main()).join("fixtures/app.git/logs/HEAD"), log).unwrap();
+            // With an index, though it has no files. That one also has the project's commits.
+            its.git("clone -q --bare . fixtures/own.git");
+            its.git("-C fixtures/own.git branch tried");
+            fs::copy(Path::new(&its.main()).join(".git/index"), Path::new(&its.main()).join("fixtures/own.git/index")).unwrap();
+            // One more that came without its "refs", as git has no empty folders.
+            its.git("clone -q --bare fixtures/app.git fixtures/packed.git");
+            fs::remove_dir_all(Path::new(&its.main()).join("fixtures/packed.git/refs")).unwrap();
             its.git("add fixtures");
             commits(its, &its.main());
             its.git(&format!("-C {copy} pull -q"));
@@ -2301,6 +2507,20 @@ fn whatever_fails_what_is_only_there_stays() {
         copies(&its.tree("feat/x"), copy);
         writes(copy, "new");
     });
+    fn has_files_elsewhere(its: &Topic, copy: &str) {
+        let files = format!("{copy}-files");
+        its.cloned(&its.main(), Path::new(copy));
+        its.git(&format!("-C {copy} config core.worktree {files}"));
+        fs::create_dir(&files).unwrap();
+        writes(&files, "new");
+    }
+    whatever_fails(has_files_elsewhere);
+    // That one each time.
+    let (its, scratchpad) = finished();
+    has_files_elsewhere(&its, &scratchpad.join("copy").to_string_lossy());
+    its.fails_when(|call| call.contains("core.worktree"));
+    its.passes("--remove w1").has("w1 feat-x: removed").has(&format!("{} stays", scratchpad.display()));
+    assert!(scratchpad.join("copy-files/new").exists());
 }
 
 fn whatever_fails(does: impl Fn(&Topic, &str)) {
