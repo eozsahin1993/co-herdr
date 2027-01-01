@@ -1,5 +1,5 @@
 //! The colors of herdr's theme: all that Heel shows are from here, so that one change in herdr's config
-//! changes them all. tests/test-colors.sh finds one that is written anywhere else.
+//! changes them all. dashboard/tests/sources/colors.rs finds one that is written anywhere else.
 //!
 //! herdr tells no program its theme, so this goes by herdr's config file, which colors.rs reads, and knows the colors of
 //! herdr's own themes. They are from src/app/state.rs of herdr 0.9.5 (Apache-2.0). What the config leaves

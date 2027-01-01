@@ -79,3 +79,6 @@ impl Screen for Usage {
 pub fn bar() -> String {
     view::bar(&data::limits(), herdr::width(), now())
 }
+
+#[cfg(test)]
+mod tests;

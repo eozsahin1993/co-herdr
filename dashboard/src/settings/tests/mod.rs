@@ -1,11 +1,13 @@
 //! The settings, side by side in one process: each check has a folder of its own and calls what settings.sh calls. They have
-//! the names that they had in tests/test-settings.sh and tests/test-flip.sh, where those stay that need the script itself, its
-//! processes or its links. In a folder of its own, so that a change of the tests alone needs no new program.
+//! the names that they had in tests/test-settings.sh and tests/test-flip.sh. What needs the program itself is in
+//! dashboard/tests/program/settings.rs. In a folder of its own, so that a change of the tests alone needs no new program.
 
+mod disk;
 mod table;
 
 use super::data::agents::Agents;
 use super::data::editor::{called, Editor};
+use super::data::files::TRIES;
 use super::data::place::Place;
 use super::logic::catalog::{Key, KEYS};
 use super::logic::commands::{Told, Wrong};
@@ -14,7 +16,7 @@ use super::view::print;
 use crate::world::World;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -1245,6 +1247,92 @@ fn notes_are_never_cut_short() {
     assert!(ends.contains(&true) && ends.last() == Some(&false), "some steps have to fail, and not all: {ends:?}");
 }
 
+/// Each time that it's about to write the project's file, that has changed. All of it goes into the notes the next time.
+#[test]
+fn a_move_that_gives_up_leaves_the_notes_as_they_were() {
+    for before in ["", "# app\n\n- a rule from before\n\n## Next up\n\n- an idea from before\n"] {
+        let mut app = App::new();
+        app.write(&app.file(), "# app\n\n- Merge: me\n- a rule\n\n## Next up\n\n- idea 0\n");
+        if !before.is_empty() {
+            app.write(&app.notes(), before);
+        }
+        let (file, mut count) = (app.file(), 0);
+        let wrong = app.tidy_with(move |name, first| {
+            if name == file && first {
+                count += 1;
+                fs::write(&file, fs::read_to_string(&file).unwrap() + &format!("- idea {count}\n")).unwrap();
+            }
+        });
+        let said = format!("{} keeps changing, so it wasn't tidied up", app.file());
+        assert!(matches!(wrong, Some(Wrong::Said(why)) if why == said));
+        let now = Path::new(&app.notes()).exists().then(|| app.read(&app.notes()));
+        assert_eq!(now.as_deref(), Some(before).filter(|before| !before.is_empty()));
+        app.passes("tidy");
+        let notes = app.noted();
+        let rules = ["a rule", "a rule from before", "an idea from before"].map(str::to_owned);
+        let ideas = (0..=TRIES).map(|number| format!("idea {number}"));
+        for line in rules.into_iter().take(if before.is_empty() { 1 } else { 3 }).chain(ideas) {
+            assert_eq!(notes.lines().filter(|one| one.strip_prefix("- ") == Some(&line)).count(), 1, "{line}: {notes}");
+        }
+        assert_eq!(app.lines(), "- Merge: me");
+    }
+}
+
+/// In the file itself, or as an editor does, which puts a new one in its place. Right before the last look at it, or right after.
+#[test]
+fn a_move_that_gives_up_leaves_what_someone_else_noted() {
+    for (moment, by_an_editor) in [(true, false), (false, false), (false, true)] {
+        let mut app = App::new();
+        app.write(&app.file(), "# app\n\n- Merge: me\n- a rule\n");
+        let (file, notes, mut count) = (app.file(), app.notes(), 0);
+        let wrong = app.tidy_with(move |name, first| {
+            if name == file && first {
+                count += 1;
+                fs::write(&file, format!("# app\n\n- Merge: me\n- a rule\n- rule {count}\n")).unwrap();
+            } else if name == notes && count == TRIES && first == moment {
+                let text = fs::read_to_string(&notes).unwrap() + "- a rule of theirs\n";
+                let to = if by_an_editor { format!("{notes}~") } else { notes.clone() };
+                fs::write(&to, text).unwrap();
+                fs::rename(&to, &notes).unwrap();
+            }
+        });
+        assert!(matches!(wrong, Some(Wrong::Said(why)) if why.contains("keeps changing")));
+        assert_eq!(app.read(&app.notes()).matches("- a rule of theirs").count(), 1, "{moment} {by_an_editor}");
+        let folder = fs::read_dir(Path::new(&app.notes()).parent().unwrap()).unwrap();
+        assert_eq!(folder.count(), 1, "something else is left there");
+        app.passes("tidy");
+        for rule in ["a rule", "a rule of theirs", &format!("rule {TRIES}")] {
+            assert!(app.noted().lines().any(|line| line.strip_prefix("- ") == Some(rule)), "{rule}: {}", app.noted());
+        }
+    }
+}
+
+/// Right before the look at them, or right after it. Or they make the file just now.
+#[test]
+fn a_move_tries_again_when_someone_writes_in_the_notes() {
+    let noted = "# app\n\n- a rule from before\n";
+    for (before, moment) in [(None, true), (Some(noted), true), (Some(noted), false)] {
+        let mut app = App::new();
+        app.write(&app.file(), "# app\n\n- Merge: me\n- a rule\n");
+        if let Some(before) = before {
+            app.write(&app.notes(), before);
+        }
+        let (notes, mut theirs) = (app.notes(), Some("- a rule of theirs\n"));
+        let wrong = app.tidy_with(move |name, first| {
+            if let Some(rule) = theirs.take_if(|_| name == notes && first == moment) {
+                let text = fs::read_to_string(&notes).unwrap_or_else(|_| "# app\n\n".to_owned());
+                fs::write(&notes, text + rule).unwrap();
+            }
+        });
+        assert!(wrong.is_none(), "{}", app.out);
+        let notes = app.noted();
+        let rules: Vec<&str> = notes.lines().filter(|line| line.starts_with("- ")).collect();
+        let all = ["- a rule from before", "- a rule of theirs", "- a rule"];
+        assert_eq!(rules, all[usize::from(before.is_none())..], "{before:?} {moment}");
+        assert_eq!(app.lines(), "- Merge: me");
+    }
+}
+
 #[test]
 fn files_that_cant_be_changed_get_their_turn_later() {
     if is_root() {
@@ -1650,7 +1738,7 @@ fn a_flip_says_only_what_there_is_to_know() {
     app.is_no_call(&["pick", "Review"]);
 }
 
-/// No lead's turn ends then, so whoever sets it is told. The queue itself is tested in tests/test-queue.sh.
+/// No lead's turn ends then, so whoever sets it is told. The queue itself is tested in dashboard/tests/program/queue.rs.
 #[test]
 fn a_new_limit_says_which_topics_can_start() {
     let mut app = App::new();

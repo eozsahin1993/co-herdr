@@ -1,11 +1,12 @@
 //! `heel resume` in a made-up herdr. With real processes, a real shell and a real terminal, and as what becomes Claude itself, it's in
-//! tests/test-resume.sh.
+//! dashboard/tests/program/resume.rs.
 
 mod panes;
 mod restart;
 
 use super::logic::{self, Call, Resume, Typed, Wrong};
 use super::{resume, Last, Said};
+use crate::ask::{Failed, Why};
 use crate::start::Stop;
 use crate::world::{and, Files, World};
 use serde_json::{json, Value};
@@ -910,4 +911,16 @@ fn the_others_come_back_right_now() {
     let (last, said) = heel_resume(&[]);
     has(&said, &["web-general: back, with its conversation", "web-coord: comes back in this pane"]);
     assert!(matches!(last, Last::Leaves(..)));
+}
+
+#[test]
+fn all_that_a_command_said_is_shown() {
+    let mut said = Said::new(false);
+    let git = "hint: You can choose:\nhint:\n\nfatal: Not possible to \u{1b}[31mfast-forward, aborting.\n";
+    said.words_of(&Failed::new("git merge", Why::Ended(Some(128), git.to_owned())));
+    assert_eq!(said.all(), "hint: You can choose:\nhint:\n\nfatal: Not possible to [31mfast-forward, aborting.");
+    let mut said = Said::new(false);
+    said.words_of(&Failed::new("git merge", Why::Ended(Some(1), "\n".to_owned())));
+    said.words_of(&Failed::new("git merge", Why::NotThere));
+    assert_eq!(said.all(), "");
 }

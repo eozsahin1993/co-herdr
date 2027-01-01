@@ -8,7 +8,7 @@
 #   sidebar.sh            shows what would be added, and changes nothing
 #   sidebar.sh --write    adds it, and keeps the old config as <name>.before-heel
 #   sidebar.sh --remove   takes them out again, if they are as they were added: for `heel uninstall`
-#   sidebar.sh --update [--dry-run]    for install.sh, so for `heel update`: only puts the lines of an
+#   sidebar.sh --update [--dry-run]    what an install does too: only puts the lines of an
 #                         earlier Heel right, and says nothing if there are none
 #
 # A config with [ui], [ui.sidebar] or [theme.custom] settings of its own is never changed:
@@ -22,6 +22,6 @@ set -euo pipefail
 
 # shellcheck source=dashboard/binary.sh
 source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/binary.sh"
-# install.sh has just tried to get the program, and said so if it couldn't. A dry run must not get it at all.
+# Not worth a fetch: an install does the same by itself.
 if [[ ${1:-} == --update && ! -x $program ]]; then exit 0; fi
 run_program sidebar "$@"

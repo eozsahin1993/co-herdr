@@ -106,15 +106,15 @@ impl Said {
     /// Something to know that isn't about how it went: that goes where errors go.
     pub fn note(&mut self, line: String) {
         if self.at_once {
-            eprintln!("{line}");
+            crate::warn(&line);
         }
         self.lines.push(line);
     }
 
-    /// What a command said, before it's said here what failed with it.
+    /// What a command said, before it's said here what failed with it. All of it: with git, the reason can be below its hints.
     pub fn words_of(&mut self, failed: &Failed) {
-        if matches!(&failed.why, Why::Ended(_, words) if !words.trim().is_empty()) {
-            self.note(failed.why.to_string());
+        if let Why::Ended(_, words) = &failed.why {
+            words.trim_end().lines().for_each(|line| self.note(crate::text::clean(line)));
         }
     }
 
@@ -141,7 +141,7 @@ pub fn run(words: &[&str]) -> ! {
         }
     });
     exit(ended.unwrap_or_else(|Stop(why, status)| {
-        eprintln!("heel: {why}");
+        crate::warn(&format!("heel: {why}"));
         status
     }))
 }

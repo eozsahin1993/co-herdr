@@ -13,11 +13,11 @@
 set -euo pipefail
 
 here=$(cd -P "$(dirname "$0")/.." && pwd)
-# shellcheck source=bin/version.sh
-source "$here/bin/version.sh"
 # shellcheck source=dashboard/binary.sh
 source "$here/dashboard/binary.sh"
-repo_url=${releases_url%/releases}
+repo_url="https://github.com/eozsahin1993/herdr-heel"
+releases_url="$repo_url/releases"
+version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 export GH_REPO="${GH_REPO:-${repo_url#https://github.com/}}"
 
 die() { echo "release: $*" >&2; exit 1; }

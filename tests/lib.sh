@@ -68,14 +68,15 @@ make_repos() {
 git_as_test() {
   export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
   export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
+  # Its own maintenance would go on in the background, in a folder that a check clones from, compares or removes meanwhile.
+  export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
+  export GIT_CONFIG_KEY_2=receive.autogc GIT_CONFIG_VALUE_2=false
 }
 # With run.sh, they are made once for all test files, in its folder, as that takes git several times as long as unpacking them. As an
 # archive: each check has files of its own, and none can change those of the next. Two files at once each make one, and any will do.
 ready_made=${HEEL_SLOTS:+${HEEL_SLOTS%/*}/repos.tar}
 if [[ -n $ready_made && ! -e $ready_made ]]; then
-  # Without git's own maintenance, which would go on in the background while they are packed.
-  if ! { made=$(mktemp -d "$ready_made.XXXXXX") && printf '[maintenance]\nauto = false\n[receive]\nautogc = false\n' >"$made/gitconfig" &&
-    ( git_as_test; export GIT_CONFIG_GLOBAL="$made/gitconfig"; make_repos "$made" ) && COPYFILE_DISABLE=1 tar -cf "$made.tar" -C "$made" code origin.git &&
+  if ! { made=$(mktemp -d "$ready_made.XXXXXX") && ( git_as_test; export GIT_CONFIG_GLOBAL=/dev/null; make_repos "$made" ) && COPYFILE_DISABLE=1 tar -cf "$made.tar" -C "$made" code origin.git &&
     chmod 444 "$made.tar" && mv -f "$made.tar" "$ready_made"; }; then echo "FAIL  $suite: couldn't make the repos for its checks"; exit 1; fi
   unset made
 fi
@@ -244,15 +245,3 @@ by_hand() {
 
 # commit <dir> [<message>]: a new commit there. Two on the same parent within a second are one without another message.
 commit() { git -C "$1" commit -q --allow-empty -m "${2:-work}"; }
-# without_tests <file>...: its lines without the module of its tests, if it's Rust: `#[cfg(test)]`, then `mod <name> {` to its end.
-# What else is only for the tests stays, as a line of the program can come behind it. Of several files, each begins with a line
-# "==> <file> <==", as head has it.
-without_tests() {
-  awk '
-    FNR == 1 { printf "%s", held; held = ""; inside = 0; if (ARGC > 2) print "==> " FILENAME " <==" }
-    inside { if ($0 == "}") inside = 0; next }
-    /^#\[/ { held = held $0 "\n"; next }
-    held ~ /(^|\n)#\[cfg\(test\)\]\n/ && /^mod [a-z_]+ \{$/ { held = ""; inside = 1; next }
-    { printf "%s%s\n", held, $0; held = "" }
-    END { printf "%s", held }' "$@"
-}

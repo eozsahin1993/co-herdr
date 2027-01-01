@@ -36,27 +36,14 @@ the_installer_asks_once() {
   equals "$(grep -c 'heel.open' "$config")" 1
 }
 
-# bin/uninstall.sh takes it out by itself, with the lines in bin/key.sh, until it has moved too.
-the_uninstaller_takes_out_the_same() {
-  local ours own any=0
-  config ""; passes "$heel" key --write; ours=$(cat "$config")
-  for own in "" "onboarding = false" "$ours" $'onboarding = false\n\n'"$ours"$'\n# mine' "$ours"$'\n\nwidth = "50%"\n' "$ours"$'\n\n[ui]\nx = 1\n' \
-    $'[[keys.command]]\nkey = "prefix+o"\ncommand = "heel.open"\n' "$ours"$'\n[[keys.command]]\nkey = "prefix+o"\ncommand = "heel.open"\n'; do
-    config "$own"; "$heel" key --remove >/dev/null 2>&1 || true; cp "$config" "$T/program"
-    config "$own"
-    (
-      self=$heel
-      # shellcheck source=bin/key.sh
-      source "$root/bin/key.sh"
-      remove_key "$T"
-    ) || true
-    cmp -s "$config" "$T/program" || fail "of $own: $(diff "$T/program" "$config")"
-    printf '%s' "$own" | cmp -s - "$config" || any=$((any + 1))
-  done
-  equals "$any" 3
+# get.sh of 0.4.0 looks for this one before it offers the key.
+the_file_that_an_older_installer_looks_for_does_the_same() {
+  config $'onboarding = false\n'
+  passes "$root/bin/key.sh" --write; equals "$(grep -c 'heel.open' "$config")" 1
+  passes "$root/bin/key.sh" --remove; equals "$(cat "$config")" "onboarding = false"
 }
 
 check the_command_adds_it_names_it_and_takes_it_out
 check the_installer_asks_once
-check the_uninstaller_takes_out_the_same
+check the_file_that_an_older_installer_looks_for_does_the_same
 finish

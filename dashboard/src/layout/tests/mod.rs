@@ -1,4 +1,5 @@
-//! open.sh in a made-up world. That `heel layout` runs it, with the real git and real processes, is in tests/test-layout.sh.
+//! open.sh in a made-up world. That `heel layout` runs it, with the real git and real processes, is in
+//! dashboard/tests/program/layout.rs.
 
 use super::logic::{is_screen, is_usual_prompt, share_above_settings, Screen};
 use super::{again, lay_out};

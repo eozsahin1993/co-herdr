@@ -600,6 +600,33 @@ pub fn is_installed() -> bool {
     super::has("herdr")
 }
 
+/// Its skill for an agent, as this version of it prints that. None from an older one.
+pub fn skill() -> Option<String> {
+    super::run("herdr", &["--skill"]).ok().filter(|skill| !skill.is_empty())
+}
+
+/// Whether it says that its hook isn't in the settings of that kind of agent. In doubt it is.
+pub fn lacks_its_hook(kind: &str) -> bool {
+    hook_is_there(kind) == Ok(false)
+}
+
+/// Whether its hook is there for that kind of agent. Fails with a herdr that can't say it.
+pub fn hook_is_there(kind: &str) -> super::Result<bool> {
+    let not = format!("{kind}: not installed");
+    let all = super::run("herdr", &["integration", "status"])?;
+    Ok(!all.lines().any(|line| line.starts_with(&not)))
+}
+
+/// Puts its hook into the settings of that kind of agent. What it prints goes into `log`.
+pub fn adds_hook(log: &Path, kind: &str) -> Result<()> {
+    super::printed_to(log, "/", "herdr", &["integration", "install", kind])
+}
+
+/// It takes the plugin in that folder, which stays there. What it prints goes into `log`.
+pub fn adds_plugin(log: &Path, folder: &str) -> Result<()> {
+    super::printed_to(log, "/", "herdr", &["plugin", "link", folder])
+}
+
 /// herdr's config file, which is the user's.
 pub fn config_path() -> PathBuf {
     let set = |name| set(name).map(PathBuf::from);
@@ -619,46 +646,112 @@ pub fn accepts(config: &Path) -> std::result::Result<(), String> {
     }
 }
 
-/// Every herdr that runs reads its config again, as there can be more sessions than one. In the install of a plugin, herdr doesn't
-/// say which one that is in. False if one of them hasn't taken all of it, as it can be older than the herdr that is installed, or if
-/// that isn't known.
+/// Every herdr that runs reads its config again. False if one of them hasn't taken all of it, as it can be older than the herdr that is
+/// installed, or if that isn't known.
 pub fn reload_config() -> bool {
-    let reload = ["server", "reload-config"];
-    let mut is_read = has_read("herdr", &reload);
-    let sessions = super::json("herdr", &["session", "list", "--json"]);
-    for name in sessions.iter().flat_map(running) {
-        is_read &= has_read(
-            "env",
-            &[&["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", "--session", &name][..], &reload].concat(),
-        );
-    }
-    is_read && sessions.is_ok()
+    let (ends, sessions) = everywhere(&["server", "reload-config"]);
+    sessions.is_ok() && ends.iter().all(has_read)
 }
 
-/// Whether the herdr that this asks has read its whole config again, or doesn't run. It ends well too if it left a part of it out, or
+/// Whether the herdr that ended so has read its whole config again, or doesn't run. It ends well too if it left a part of it out, or
 /// all: that only its answer says.
-fn has_read(command: &str, args: &[&str]) -> bool {
-    end_within(LIMIT, Group::Ours, None, command, args).is_ok_and(|end| match end.status {
+fn has_read(end: &Result<End>) -> bool {
+    end.as_ref().is_ok_and(|end| match end.status {
         Some(0) => serde_json::from_slice::<Value>(&end.out).is_ok_and(|said| said["result"]["status"] == "applied"),
-        _ => end.words.contains("\"server_not_running\""),
+        _ => doesnt_run(end),
     })
 }
 
-/// The names of those that run, wherever in the answer they are.
-fn running(sessions: &Value) -> Vec<String> {
-    let its = sessions["name"].as_str().filter(|_| sessions["running"] == true).map(str::to_owned);
-    let below: Vec<&Value> = match sessions {
-        Value::Array(all) => all.iter().collect(),
-        Value::Object(all) => all.values().collect(),
-        _ => Vec::new(),
-    };
-    its.into_iter().chain(below.into_iter().flat_map(running)).collect()
+fn doesnt_run(end: &End) -> bool {
+    end.words.contains("\"server_not_running\"")
+}
+
+/// The agents in every herdr that runs. One in more than one answer is there more than once. Fails if one is there but doesn't say them,
+/// as one that is older than the herdr that asks: nobody knows then what runs in it.
+pub fn agents_everywhere() -> Result<Vec<Agent>> {
+    let args = ["agent", "list"];
+    let (ends, sessions) = everywhere(&args);
+    // One that isn't installed has none, and one from before it had sessions has only the one that was asked.
+    let is_known = |failed: &Failed| matches!(failed.why, Why::NotThere) || failed.says("unrecognized subcommand");
+    if let Some(failed) = sessions.err().filter(|failed| !is_known(failed)) {
+        return Err(failed);
+    }
+    let mut all = Vec::new();
+    for end in ends {
+        let end = match end {
+            Err(Failed { why: Why::NotThere, .. }) => continue,
+            end => end?,
+        };
+        match end.status {
+            Some(0) => {
+                let answer: Value = serde_json::from_slice(&end.out).map_err(|_| odd(&args))?;
+                let agents =
+                    answer["result"]["agents"].as_array().filter(|all| all.iter().all(is_agent)).ok_or_else(|| odd(&args))?;
+                all.extend(agents.iter().map(Agent::new));
+            }
+            _ if doesnt_run(&end) => {}
+            status => return Err(Failed::new(super::named("herdr", &args), Why::Ended(status, end.words))),
+        }
+    }
+    Ok(all)
+}
+
+/// Whether it says what every agent has. Another list would look like one of agents without a name, which are no coordinators.
+fn is_agent(agent: &Value) -> bool {
+    ["pane_id", "agent_status"].iter().all(|name| agent[name].is_string())
+}
+
+/// Asks that of every herdr that runs, as there can be more sessions than one. In the install of a plugin, herdr doesn't say which one
+/// that is in. With how each of them ended, and the names of those that run, if it says them.
+fn everywhere(args: &[&str]) -> (Vec<Result<End>>, Result<Vec<String>>) {
+    let asks = |command: &str, args: &[&str]| end_within(LIMIT, Group::Ours, None, command, args);
+    let mut ends = vec![asks("herdr", args)];
+    let list = ["session", "list", "--json"];
+    let sessions = super::json("herdr", &list).and_then(|said| running(&said).ok_or_else(|| odd(&list)));
+    for name in sessions.iter().flatten() {
+        let other = ["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", "--session", name];
+        ends.push(asks("env", &[&other[..], args].concat()));
+    }
+    (ends, sessions)
+}
+
+/// It takes the plugin away again. The folder stays.
+pub fn removes_plugin(id: &str) -> Result<()> {
+    does(&["plugin", "uninstall", id]).map(drop)
+}
+
+/// The names of those that run. None if that is no list of them, which says it of each.
+fn running(said: &Value) -> Option<Vec<String>> {
+    let all = [&said["sessions"], &said["result"]["sessions"]].into_iter().find_map(Value::as_array)?;
+    let said: Option<Vec<(&str, bool)>> =
+        all.iter().map(|one| Some((one["name"].as_str()?, one["running"].as_bool()?))).collect();
+    Some(said?.into_iter().filter(|(_, runs)| *runs).map(|(name, _)| name.to_owned()).collect())
+}
+
+/// It answered, but not that.
+fn odd(args: &[&str]) -> Failed {
+    Failed::new(super::named("herdr", args), Why::Odd)
 }
 
 /// Whether it knows the plugin with that name.
 pub fn has_plugin(id: &str) -> bool {
-    let has = |all: Value| all["result"]["plugins"].as_array().is_some_and(|all| all.iter().any(|one| one["plugin_id"] == id));
-    super::json("herdr", &["plugin", "list", "--json"]).is_ok_and(has)
+    knows_plugin(id).unwrap_or(false)
+}
+
+/// The same, which fails with a herdr that has no plugins, or doesn't say them.
+pub fn knows_plugin(id: &str) -> super::Result<bool> {
+    let list = ["plugin", "list", "--json"];
+    let said = super::json("herdr", &list)?;
+    let all = said["result"]["plugins"].as_array().ok_or_else(|| odd(&list))?;
+    Ok(all.iter().any(|one| one["plugin_id"] == id))
+}
+
+/// Where it keeps what is open in it, to start that again: a file for its session, and one for each other session by a name.
+pub fn kept() -> Vec<PathBuf> {
+    let folder = set("XDG_CONFIG_HOME").map_or_else(|| crate::home().join(".config"), PathBuf::from).join("herdr");
+    let named = fs::read_dir(folder.join("sessions")).into_iter().flatten().flatten().map(|session| session.path());
+    let all = std::iter::once(folder).chain(named).map(|folder| folder.join("session.json"));
+    all.filter(|file| file.exists()).collect()
 }
 
 pub fn config() -> Option<String> {

@@ -23,7 +23,7 @@
 
 mod data;
 pub mod logic;
-mod view;
+pub mod view;
 
 use crate::ask::Result;
 use crate::print;

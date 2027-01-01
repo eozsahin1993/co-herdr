@@ -10,7 +10,7 @@ In a terminal:
 
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
-tests/run.sh sweep    # one test file: tests/test-sweep.sh
+tests/run.sh install  # one test file: tests/test-install.sh
 tests/run.sh run:a_single_check_can_be_run    # one check of it
 tests/run.sh --lints  # only ShellCheck and the Rust
 ```
@@ -26,8 +26,25 @@ What the report shows and sends is checked in Rust, in `dashboard/src/report/tes
 second. Each one has a world of its own (`dashboard/src/tests/world.rs`), with a made-up herdr, git, `gh` and `ps`, and a clock
 that only the test moves: `w.passes(30)` does all that the report does in 30 seconds, at once. A command that the world doesn't
 know fails the test. One check compares the made-up git with the real one, so give it what else the report asks git for. A new
-check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
-history, processes, and a terminal with clicks. There, wait for what is expected, and never for a number of seconds.
+check of the report belongs there. What needs the real git is in `git.rs` there, and what needs real processes or a terminal with
+clicks in `dashboard/tests/program/`, in `report.rs` and `sidebar.rs`. There, wait for what is expected, and never for a number of
+seconds.
+
+**Where it counts what git really does, a test in Rust has the real one**: `World::with_git()` is the same world, with a clone and its
+remote in the test's own folder, and git knows nothing there of yours. `w.commit("feat/a")`, `w.push("feat/a")` and the others then
+do that in it, and `w.git("merge -q feat/a")` runs anything else. All that the cleanup of topics removes is checked so, in
+`dashboard/src/sweep/tests/`. It takes some ten times as long as the made-up one, so use it only for that.
+
+**What only the program itself can show is in `dashboard/tests/program/`**: how it ends, several of them at once, a signal, a pipe that
+closes. `Home::new()` is a home folder of its own, with such a clone and the commands of `tests/fakes/`, and `home.heel(&["bar"])` is
+the program there. `Terminal::open(&home, &["usage"])` is that in a real terminal of 113 columns: `draws("…")` and `shows("…")` wait for
+what it's to draw, `types("…")` and `clicks("…")` are the user's, and `ends_by(signal)` says how it leaves the terminal. Where the program goes on with a script of Heel, call
+`home.clones_heel()` first: that one is then in the test's folder too, with cargo's program in it. `home.is_installed()` also has the
+dashboard where `heel` looks for it, and `home.script("bin/heel", &["layout"])` is one of its scripts. All else belongs beside the code: that
+is where a look at it costs nothing.
+
+**What the sources have to keep to is in `dashboard/tests/sources/`**, which only reads them: who may know whom, who asks, and where
+colors are from. That takes a second: `cargo test --manifest-path dashboard/Cargo.toml --test sources`.
 
 **The made-up herdr, GitHub and Claude Code are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
 lists and marks with names: `agents` and `pulls` say what there is, and `gh-down` that GitHub can't be asked. Each name is said in
@@ -41,16 +58,17 @@ lists and marks with names: `agents` and `pulls` say what there is, and `gh-down
 | something goes wrong | `w.with("gh-down")` | `touch "$FAKE/gh-down"` |
 | what was asked | `w.called("gh pr list")` | `called "gh pr list …"` |
 
-**What needs the real thing is in `dashboard/tests/real/`**, also in Rust: the program as a process of its own, Heel's hooks, and the real
-git, locks and signals. Each `Check::new()` there has a throwaway home, a repo `app` with a local origin, and a clone of Heel with the
-program that cargo has just built. `c.passes("heel topic feat/x hold")` runs it, and `c.lead("idle")` has a lead with its hook. They go
-by the same lists and marks, as files in `fake/`. `cargo test --test real <name>`, in `dashboard/`, runs a few of them. A new test of
-such a thing belongs there, and what a command says of what there is in the made-up world, where it takes no time.
+**What needs the real thing for the scripts of `heel-watch` and `heel-review`, and for Heel's hooks, is in `dashboard/tests/real/`**, also
+in Rust: the program as a process of its own, those hooks, and the real git, locks and signals. Each `Check::new()` there has a throwaway
+home, a repo `app` with a local origin, and a clone of Heel with the program that cargo has just built. `c.passes("heel topic feat/x hold")`
+runs it, and `c.lead("idle")` has a lead with its hook. They go by the same lists and marks, as files in `fake/`. `cargo test --test real
+<name>`, in `dashboard/`, runs a few of them. A new test of such a thing belongs there, and what a command says of what there is in the
+made-up world, where it takes no time.
 
-Those and the shell tests run the made-up ones as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and
+All of those and the shell tests run the made-up ones as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and
 `listening` in `tests/lib.sh` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or
 a request that they don't know fails the test, so give it to them there, and all kinds of tests have it. Only what these tests
-have for real is made up for Rust alone: git, `ps` and the time, in `world.rs`.
+have for real is made up for Rust alone: `ps`, the time and, but for a world that has the real one, git, in `world.rs`.
 
 ## Before a push
 
@@ -59,9 +77,9 @@ goes out only if everything has passed, so nothing red gets to a topic's branch.
 background, or give it 10 minutes. One that has passed isn't checked again. Commit nothing on that branch meanwhile: the push is
 refused then, as over https git would push the new commit, which nothing has checked.
 
-- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are the Rust lints if the panes' program changed, and the checks nearest to the change:
-  first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
-  After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
+- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They
+  are the Rust lints and tests if the program or one of Heel's scripts changed, and the checks nearest to the change: first those that
+  read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`). After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
 - **Then all of them at GitHub**, with ShellCheck, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts
   the workflows of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
   the failed checks said. The run itself never fails there, as GitHub writes a mail for each that does. So look at its jobs. A
@@ -106,9 +124,9 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
 CI builds the program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
 comes to `main` (`panes.yml`). A real Mac only starts both of those for a release, before it's published.
 
-Before it publishes them, `panes.yml` runs the tests of the settings and the panes with the one it built for Linux on ARM. If one
-fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
-and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
+Before it publishes them, `panes.yml` runs the tests in `dashboard/tests/program/` with the one it built for
+Linux on ARM. If one fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by
+chance, run it again, and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
 In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. So has each script that has
 [moved in](#moving-a-script), such as `quiet/` and `hook/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
@@ -140,9 +158,9 @@ Before Heel types a command in a pane, or closes one, it asks `ask/prompt.rs` wh
 For example, `report/data/remote.rs` gets GitHub's `CHANGES_REQUESTED` for a pull request, `report/logic/topics.rs` makes
 `Review::ChangesRequested` of it, and `report/view/` makes that a red ✗ in the pane and "changes requested" in the chat. What a
 key does is logic too, and so is the selected row; what moves by itself is the view's. A change of how something looks then
-touches only a view. `tests/test-windows.sh` finds what is mixed, also in a new window: that gets such a folder, with a type that
-is a `Screen`, and `pane.rs` opens it, for its line in `main.rs`. So that it sees where each name is from, those parts have no
-`use super::*`, and no other name for a module, as in `use crate as c`.
+touches only a view. `dashboard/tests/sources/windows.rs` finds what is mixed, also in a new window: that gets such a folder, with a
+type that is a `Screen`, and `pane.rs` opens it, for its line in `main.rs`. So that it sees where each name is from, those parts have
+no `use super::*`, and no other name for a module, as in `use crate as c`.
 
 A window that stands still must say so. Should a look break off all the same, `whole` in `system.rs` gives `None`, and the window
 says that what it shows can be old. A thread for good is started with `every`, `again` or `goes_on` from there, which begin again.
@@ -154,8 +172,8 @@ click asks for, and `agents/claude-theme.rs` writes Claude Code's theme. Only wh
 value is in force, is in `settings/` for all: `pane.rs` and the report take that from there.
 
 Every color comes from `dashboard/src/ui/theme.rs`, so that it follows herdr's theme: write none anywhere else.
-`tests/test-colors.sh` finds one that is. It allows only the red in the lines for herdr's own config, where herdr takes nothing
-but a fixed one. A shell script gets them from `"$program" theme`, with `$program` from `dashboard/binary.sh`.
+`dashboard/tests/sources/colors.rs` finds one that is. It allows only the red in the lines for herdr's own config, where herdr takes
+nothing but a fixed one. A shell script gets them from `"$program" theme`, with `$program` from `dashboard/binary.sh`.
 
 To try something by hand with made-up settings, set `HOME` and `HEEL_ONLY_IN` to a scratch folder, as the tests do, and unset
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME`. `heel`, `install.sh` and the skills' scripts then stop with an error rather than use
@@ -210,8 +228,8 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
    that a hook runs keeps its name, and takes from Claude Code what it took before. Both look for the program that belongs to the commit
    first. `bin/guard.sh` doesn't as long as there is only one: Claude waits for it before each tool.
 4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
-   and into the check in `report/tests/report.rs` that compares it with the real one. What needs the real git, a hook or real processes
-   goes to `dashboard/tests/real/quiet.rs`.
+   and into the check in `report/tests/report.rs` that compares it with the real one. What has to do with what git really loses or merges
+   has a `World::with_git()`. What needs a hook, real processes or the real git beside them goes to `dashboard/tests/real/quiet.rs`.
 5. **Compare before it goes out.** Run the old and the new one on the same made-up worlds, and see that they print the same to the
    last character, and which one is faster.
 6. **What other scripts source stays in shell** until the last of them has moved. Until then a test holds both to the same, as
@@ -252,7 +270,7 @@ Only the program reads and writes settings (`dashboard/src/settings/`). Scripts,
 `skills/heel-settings/settings.sh`, which just starts it: after a change, run `dashboard/build.sh` first. Never read a file of
 settings in a script, and never go on without a value when `settings.sh` fails: what the user has set, such as `Permissions`,
 would then count as not set. Its checks are Rust tests in `dashboard/src/settings/tests/`, which take two seconds together
-(`cargo test --manifest-path dashboard/Cargo.toml`). `tests/test-settings.sh` has only what needs the script itself.
+(`cargo test --manifest-path dashboard/Cargo.toml`), and in `dashboard/tests/program/settings.rs`, for what its process has to do with.
 
 A script that sets a project up can show the table first, as `heel init` does: `heel settings --start`, in the project's folder
 and in any terminal. It exits with 0 if the user went on with enter, and with 1 or 2 if it couldn't be shown. With any other
