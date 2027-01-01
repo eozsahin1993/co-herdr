@@ -266,7 +266,7 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
     let Some(talks) = talks else { return Ok(Did::CantTell) };
     // Only as long as it's there can anybody tell which these are.
     let waiting = told(place.left_over()).unwrap_or_default();
-    let (mut left, strange) = place.goes_with(tree, &head, &agreed, &waiting)?;
+    let (mut left, strange) = place.goes_with(tree, &branch, &agreed, &waiting)?;
     // A full disk must not keep a topic from being removed: once it's gone there is room, and it's written down then.
     told(place.keep(&left));
     herdr::remove_worktree(&tree.space, all_the_same)?;
@@ -281,10 +281,10 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
 /// and which ones stay, but not again and again. Only after all topics that go now: their sessions need a moment to end.
 fn clear(place: &Place, say: Say) -> Result<()> {
     for mut left in place.left_over()? {
-        let cleared = place.clear(&left);
+        let cleared = place.clear(&mut left);
         let label = left.label.clone().unwrap_or_default();
         if let Some(bytes) = cleared.freed {
-            say(&view::freed(&label, bytes));
+            say(&view::freed(&label, bytes, cleared.stays.is_empty()));
         }
         let stay = view::stay(&label, &cleared);
         stay.iter().filter(|line| !left.said.contains(line)).for_each(|line| say(line));

@@ -177,6 +177,14 @@ impl At<'_> {
         Ok(log.lines().map(str::to_owned).collect())
     }
 
+    /// The commits that these names have had, as far as their logs go: of a name without one, none.
+    pub fn were_at(&self, names: &[&str]) -> Result<Vec<String>> {
+        let mut all: Vec<String> = self.run(&[&WALK[..], &["--format=%H"], names].concat())?.lines().map(str::to_owned).collect();
+        all.sort();
+        all.dedup();
+        Ok(all)
+    }
+
     /// The commits that were made on a branch here, by the same log. A new branch has those of the default one as well.
     pub fn made_on(&self, branch: &str) -> Vec<String> {
         let log = self.run(&["reflog", "show", "--format=%H %gs", &format!("refs/heads/{branch}"), "--"]);
@@ -472,6 +480,7 @@ pub struct Stray<'a>(pub &'a str);
 /// A remote of such a one.
 #[derive(Debug, Default, PartialEq)]
 pub struct Remote {
+    pub name: String,
     /// Where it gets something from or puts something, each of them.
     pub addresses: Vec<String>,
     /// The names, as patterns, under which it keeps what that one had.
@@ -487,12 +496,44 @@ pub struct Change {
     pub added: Vec<String>,
 }
 
+/// A line of git's logs: what one of its names has led to.
+pub struct Did {
+    pub commit: String,
+    /// In seconds.
+    pub when: i64,
+    /// As "commit: <its first line>".
+    pub what: String,
+}
+
+impl Did {
+    /// Whether that commit was made then.
+    pub fn was_made(&self) -> bool {
+        // Of a rebase each one on its way, but not where it starts or ends.
+        let is_old = ["(start)", "(finish)", "(abort)", ": Fast-forward"].iter().any(|old| self.what.contains(old));
+        let on_its_way = ["rebase", "pull"].iter().any(|one| self.what.starts_with(one)) && !is_old;
+        on_its_way || is_made(&self.commit, &self.what) || self.what.contains(": Merge made by")
+    }
+
+    /// Where it came from just as it is, in the words of whoever fetched it.
+    pub fn from(&self) -> Option<&str> {
+        let pull = || self.what.strip_prefix("pull ").filter(|_| self.what.ends_with(": Fast-forward"));
+        let words = self.what.strip_prefix("fetch ").or_else(pull)?;
+        // As in "fetch -q --depth 1 origin pull/12/head:tried: storing head".
+        words.split(' ').find(|word| !word.starts_with('-') && !word.bytes().all(|c| c.is_ascii_digit()))
+    }
+}
+
+/// Goes through git's logs, whatever the user's settings say of `git log`.
+const WALK: [&str; 5] = ["log", "--walk-reflogs", "--ignore-missing", "--no-show-signature", "--date=unix"];
+
 impl Stray<'_> {
-    /// With that to read.
+    /// With that to read. Without a worktree it's about no files: but where a repository says where its own are, and they are gone, as with
+    /// one in a folder of another one, git would fail.
     fn ask(&self, input: Option<&str>, more: &[&str], args: &[&str]) -> Result<String> {
         // Where a git doesn't know the variable, it fails in place of a fetch.
         const QUIET: [&str; 7] =
             ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never"];
+        let more = if more.is_empty() { &["--work-tree", self.0] } else { more };
         let all = [&["GIT_NO_LAZY_FETCH=1", "git", "--git-dir", self.0], more, &QUIET, args].concat();
         let end = super::end_within(DAY, Group::Ours, input, "env", &all)?;
         Ok(super::text(&super::passed("git", args, end)?))
@@ -535,14 +576,13 @@ impl Stray<'_> {
     /// The one that it was cloned from is the first one, unless it's gone.
     pub fn remotes(&self) -> Result<Vec<Remote>> {
         let all = self.run(&["config", "--local", "-z", "--get-regexp", r"^remote\..*\.(url|pushurl|fetch)$"]);
-        let (all, mut names) = (said_or_no(all)?.unwrap_or_default(), vec![]);
+        let all = said_or_no(all)?.unwrap_or_default();
         let mut remotes: Vec<Remote> = vec![];
         for (key, value) in all.split('\0').filter_map(|one| one.split_once('\n')) {
-            let Some((name, what)) = key.rsplit_once('.') else { continue };
-            let at = names.iter().position(|one| *one == name).unwrap_or_else(|| {
-                names.push(name);
-                remotes.push(Remote::default());
-                names.len() - 1
+            let Some((name, what)) = key.strip_prefix("remote.").and_then(|key| key.rsplit_once('.')) else { continue };
+            let at = remotes.iter().position(|one| one.name == name).unwrap_or_else(|| {
+                remotes.push(Remote { name: name.to_owned(), ..Remote::default() });
+                remotes.len() - 1
             });
             match value.split_once(':') {
                 _ if what != "fetch" => remotes[at].addresses.push(value.to_owned()),
@@ -554,28 +594,28 @@ impl Stray<'_> {
         Ok(remotes)
     }
 
-    /// All commits that something in it leads to, also a worktree of it, each with its first line, but for those under these names, and
-    /// those that are in one of these commits. And each stash, as one.
-    pub fn commits(&self, kept: &[&str], but: &[&str]) -> Result<Vec<(String, String)>> {
+    /// All commits that something in it leads to, each with its first line, but for those under these names, and those that are in one of
+    /// these commits. And each stash, as one. Of a worktree of it only where that is at: what else only that one knows, it says itself.
+    pub fn commits(&self, kept: &[&str], but: &[String]) -> Result<Vec<(String, String)>> {
         let stash = format!("--glob={}", pattern("refs/stash"));
         let kept: Vec<String> = kept.iter().map(|names| format!("--glob={names}")).collect();
-        let but = kept.iter().map(String::as_str).chain(but.iter().copied());
+        let but: String = but.iter().map(|commit| format!("^{commit}\n")).collect();
         let asks: [Vec<&str>; 3] = [
             // Only the last stash has a name, and the others are in its log, if it has one.
             vec!["--walk-reflogs", &stash],
             vec!["--no-walk", &stash],
-            ["--exclude=refs/stash", "--all", "--not"].into_iter().chain(but).collect(),
+            ["--stdin", "--exclude=refs/stash", "--all", "--not"].into_iter().chain(kept.iter().map(String::as_str)).collect(),
         ];
         let (mut all, mut seen) = (vec![], HashSet::new());
         for ask in asks {
-            all.extend(self.list("%s", &ask)?.into_iter().filter(|(commit, _)| seen.insert(commit.clone())));
+            all.extend(self.list("%s", &ask, &but)?.into_iter().filter(|(commit, _)| seen.insert(commit.clone())));
         }
         Ok(all)
     }
 
     /// Each of those commits, and what was asked about it.
-    fn list(&self, about: &str, which: &[&str]) -> Result<Vec<(String, String)>> {
-        let all = self.run(&[&["rev-list", &format!("--pretty=tformat:%H {about}")], which].concat())?;
+    fn list(&self, about: &str, which: &[&str], more: &str) -> Result<Vec<(String, String)>> {
+        let all = self.ask(Some(more), &[], &[&["rev-list", &format!("--pretty=tformat:%H {about}")], which].concat())?;
         // "commit <name>", and below it the line that was asked for.
         let lines = all.lines().filter(|line| !line.starts_with("commit "));
         let both = lines.map(|line| line.split_once(' ').map(|(commit, its)| (commit.to_owned(), its.to_owned())));
@@ -584,20 +624,41 @@ impl Stray<'_> {
 
     /// The commits that it began with, and when each was made: those without one before them, as far as it has them.
     pub fn first_commits(&self) -> Result<Vec<(String, i64)>> {
-        let all = self.list("%ct", &["--max-parents=0", "--all"])?;
+        let all = self.list("%ct", &["--max-parents=0", "--all"], "")?;
         Ok(all.into_iter().map(|(commit, when)| (commit, when.parse().unwrap_or_default())).collect())
     }
 
     /// The commits with a tag that were made before that second.
     pub fn tagged_before(&self, when: i64) -> Result<Vec<String>> {
-        let all = self.list("", &["--no-walk", "--tags", &format!("--until={}", when - 1)])?;
+        let all = self.list("", &["--no-walk", "--tags", &format!("--until={}", when - 1)], "")?;
         Ok(all.into_iter().map(|(commit, _)| commit).collect())
     }
 
-    /// All commits that something in it leads to, also only a log, and those that this one leads to, if it still has it.
-    pub fn all_commits(&self, and: Option<&str>) -> Result<HashSet<String>> {
-        let all = self.run(&[&["rev-list", "--ignore-missing", "--all", "--reflog"], and.as_slice()].concat())?;
-        Ok(all.lines().map(str::to_owned).collect())
+    /// All commits that something in it leads to, also only a log, and those that these lead to, as far as it still has them.
+    pub fn all_commits(&self, and: &[String]) -> Result<HashSet<String>> {
+        let ask = ["rev-list", "--ignore-missing", "--stdin", "--all", "--reflog"];
+        Ok(self.ask(Some(&(and.join("\n") + "\n")), &[], &ask)?.lines().map(str::to_owned).collect())
+    }
+
+    /// What its logs say, also those of its worktrees: the newest one of each name first. Without commits that it has no more.
+    pub fn log(&self) -> Result<Vec<Did>> {
+        let all = self.run(&[&WALK[..], &["--format=%H %gd %gs", "--all"]].concat())?;
+        // As in "<commit> HEAD@{1767225600} commit: tried".
+        let one = |line: &str| {
+            let (commit, rest) = line.split_once(' ')?;
+            let (when, what) = rest.split_once("@{")?.1.split_once('}')?;
+            Some(Did { commit: commit.to_owned(), when: when.parse().ok()?, what: what.trim_start().to_owned() })
+        };
+        all.lines().map(one).collect::<Option<_>>().ok_or_else(|| Failed::new("git log", Why::Odd))
+    }
+
+    /// The files of that commit, if it has it.
+    pub fn files_of(&self, commit: &str) -> Result<Vec<String>> {
+        if self.has(&[commit], "commit")? != [true] {
+            return Ok(vec![]);
+        }
+        let all = self.run(&["ls-tree", "-r", "-z", "--name-only", commit])?;
+        Ok(all.split_terminator('\0').map(str::to_owned).collect())
     }
 
     /// What isn't committed in that worktree of it, each file by itself. Not that one is gone: there is nothing to lose.
@@ -655,8 +716,12 @@ fn said_or_no(said: Result<String>) -> Result<Option<String>> {
 /// commit itself if there was nothing to take along.
 pub fn made_here(line: &str) -> Option<&str> {
     let (commit, how) = line.split_once(' ')?;
+    is_made(commit, how).then_some(commit)
+}
+
+fn is_made(commit: &str, how: &str) -> bool {
     let made = ["commit", "cherry-pick", "revert", "am"].iter().any(|made| how.starts_with(made));
-    (made || how.contains("(finish)") && !how.ends_with(commit)).then_some(commit)
+    made || how.contains("(finish)") && !how.ends_with(commit)
 }
 
 /// What the skills keep with all branches, as "branch.<branch>.<name> <value>". git gives a setting's name in lower case.

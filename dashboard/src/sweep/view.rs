@@ -227,8 +227,10 @@ pub fn did(tree: &Tree, did: &Did, into: &str) -> String {
 
 // --- The temporary folders of its sessions ---
 
-pub fn freed(label: &str, bytes: u64) -> String {
-    format!("{label}: the temporary folders of its sessions are deleted, which freed {}", size(bytes))
+/// `all`: whether none of them stays.
+pub fn freed(label: &str, bytes: u64, all: bool) -> String {
+    let which = if all { "the" } else { "some of the" };
+    format!("{label}: {which} temporary folders of its sessions are deleted, which freed {}", size(bytes))
 }
 
 /// A line for each that stays.

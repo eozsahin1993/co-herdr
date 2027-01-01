@@ -258,7 +258,7 @@ fn it_says_what_became_of_the_temporary_folders() {
     ];
     for (bytes, size) in sizes {
         assert_eq!(
-            view::freed("feat-x", bytes),
+            view::freed("feat-x", bytes, true),
             format!("feat-x: the temporary folders of its sessions are deleted, which freed {size}")
         );
     }

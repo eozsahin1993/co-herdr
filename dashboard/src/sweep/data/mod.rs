@@ -1,6 +1,7 @@
 //! What is found of a topic: herdr is asked for its agents, git for its commits and files, GitHub for its pull requests, and its
 //! agents' notes for what is open beside them. Where one of them gives no answer, it fails: that must never look like nothing.
 
+mod only;
 mod temp;
 
 use super::logic::{status_without, How, Judged, Lost, More, Only, Reason, There, Tree, Unknown, Use};

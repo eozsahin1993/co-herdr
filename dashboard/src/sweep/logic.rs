@@ -300,8 +300,8 @@ object! {
         pub label: Option<String>,
         /// Where its worktree was: as herdr had it, and by its real path.
         pub trees: Vec<String>,
-        /// The commit that its branch was at.
-        pub head: Option<String>,
+        /// The commit that its worktree was at, and then each one that this or its branch had been at before.
+        pub commits: Vec<String>,
         /// The conversations that its agents had there.
         pub talks: Vec<String>,
         /// The folders that they had then.
@@ -310,6 +310,8 @@ object! {
         pub processes: Vec<String>,
         /// What is only in these folders, and the user agreed to lose.
         pub agreed: Vec<String>,
+        /// Those of the folders that may go for sure, and where that has begun: it can be cut off.
+        pub going: Vec<String>,
         /// When its worktree was removed. None if nobody came to write that down.
         pub gone: Option<f64>,
         /// What was last said of the folders that stay.
