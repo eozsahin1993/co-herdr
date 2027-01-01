@@ -102,6 +102,11 @@ pub fn cant_look_at_config(file: &str, why: &str) -> String {
     format!("heel: couldn't look into {file} for Heel's key and look: {why}")
 }
 
+/// Not even what is in herdr: an update would add that again.
+pub fn is_taken(clone: &str) -> String {
+    format!("heel: a heel update, or another heel uninstall, is at work on {clone}, so nothing was changed. Once it's done, run this again")
+}
+
 /// Its last words if it's stopped on the way. A line of its own, behind the ^C of the terminal.
 pub fn stopped(command: &str) -> String {
     format!("\nheel: stopped halfway, so a part of Heel may be gone. This finishes it: {command}\n")

@@ -1,6 +1,7 @@
 //! The clone, what is new for it, and the program of a version that it isn't at yet.
 
 use super::logic::{self, builds, Builds, Commit, Got};
+use crate::ask::lock::{self, Alone};
 use crate::ask::{self, git};
 use crate::system;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,11 @@ pub struct Clone<'a> {
 impl<'a> Clone<'a> {
     pub fn at(path: &'a str) -> Self {
         Clone { path, git: git::At(path) }
+    }
+
+    /// For this update alone, as long as that is kept. None if another one or an uninstall is at work on it.
+    pub fn is_ours(&self) -> Option<Alone> {
+        lock::folder_alone(Path::new(self.path))
     }
 
     pub fn is_one(&self) -> bool {
@@ -100,13 +106,13 @@ impl<'a> Clone<'a> {
 
     /// From anything else that is checked out. Main moves before it's gone to: else that would be the one from long ago for a moment, and
     /// for good if the next step failed. Nor would a main that isn't there yet be at the right commit. Never over a file of the user's.
-    pub fn goes_to_main_at(&self, commit: &str) -> ask::Result<()> {
+    pub fn goes_to_main_at(&self, commit: &str) -> ask::Result<String> {
         self.git.run(&["branch", "--quiet", "--no-track", "--force", "main", commit])?;
         self.git.moves(&["checkout", "--quiet", "--no-overwrite-ignore", "main"])
     }
 
     /// With main checked out.
-    pub fn moves_main_to(&self, commit: &str) -> ask::Result<()> {
+    pub fn moves_main_to(&self, commit: &str) -> ask::Result<String> {
         self.git.moves(&["merge", "--quiet", "--no-overwrite-ignore", "--ff-only", commit])
     }
 
@@ -116,7 +122,7 @@ impl<'a> Clone<'a> {
         self.git.gets_tag(tag)
     }
 
-    pub fn goes_to_tag(&self, tag: &str) -> ask::Result<()> {
+    pub fn goes_to_tag(&self, tag: &str) -> ask::Result<String> {
         self.git.goes_to_tag(tag)
     }
 
@@ -179,7 +185,11 @@ struct Next(PathBuf);
 
 impl Next {
     fn new(bin: &Path) -> io::Result<Self> {
-        fs::create_dir_all(bin)?;
+        // Never with the folder above it: if that isn't there, Heel was taken away meanwhile.
+        match fs::create_dir(bin) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            made => made?,
+        }
         system::new_folder(bin, "next.").map(Next)
     }
 }

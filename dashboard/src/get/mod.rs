@@ -605,7 +605,7 @@ impl<'a> Get<'a> {
         if self.call.main {
             return Ok(());
         }
-        git::At(&half).goes_to_tag(&self.tag).map_err(|failed| failed.why.to_string())
+        git::At(&half).goes_to_tag(&self.tag).map(drop).map_err(|failed| failed.why.to_string())
     }
 
     /// With --main it stays at the version it has. A new clone is at the right one already, and one that was found may be in use from

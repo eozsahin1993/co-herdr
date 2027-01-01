@@ -139,10 +139,13 @@ impl Install<'_> {
             self.says(&view::would_go_to(&tag));
             return false;
         }
-        if let Err(failed) = data::goes_to(self.here, &tag) {
-            self.said.words_of(&failed);
-            self.says(&view::cant_go_to(&tag));
-            return false;
+        match data::goes_to(self.here, &tag) {
+            Ok(words) => self.said.words(&words),
+            Err(failed) => {
+                self.said.words_of(&failed);
+                self.says(&view::cant_go_to(&tag));
+                return false;
+            }
         }
         self.says(&view::is_at_latest(&tag));
         true
@@ -162,9 +165,12 @@ impl Install<'_> {
             return Ok(Last::Ends);
         }
         let gone = if data::has_changes(self.here) { Err(None) } else { data::goes_to(self.here, FIRST).map_err(Some) };
-        if let Err(failed) = gone {
-            failed.iter().for_each(|failed| self.said.words_of(failed));
-            return Err(Stop(view::cant_go_to_first(self.here, &then), 1));
+        match gone {
+            Ok(words) => self.said.words(&words),
+            Err(failed) => {
+                failed.iter().for_each(|failed| self.said.words_of(failed));
+                return Err(Stop(view::cant_go_to_first(self.here, &then), 1));
+            }
         }
         self.says(&view::is_at_first(&then));
         Ok(Last::GoesOn)

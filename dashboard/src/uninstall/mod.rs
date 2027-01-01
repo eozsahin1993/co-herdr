@@ -8,7 +8,7 @@ mod data;
 mod logic;
 mod view;
 
-use crate::ask::{self, herdr};
+use crate::ask::{self, herdr, lock};
 use crate::herdr_config;
 use crate::installed::{self, Places};
 use crate::resume::Said;
@@ -82,6 +82,7 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             github = data::at_github(clone, &place);
         }
     }
+    let _alone = lock::folder_alone(clone).ok_or_else(|| Stop(view::is_taken(&named), 1))?;
     said.adds(String::new());
     let stops = Stops::with(&view::stopped(&command(clone)));
 

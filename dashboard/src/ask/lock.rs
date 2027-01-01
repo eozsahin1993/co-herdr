@@ -24,6 +24,29 @@ pub fn alone(path: &Path) -> io::Result<(fs::File, bool)> {
     }
 }
 
+/// A folder that is only this process's to change, as long as this is kept. On a disk that knows no such locks, everyone gets one.
+pub struct Alone {
+    _locked: Option<fs::File>,
+}
+
+/// For what changes all of a folder. The lock is on the folder itself, so no file is left there. None if another process has it, for a whole
+/// second: a command that one starts has it too until it runs, and that can be just after that one has let go of it.
+pub fn folder_alone(folder: &Path) -> Option<Alone> {
+    let Ok(file) = fs::File::open(folder) else { return Some(Alone { _locked: None }) };
+    let is_taken = || {
+        // SAFETY: a file that stays open during the call.
+        let status = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        status != 0 && io::Error::last_os_error().kind() == io::ErrorKind::WouldBlock
+    };
+    let is_ours = (0..20).any(|tries| {
+        if tries > 0 {
+            thread::sleep(Duration::from_millis(50));
+        }
+        !is_taken()
+    });
+    is_ours.then_some(Alone { _locked: Some(file) })
+}
+
 /// A tenth of a second apart.
 const TRIES: u32 = 100;
 
@@ -520,6 +543,21 @@ mod tests {
             format!("another process has been at this for 10 seconds. If none is: rm {}", lock.display())
         );
     }
+
+    /// Each time it's opened, it counts as another one's.
+    #[test]
+    fn a_folder_is_only_one_ones_at_a_time() {
+        let w = World::new();
+        let folder = w.folder().join("a clone");
+        assert!(folder_alone(&folder).is_some(), "what isn't there is nobody's");
+        fs::create_dir(&folder).unwrap();
+        let ours = folder_alone(&folder);
+        assert!(ours.is_some() && folder_alone(&folder).is_none() && folder_alone(w.folder()).is_some());
+        drop(ours);
+        assert!(folder_alone(&folder).is_some());
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    }
+
     /// One that doesn't wait. A lock that was left behind doesn't count.
     #[test]
     fn it_can_do_without() {

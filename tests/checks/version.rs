@@ -952,6 +952,23 @@ fn waits(h: &Heel) -> String {
     format!("n=0; while [ ! -e '{}' ] && [ $n -lt 300 ]; do n=$((n + 1)); sleep 0.1; done", h.at("goes-on"))
 }
 
+/// Once git moves a clone that `moves_slowly`, the first file waits for the word to go on, and says something, as git does by itself when
+/// that takes a while.
+fn has_a_slow_git(h: &Heel) {
+    let (slow, moves, git) = (h.at("slow"), h.at("moves"), h.real("git"));
+    let begins = format!("case \" $* \" in *\" checkout \"*|*\" merge \"*) : >'{slow}' ;; esac");
+    h.tool("git", &format!("#!/bin/sh\n{begins}\nexec '{git}' \"$@\"\n"));
+    let waits = waits(h);
+    let first = format!("if mv '{slow}' '{moves}' 2>/dev/null; then\n  {waits}\n  echo \"half of it\" >&2 || exit 1\nfi");
+    h.script("writes", &format!("#!/bin/sh\n{first}\nexec cat\n"));
+}
+
+fn moves_slowly(h: &Heel) {
+    h.git(&h.clone, ["config", "filter.slow.smudge", &format!("'{}'", h.at("writes"))]);
+    h.git(&h.clone, ["config", "filter.slow.clean", "cat"]);
+    h.write("heel/.git/info/attributes", "* filter=slow\n");
+}
+
 fn forgets(h: &Heel, files: &[&str]) {
     files.iter().for_each(|file| fs::remove_file(h.at(file)).unwrap());
 }
@@ -992,21 +1009,13 @@ fn a_stopped_update_has_changed_nothing() {
 fn stopped_while_it_moves_the_clone_that_is_whole() {
     let h = heel();
     h.releases("v0.0.0");
-    // Once git moves it, the first file waits for the word to go on, and says something, as git does by itself when that takes a while.
-    let (slow, moves, git, writes) = (h.at("slow"), h.at("moves"), h.real("git"), h.at("writes"));
-    let begins = format!("case \" $* \" in *\" checkout \"*|*\" merge \"*) : >'{slow}' ;; esac");
-    h.tool("git", &format!("#!/bin/sh\n{begins}\nexec '{git}' \"$@\"\n"));
-    let waits = waits(&h);
-    let first = format!("if mv '{slow}' '{moves}' 2>/dev/null; then\n  {waits}\n  echo \"half of it\" >&2 || exit 1\nfi");
-    h.script("writes", &format!("#!/bin/sh\n{first}\nexec cat\n"));
+    has_a_slow_git(&h);
     let mut version = 0;
     for (follows, words, signals) in [("main", &["--main"][..], &["INT", "HUP", "KILL"][..]), ("release", &[], &["TERM", "KILL"])]
     {
         h.installs(0, "--main");
         h.heel(0, &format!("update --{follows}"));
-        h.git(&h.clone, ["config", "filter.slow.smudge", &format!("'{writes}'")]);
-        h.git(&h.clone, ["config", "filter.slow.clean", "cat"]);
-        h.write("heel/.git/info/attributes", "* filter=slow\n");
+        moves_slowly(&h);
         for signal in signals {
             let new = format!("{follows}-{signal}");
             version += 1;
@@ -1039,6 +1048,57 @@ fn stopped_while_it_moves_the_clone_that_is_whole() {
             forgets(&h, &["moves", "goes-on"]);
             h.heel(0, "update");
             h.has(&format!("up to date: Heel 0.{version}.0"));
+        }
+    }
+}
+
+/// Halfway, a clone looks like one with changes of the user's, and an uninstall would take it away from under the update.
+#[test]
+fn while_one_moves_the_clone_nobody_else_does() {
+    let h = heel();
+    h.releases("v0.1.0");
+    h.installs(0, "");
+    has_a_slow_git(&h);
+    moves_slowly(&h);
+    h.changes_and_releases("v0.2.0");
+    let (path, clone) = (h.with_bin(), h.clone.clone());
+    let update = starts_to_update(&h, &[]);
+    until("it moves", || h.has_file("moves"));
+    for other in [&["update"][..], &["update", "--main"], &["uninstall", "--yes"]] {
+        // Not by `h.heel`, as the start of bin/heel can be half a file now.
+        h.exits(1, &[&[&path, &h.own_program(), other[0], &clone], &other[1..]].concat()[..]);
+        h.has(&format!("is at work on {clone}, so nothing was changed. Once it's done, run this again"));
+        h.lacks("changes of your own");
+    }
+    h.write("goes-on", "");
+    assert_eq!(update.ends(), 0);
+    h.has("updated to");
+    h.is_at("Heel 0.2.0");
+    h.is_installed();
+    h.heel(0, "update");
+    h.has("up to date");
+}
+
+/// Git goes on then, and ends well. But the file stays, and the next update would call it a change of the user's.
+#[test]
+fn what_git_couldnt_replace_is_said() {
+    let h = heel();
+    for (follows, file) in [("main", "docs/one.md"), ("release", "docs/two.md")] {
+        h.write(format!("source/{file}"), "old\n");
+        h.git("source", "add -A");
+        h.changes_and_releases(&format!("v0.1.{}", follows.len()));
+        h.installs(0, "--main");
+        h.heel(0, &format!("update --{follows}"));
+        h.lacks("unable to");
+        fs::remove_file(h.at(&format!("source/{file}"))).unwrap();
+        h.git("source", "add -A");
+        h.changes_and_releases(&format!("v0.2.{}", follows.len()));
+        let was_tried = with_no_writing_to(&[&h.at("heel/docs")], || {
+            h.heel(0, "update");
+            h.has_all(&["updated to", &format!("unable to unlink '{file}'")]);
+        });
+        if was_tried {
+            fs::remove_file(h.at(&format!("heel/{file}"))).unwrap();
         }
     }
 }

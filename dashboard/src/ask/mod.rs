@@ -495,11 +495,14 @@ pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<Strin
 
 /// For one that may not be stopped halfway: what would end this program waits for its end, and if this one is killed all the same, that
 /// one goes on. What it says goes to a file without a name, as it would fail with its next word on a pipe that nobody reads any more.
-pub fn runs_whatever_comes(command: &str, args: &[&str]) -> Result<()> {
+/// Gives back what went where errors go: one that ends well can have something to say too.
+pub fn runs_whatever_comes(command: &str, args: &[&str]) -> Result<String> {
     let failed = |why| Failed::new(named(command, args), why);
     #[cfg(test)]
     if let Some(end) = crate::world::end_of(command, args, None, DAY) {
-        return passed(command, args, end.map_err(failed)?).map(drop);
+        let end = end.map_err(failed)?;
+        let words = end.words.clone();
+        return passed(command, args, end).map(|_| words);
     }
     let odd = |error: io::Error| failed(Why::Broken(error.to_string()));
     let mut said = unnamed(&env::temp_dir(), b"").map_err(odd)?;
@@ -512,7 +515,8 @@ pub fn runs_whatever_comes(command: &str, args: &[&str]) -> Result<()> {
     let mut words = Vec::new();
     let read = said.rewind().and_then(|()| said.take(WORDS as u64).read_to_end(&mut words));
     read.map_err(odd)?;
-    passed(command, args, End { status, out: Vec::new(), words: text(&words) }).map(drop)
+    let words = text(&words);
+    passed(command, args, End { status, out: Vec::new(), words: words.clone() }).map(|_| words)
 }
 
 /// What it prints, as JSON.
