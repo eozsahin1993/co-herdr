@@ -42,6 +42,11 @@ fn talks(client: &TcpStream, text: &str) -> io::Result<()> {
         from.read_exact(&mut body)?;
         let mut words = first.split(' ');
         let (method, path) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
+        if !matches!(method, "GET" | "POST") {
+            // HEAD above all, whose answer has no text: one would be taken for the start of the next answer.
+            let mut to = client;
+            return to.write_all(b"HTTP/1.1 501 Not Implemented\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+        }
         let (status, kind, answer) = answer(method, path, &serde_json::from_slice(&body).unwrap_or(Value::Null), text);
         if kind == EVENTS {
             thread::sleep(Duration::from_secs(2)); // herdr has to see it at work

@@ -72,4 +72,9 @@ fn claudes_api_says_one_text_to_each_message() {
     assert!(whole.contains(r#""text":"Hello you""#) && whole.contains(r#""model":"m""#), "{whole}");
     let events = asks("POST /v1/messages?beta=true", r#"{"stream": true}"#, "\"message_stop\"}\n\n");
     assert!(events.contains("text/event-stream") && events.contains(r#""text_delta","text":"Hello you""#), "{events}");
+    // An answer to HEAD has no text, which would be taken for the start of the next answer.
+    write!(api, "HEAD / HTTP/1.1\r\nHost: here\r\n\r\n").expect("it reads");
+    let mut last = String::new();
+    api.read_to_string(&mut last).expect("it answers and hangs up");
+    assert!(last.starts_with("HTTP/1.1 501 ") && last.ends_with("\r\n\r\n"), "{last}");
 }

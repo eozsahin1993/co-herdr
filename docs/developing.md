@@ -211,6 +211,8 @@ tools/run.sh perf                   # what the report and usage panes cost, in t
 tools/run.sh perf --main <checkout> # the same, beside those of main
 ```
 
+It runs the program that the checkout has: after a change of it, `dashboard/build.sh` first.
+
 CI runs this one on pull requests alone, as it compares with their base: as the job `perf`, with the numbers on the run's
 summary page. With 20 made-up topics, it counts what the panes redraw and write, the
 commands they start and what they send to herdr, and fails over a limit in
