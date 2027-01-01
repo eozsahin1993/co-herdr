@@ -289,14 +289,7 @@ fn what_is_beside_heel_is_found_without_the_path() {
         fs::create_dir_all(home.path(folder)).unwrap();
         commands.iter().for_each(|one| symlink(made_up(one), home.path(folder).join(one)).unwrap());
     }
-    let path = env::split_paths(&home.sets.borrow()["PATH".as_ref() as &std::ffi::OsStr]).collect::<Vec<_>>();
-    // What else is needed can be beside a herdr or a claude of whoever runs the tests.
-    for needed in ["jq", "git"] {
-        let found = path.iter().map(|folder| folder.join(needed)).find(|one| one.is_file()).expect(needed);
-        symlink(found, home.path("few").join(needed)).unwrap();
-    }
-    let without = path.into_iter().filter(|folder| ["herdr", "claude"].iter().all(|one| !folder.join(one).exists()));
-    let few = env::join_paths([home.path("few")].into_iter().chain(without)).unwrap();
+    let few = env::join_paths(["few", "tools"].map(|folder| home.path(folder))).unwrap();
     home.sets.borrow_mut().insert("PATH".into(), few);
     let none = home.ends(home.command("sh").args(["-c", "command -v herdr claude"]));
     assert_eq!(none.out, "", "one is on the PATH");

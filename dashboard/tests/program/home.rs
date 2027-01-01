@@ -3,13 +3,20 @@
 use crate::throwaway::{self, Sets};
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::fs;
+use std::ffi::OsStr;
 use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
+use std::{env, fs};
+
+/// What of a machine's own commands is there for a test: those that it has before anyone installs something on it, as far as Heel or a test
+/// uses them, and git and jq, which Heel asks for.
+const TOOLS: &str =
+    "awk basename bash cat chmod cp cut date diff dirname env find git grep head jq kill ln ls mkdir mktemp mv ps readlink rm sed sh \
+    sha256sum shasum sleep stat stty tail touch uname";
 
 /// It's gone with this, and so is what the test made in it.
 pub struct Home {
@@ -56,7 +63,8 @@ impl Said {
 impl Home {
     /// In the project "app", a clone of a bare repository.
     pub fn new() -> Self {
-        let (folder, sets) = throwaway::new();
+        let (folder, mut sets) = throwaway::new();
+        has_few_tools(&folder, &mut sets);
         let at = RefCell::new(folder.join("code/app"));
         let program = throwaway::program().into();
         let home = Home { at, sets: RefCell::new(sets), program, beside: RefCell::default(), folder };
@@ -191,7 +199,7 @@ impl Home {
         self.sets
             .borrow_mut()
             .extend([("HERDR_SOCKET_PATH".into(), socket.clone().into()), ("HERDR_PANE_ID".into(), "here:p1".into())]);
-        let stand_in = self.sets.borrow()["HEEL_STAND_IN".as_ref() as &std::ffi::OsStr].clone();
+        let stand_in = self.sets.borrow()["HEEL_STAND_IN".as_ref() as &OsStr].clone();
         self.starts(self.command(stand_in).arg("socket").arg(&socket));
         soon("a socket", || socket.exists().then_some(()));
     }
@@ -206,7 +214,7 @@ impl Home {
     }
 
     /// Any command there.
-    pub fn command(&self, name: impl AsRef<std::ffi::OsStr>) -> Command {
+    pub fn command(&self, name: impl AsRef<OsStr>) -> Command {
         let (at, mut command) = (self.at.borrow(), Command::new(name));
         command.env_clear().envs(&*self.sets.borrow()).env("PWD", &*at).current_dir(&*at).stdin(Stdio::null());
         command
@@ -254,6 +262,26 @@ impl Drop for Home {
         drop(fs::remove_dir_all(&self.folder));
         assert!(unknown.is_empty() || std::thread::panicking(), "a made-up command got a call that it doesn't know: {unknown}");
     }
+}
+
+/// The PATH has only TOOLS behind the made-up commands. So no test comes upon what else its machine has, above all another Heel, and one
+/// fails if Heel uses what a new machine lacks.
+fn has_few_tools(folder: &Path, sets: &mut Sets) {
+    let path = sets.get_mut("PATH".as_ref() as &OsStr).unwrap();
+    let all: Vec<PathBuf> = env::split_paths(path).collect();
+    let (made_up, its) = all.split_at(2);
+    let tools = folder.join("tools");
+    fs::create_dir(&tools).unwrap();
+    for tool in TOOLS.split_whitespace() {
+        // Not every machine has both shasum and sha256sum, and Heel takes either.
+        if let Some(found) = its.iter().map(|folder| folder.join(tool)).find(|one| one.is_file()) {
+            symlink(found, tools.join(tool)).unwrap();
+        }
+    }
+    // git looks for its own parts beside where it was run.
+    let parts = Command::new("git").arg("--exec-path").env("PATH", &*path).output().unwrap();
+    *path = env::join_paths(made_up.iter().chain([&tools])).unwrap();
+    sets.insert("GIT_EXEC_PATH".into(), String::from_utf8(parts.stdout).unwrap().trim_end().into());
 }
 
 /// What that gives, as soon as there is some. It has a minute, as a busy computer takes its time.

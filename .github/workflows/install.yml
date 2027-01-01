@@ -59,6 +59,8 @@ jobs:
           'tests/test-get.sh'
           'dashboard/tests/program/init.rs'
           'dashboard/tests/program/layout.rs'
+          'dashboard/tests/program/show.rs'
+          'dashboard/tests/program/main.rs'
           'dashboard/tests/program/home.rs'
           'dashboard/tests/program/terminal.rs'
           'dashboard/tests/throwaway'

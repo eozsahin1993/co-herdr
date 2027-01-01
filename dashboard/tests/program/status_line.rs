@@ -163,7 +163,7 @@ fn without_the_program_there_is_no_line_until_it_is_fetched() {
     home.has_no_program();
     let fetch = home.path("heel/dashboard/fetch.sh");
     let fetched = home.path("fetched");
-    home.has_command("fetch", &format!("#!/bin/sh\ntouch '{}'\n", fetched.display()));
+    home.has_command("fetch", &format!("#!/bin/sh\n: >'{}'\n", fetched.display()));
     fs::rename(home.path("bin/fetch"), &fetch).unwrap();
     assert_eq!(shows(&home, &json!({})), "");
     soon("fetched for the next time", || Path::new(&fetched).exists().then_some(()));
