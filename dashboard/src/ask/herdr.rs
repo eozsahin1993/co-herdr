@@ -655,37 +655,54 @@ pub fn reload_config() -> bool {
 fn has_read(end: &Result<End>) -> bool {
     end.as_ref().is_ok_and(|end| match end.status {
         Some(0) => serde_json::from_slice::<Value>(&end.out).is_ok_and(|said| said["result"]["status"] == "applied"),
-        _ => end.words.contains("\"server_not_running\""),
+        _ => doesnt_run(end),
     })
 }
 
-/// The agents in every herdr that runs. One in more than one answer is there more than once. Fails if one is there but doesn't answer, as
-/// nobody knows then what runs in it.
+fn doesnt_run(end: &End) -> bool {
+    end.words.contains("\"server_not_running\"")
+}
+
+/// The agents in every herdr that runs. One in more than one answer is there more than once. Fails if one is there but doesn't say them,
+/// as one that is older than the herdr that asks: nobody knows then what runs in it.
 pub fn agents_everywhere() -> Result<Vec<Agent>> {
-    let (ends, sessions) = everywhere(&["agent", "list"]);
-    let failed = ends.iter().filter_map(|end| end.as_ref().err()).chain(sessions.as_ref().err());
-    if let Some(silent) = failed.into_iter().find(|failed| matches!(failed.why, Why::TooLong(_))) {
+    let args = ["agent", "list"];
+    let (ends, sessions) = everywhere(&args);
+    if let Some(silent) = sessions.as_ref().err().filter(|failed| matches!(failed.why, Why::TooLong(_))) {
         return Err(silent.clone());
     }
-    let answers = ends.iter().flatten().filter(|end| end.status == Some(0));
-    let agents = answers
-        .filter_map(|end| serde_json::from_slice::<Value>(&end.out).ok())
-        .flat_map(|answer| answer["result"]["agents"].as_array().cloned().unwrap_or_default())
-        .map(|one| Agent::new(&one));
-    Ok(agents.collect())
+    let mut all = Vec::new();
+    for end in ends {
+        let end = match end {
+            Err(Failed { why: Why::NotThere, .. }) => continue,
+            end => end?,
+        };
+        let odd = || Failed::new(super::named("herdr", &args), Why::Odd);
+        match end.status {
+            Some(0) => {
+                let answer: Value = serde_json::from_slice(&end.out).map_err(|_| odd())?;
+                all.extend(answer["result"]["agents"].as_array().ok_or_else(odd)?.iter().map(Agent::new));
+            }
+            _ if doesnt_run(&end) => {}
+            // In other words, such as those of a herdr before it had that code. Then it's enough that it knows of none that runs.
+            _ if sessions.as_ref().is_ok_and(Vec::is_empty) => {}
+            status => return Err(Failed::new(super::named("herdr", &args), Why::Ended(status, end.words))),
+        }
+    }
+    Ok(all)
 }
 
 /// Asks that of every herdr that runs, as there can be more sessions than one. In the install of a plugin, herdr doesn't say which one
-/// that is in. With how each of them ended, and whether it's known which there are.
-fn everywhere(args: &[&str]) -> (Vec<Result<End>>, Result<()>) {
+/// that is in. With how each of them ended, and the names of those that run, if it says them.
+fn everywhere(args: &[&str]) -> (Vec<Result<End>>, Result<Vec<String>>) {
     let asks = |command: &str, args: &[&str]| end_within(LIMIT, Group::Ours, None, command, args);
     let mut ends = vec![asks("herdr", args)];
-    let sessions = super::json("herdr", &["session", "list", "--json"]);
-    for name in sessions.iter().flat_map(running) {
-        let other = ["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", "--session", &name];
+    let sessions = super::json("herdr", &["session", "list", "--json"]).map(|all| running(&all));
+    for name in sessions.iter().flatten() {
+        let other = ["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", "--session", name];
         ends.push(asks("env", &[&other[..], args].concat()));
     }
-    (ends, sessions.map(drop))
+    (ends, sessions)
 }
 
 /// It takes the plugin away again. The folder stays.
