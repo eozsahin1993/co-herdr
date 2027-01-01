@@ -305,7 +305,7 @@ A coordinator that already runs gets the hook at its next start: close its Claud
 Who calls whom, and which files the sessions talk through, is on [a page of its own](map.md).
 
 ```
-bin/heel                 the command: hands on to the program, which starts a coordinator, or to the scripts beside it
+bin/heel                 the command: finds Heel's program or fetches it, and hands on to it
 bin/installed.sh         where Heel's own files are, for all the scripts
 bin/guard.sh             the hook that refuses a coordinator changes
 bin/before.sh            what Claude Code's hooks do while the program isn't there

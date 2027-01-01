@@ -11,7 +11,7 @@ still has its old path, as a link to `bin/starter.sh`, which runs the program's 
 
 | Where | What it does | Who runs it |
 |---|---|---|
-| `bin/heel` | the command: hands on to the program, which starts a coordinator, brings one back and so on, or to a script, as for `update` | you, and herdr's key |
+| `bin/heel` | the command: finds Heel's program or fetches it, and hands on to it | you, and herdr's key |
 | `roles/`, `skills/*/SKILL.md` | what an agent is told | the agents read them |
 | `skills/heel-kickoff/` | starts leads and workers, and keeps the queue | the coordinator, and a lead for its workers |
 | `skills/heel-watch/` | waits for turns and CI, hands over, keeps what you said of a topic, and says whether it may be merged | the coordinator and the leads. `hook.sh`: Claude Code, at each turn |

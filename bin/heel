@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The command heel. What it does is in the panes' program, in dashboard/src/: this finds that, or fetches it first, and hands over.
+# The command heel. What it does is in Heel's program, in dashboard/src/: this finds that, or fetches it first, and hands over. Only two
+# things are here: what is wrong with a call, before a program is fetched for it, and what has to go on even if there is none to be had.
 set -euo pipefail
 
 die() { echo "heel: $*" >&2; exit 1; }
@@ -8,18 +9,22 @@ die() { echo "heel: $*" >&2; exit 1; }
 # window has that folder on its PATH.
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 
-# What a new session needs.
 self=$(readlink -f "$0" 2>/dev/null || echo "$0")
 # shellcheck source=bin/installed.sh
 source "$(dirname "$self")/installed.sh"
 # shellcheck source=bin/help.sh
 source "$(dirname "$self")/help.sh"
-dashboard="$data/dashboard"
+# shellcheck source=dashboard/binary.sh
+source "$(dirname "$self")/../dashboard/binary.sh"
 HEEL_RAN=heel  # for dashboard/fetch.sh: what to run again, if the program can't be had
 for word in "$@"; do printf -v word %q "$word"; HEEL_RAN+=" $word"; done
+# fetch: the program, if it isn't there.
+fetch() { [[ -x $program ]] || HEEL_RAN=$HEEL_RAN "$program_dir/fetch.sh" >&2; }
+# linked [<what goes without it>]: whether install.sh was here. Without its links there are no panes either.
+linked() { [[ -x $data/dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again${1:+. $1}"; }
 
-# People type config out of habit. The help and the docs name only settings.
-case ${1:-} in config) set -- settings "${@:2}" ;; esac
+# People type these out of habit. The help and the docs name only settings and --version.
+case ${1:-} in config) set -- settings "${@:2}" ;; version) set -- --version "${@:2}" ;; esac
 case ${1:-} in
   "") wrong "" "no command given" ;;
   -h|--help) show_help; exit ;;
@@ -27,133 +32,96 @@ case ${1:-} in
     case ${2:-} in -h|--help) show_help help; exit ;; esac
     [[ $# -le 2 ]] || wrong "" "help takes one command"
     show_help "${2:-}"; exit ;;
-  # Not init and a name: their flags are read below, where one can be the value of another.
+  # Not init and a name: their flags are read by the program, where one can be the value of another.
   report|usage|settings|layout|resume|open|sidebar|key|bar|update|uninstall|--version)
     for word in "${@:2}"; do
       case $word in -h|--help) show_help "$1"; exit ;; esac
     done ;;
 esac
-# `heel report` and `heel usage` show that screen of the dashboard, live, in this
-# terminal. With --chat, for Claude, they open its pane and print a list: see dashboard/src/show/.
-if [[ ${1:-} == report || ${1:-} == usage ]]; then
-  [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
-  HEEL_RAN=$HEEL_RAN exec "$dashboard/show.sh" "$@"
-fi
-# This opened a pane once: it must not start a coordinator of that name.
-[[ ${1:-} != terminal ]] || die "there is no terminal pane any more, and nothing was started. For a shell beside the coordinator, split a pane with herdr's own keys"
-# `heel layout`, from a coordinator's workspace, opens again what is missing
-# of the panes beside it, or only the one named. Run in the folder of another coordinator, as after a
-# cd there, it's about that one.
-if [[ ${1:-} == layout ]]; then
-  [[ $# -le 2 ]] || wrong layout "layout takes one pane at most"
-  [[ $# -eq 1 || $2 == report || $2 == usage ]] || wrong layout "layout doesn't know $2"
-  [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
-  open="$dashboard/open.sh"
-  [[ -x $open ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
-  HEEL_RAN=$HEEL_RAN exec "$open" --folder ${2:+--only "$2"}
-fi
-# `heel resume` brings coordinators and general sessions back after a restart of herdr.
-if [[ ${1:-} == resume ]]; then
-  # shellcheck source=dashboard/binary.sh
-  source "$(dirname "$self")/../dashboard/binary.sh"
-  if [[ ! -x $program ]] && ! HEEL_RAN=$HEEL_RAN "$program_dir/fetch.sh" >&2; then
-    # With --back it's what herdr starts in place of Claude, so that has to come back at least.
-    if [[ $# -eq 4 && $3 == --back ]]; then exec claude --resume "$4"; fi
-    # herdr's plugin runs this one, where nobody sees what it prints.
-    ours='(-coord|-general|"coordinator|"general)"'
-    if [[ ${2:-} == --after-restart && $(herdr workspace list 2>/dev/null) =~ $ours ]]; then
-      herdr notification show "Coordinators aren't back yet" --body "Heel's program is missing and couldn't be fetched, so any that run have no Remote Control and no role. To bring them back: heel resume" >/dev/null 2>&1 || true
-    fi
-    exit 1
-  fi
-  run_program "$@"
-fi
-# `heel open` goes to the project's coordinator, and brings it back or starts it if need be. `heel key` is about the key
-# for that in herdr.
-if [[ ${1:-} == open ]]; then
-  # shellcheck source=dashboard/binary.sh
-  source "$(dirname "$self")/../dashboard/binary.sh"
-  if [[ ! -x $program ]]; then
-    # It has to be fetched first. For the key, that is only seen in the window, which goes when this ends. It opens also
-    # if herdr doesn't say where the user is.
-    if [[ -n ${HERDR_PLUGIN_ACTION_ID:-} ]]; then
+
+case $1 in
+  report|usage) linked ;;
+  key|init) ;;
+  # What herdr's config needs for Heel's look. --update isn't worth a fetch: an install does the same by itself.
+  sidebar) linked; [[ ${2:-} != --update || -x $program ]] || exit 0 ;;
+  # This opened a pane once: it must not start a coordinator of that name.
+  terminal) die "there is no terminal pane any more, and nothing was started. For a shell beside the coordinator, split a pane with herdr's own keys" ;;
+  # From a coordinator's workspace, it opens again what is missing of the panes beside it, or only the one named. Run in the folder of
+  # another coordinator, as after a cd there, it's about that one.
+  layout)
+    [[ $# -le 2 ]] || wrong layout "layout takes one pane at most"
+    [[ $# -eq 1 || $2 == report || $2 == usage ]] || wrong layout "layout doesn't know $2"
+    [[ ${HERDR_ENV:-} == 1 ]] || die "run this in a terminal inside herdr"
+    linked
+    set -- layout --folder ${2:+--only "$2"} ;;
+  # Brings coordinators and general sessions back after a restart of herdr.
+  resume)
+    if ! fetch; then
+      # With --back it's what herdr starts in place of Claude, so that has to come back at least.
+      if [[ $# -eq 4 && $3 == --back ]]; then exec claude --resume "$4"; fi
+      # herdr's plugin runs this one, where nobody sees what it prints.
+      ours='(-coord|-general|"coordinator|"general)"'
+      if [[ ${2:-} == --after-restart && $(herdr workspace list 2>/dev/null) =~ $ours ]]; then
+        herdr notification show "Coordinators aren't back yet" --body "Heel's program is missing and couldn't be fetched, so any that run have no Remote Control and no role. To bring them back: heel resume" >/dev/null 2>&1 || true
+      fi
+      exit 1
+    fi ;;
+  # Goes to the project's coordinator, and brings it back or starts it if need be.
+  open)
+    # To fetch it first is only seen in the window, which goes when this ends. For the key, that one opens also if herdr doesn't say where
+    # the user is.
+    if [[ ! -x $program && -n ${HERDR_PLUGIN_ACTION_ID:-} ]]; then
       dir=$(jq -r '.focused_pane_cwd // .workspace_cwd // empty' <<<"${HERDR_PLUGIN_CONTEXT_JSON:-null}" 2>/dev/null) || dir=""
       exec herdr plugin pane open --plugin "${HERDR_PLUGIN_ID:-heel}" --entrypoint open --cwd "${dir:-$HOME}" >/dev/null
     fi
-    if ! HEEL_RAN=$HEEL_RAN "$program_dir/fetch.sh" >&2; then
+    if ! fetch; then
       if [[ -n ${HERDR_PLUGIN_ENTRYPOINT_ID:-} ]]; then printf '\nPress Enter to close this. '; read -r _ || true; fi
       exit 1
-    fi
-  fi
-  run_program "$@"
-fi
-if [[ ${1:-} == key ]]; then
-  # shellcheck source=dashboard/binary.sh
-  source "$(dirname "$self")/../dashboard/binary.sh"
-  run_program "$@"
-fi
-# `heel bar` is for herdr's own bar, which runs it every few seconds: see dashboard/src/herdr_config/.
-if [[ ${1:-} == bar ]]; then
-  [[ $# -eq 1 ]] || wrong bar "bar doesn't know $2"
-  # shellcheck source=dashboard/binary.sh
-  source "$(dirname "$self")/../dashboard/binary.sh"
-  fetch_later
-  [[ -x $program ]] || die "the panes' program isn't there yet, and is being fetched. If this stays: in a terminal, run Heel's install.sh again"
-  exec "$program" bar
-fi
-# `heel settings` is a table of the settings, to change them. Not in a terminal, or with --once, it prints them. With --chat, for
-# Claude, it opens the table in a pane and prints them as a list: see dashboard/src/show/. Two more are for scripts, in the
-# project's folder. --here: this is a project, even outside a repository and without any settings yet. --start: that too, and it's
-# the first look, before a coordinator starts. Enter starts with what it shows, q and Ctrl-C start nothing. It exits with
-#   0 if the user went on, with all that they changed saved, 1 or 2 if it couldn't be shown, and says why, and any other status if
-#   nothing is to start: 3, or that of a signal before it was shown.
-if [[ ${1:-} == settings ]]; then
-  [[ -x $settings_sh ]] || die "can't find the heel-settings skill: in a terminal, run Heel's install.sh again"
-  case "$# ${2:-}" in
-    "1 ") if [[ ! -t 0 || ! -t 1 || ${TERM:-dumb} == dumb ]]; then HEEL_RAN=$HEEL_RAN exec "$settings_sh" show --terminal; fi ;;
-    "2 --once") HEEL_RAN=$HEEL_RAN exec "$settings_sh" show --terminal ;;
-    "2 --chat"|"2 --here") ;;
-    "2 --start") [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]] || die "there is no terminal here to show the settings in" ;;
-    *) wrong settings "settings takes no ${2:-}. To change one, choose it in the table, or tell Claude" ;;
-  esac
-  [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again. To only see them: heel settings --once"
-  HEEL_RAN=$HEEL_RAN exec "$dashboard/show.sh" settings "${@:2}"
-fi
-# `heel sidebar` shows what herdr's config needs for Heel's look.
-if [[ ${1:-} == sidebar ]]; then
-  sidebar="$dashboard/sidebar.sh"
-  [[ -x $sidebar ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
-  HEEL_RAN=$HEEL_RAN exec "$sidebar" "${@:2}"
-fi
-# `heel --version` says which version this is, `heel update` gets the latest, and `heel uninstall` takes Heel away again: see version/,
-# update/ and uninstall/ in dashboard/src/. The last two are also what leads out of a version whose own program can't be had. So any that
-# knows the word will do: this version's, one from before, or else main's newest.
-if [[ ${1:-} == --version || ${1:-} == update || ${1:-} == uninstall ]]; then
-  # shellcheck source=dashboard/binary.sh
-  source "$(dirname "$self")/../dashboard/binary.sh"
-  told=""
-  for get in "" fetch newest; do
-    case $get in
-      fetch) told=$(HEEL_RAN=$HEEL_RAN "$program_dir/fetch.sh" 2>&1) || true ;;
-      newest) "$program_dir/fetch.sh" --newest >/dev/null 2>&1 || true ;;
+    fi ;;
+  # For herdr's own bar, which runs it every few seconds.
+  bar)
+    [[ $# -eq 1 ]] || wrong bar "bar doesn't know $2"
+    fetch_later
+    [[ -x $program ]] || die "the panes' program isn't there yet, and is being fetched. If this stays: in a terminal, run Heel's install.sh again" ;;
+  # A table of the settings, to change them. Not in a terminal, or with --once, it prints them. With --chat, for Claude, it opens the
+  # table in a pane and prints them as a list. Two more are for scripts, in the project's folder. --here: this is a project, even outside
+  # a repository and without any settings yet. --start: that too, and it's the first look, before a coordinator starts. Enter starts with
+  # what it shows, q and Ctrl-C start nothing. It exits with
+  #   0 if the user went on, with all that they changed saved, 1 or 2 if it couldn't be shown, and says why, and any other status if
+  #   nothing is to start: 3, or that of a signal before it was shown.
+  settings)
+    has_terminal() { [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]]; }
+    case "$# ${2:-}" in
+      "1 ") has_terminal || set -- settings --once ;;
+      "2 --once"|"2 --chat"|"2 --here") ;;
+      "2 --start") has_terminal || die "there is no terminal here to show the settings in" ;;
+      *) wrong settings "settings takes no ${2:-}. To change one, choose it in the table, or tell Claude" ;;
     esac
-    # Of those from before, the newest first.
-    all=("$program")
-    for one in "$program_dir"/bin/heel-*; do
-      i=${#all[@]}
-      while [[ $i -gt 1 && $one -nt ${all[i - 1]} ]]; do all[i]=${all[i - 1]}; i=$((i - 1)); done
-      all[i]=$one
+    if [[ ${2:-} == --once ]]; then set -- settings.sh show --terminal; else linked "To only see them: heel settings --once"; fi ;;
+  # Which version this is, the latest one, and Heel gone again. The last two are also what leads out of a version whose own program can't
+  # be had. So any that knows the word will do: this version's, one from before, or else main's newest.
+  --version|update|uninstall)
+    told=""
+    for get in "" fetch newest; do
+      case $get in
+        fetch) told=$(HEEL_RAN=$HEEL_RAN "$program_dir/fetch.sh" 2>&1) || true ;;
+        newest) "$program_dir/fetch.sh" --newest >/dev/null 2>&1 || true ;;
+      esac
+      # Of those from before, the newest first.
+      all=("$program")
+      for one in "$program_dir"/bin/heel-*; do
+        i=${#all[@]}
+        while [[ $i -gt 1 && $one -nt ${all[i - 1]} ]]; do all[i]=${all[i - 1]}; i=$((i - 1)); done
+        all[i]=$one
+      done
+      for one in "${all[@]}"; do
+        if [[ -x $one ]] && "$one" "${1#--}" </dev/null >/dev/null 2>&1; then exec "$one" "${1#--}" "${program_dir%/dashboard}" "${@:2}"; fi
+      done
     done
-    for one in "${all[@]}"; do
-      if [[ -x $one ]] && "$one" "${1#--}" </dev/null >/dev/null 2>&1; then exec "$one" "${1#--}" "${program_dir%/dashboard}" "${@:2}"; fi
-    done
-  done
-  if [[ -x $program ]]; then printf -v told %q "$program"; told="heel: Heel's program doesn't run on this computer. To get it anew: rm $told, then run this again: $HEEL_RAN"; fi
-  printf '%s\n' "$told" >&2
-  exit 1
-fi
-# `heel init` sets a project up in one go, and with a name of its own only a coordinator starts: see dashboard/src/init/.
-# shellcheck source=dashboard/binary.sh
-source "$(dirname "$self")/../dashboard/binary.sh"
-if [[ $1 == init ]]; then run_program "$@"; fi
-run_program coordinator "$@"
+    if [[ -x $program ]]; then printf -v told %q "$program"; told="heel: Heel's program doesn't run on this computer. To get it anew: rm $told, then run this again: $HEEL_RAN"; fi
+    printf '%s\n' "$told" >&2
+    exit 1 ;;
+  # A coordinator of that name.
+  *) set -- coordinator "$@" ;;
+esac
+run_program "$@"
