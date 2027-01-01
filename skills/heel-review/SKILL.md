@@ -36,6 +36,9 @@ and asks it for a last line, `verdict: ok` or `verdict: fix`. With either, that 
 kept as reviewed, and without that nothing can be merged. There is nothing for you to
 start or end. Running it yourself is no review: only a subagent's or a worker's counts.
 
+Tell one that runs something to do all of it in one copy of the repo in the scratchpad, and to delete that with its build
+folder before it answers, by `rm -rf` and its full path, written out.
+
 ## Skim
 
 Start one reviewer with the Agent tool: a quick model is enough, in
