@@ -107,8 +107,8 @@ impl Home {
         let heel = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         // By another process, as no file can be run on Linux that one still has open to write, also if it only got it from this one.
         let script = r#"set -e
-            mkdir -p heel/dashboard/src heel/dashboard/bin
-            : >heel/dashboard/src/main.rs
+            mkdir -p heel/dashboard/src/settings heel/dashboard/bin
+            : >heel/dashboard/src/main.rs && : >heel/dashboard/src/settings/mod.rs
             cp -R "$1/agents" "$1/bin" "$1/skills" heel
             cp "$1"/dashboard/*.sh "$1"/dashboard/Cargo.* heel/dashboard
             source heel/dashboard/binary.sh

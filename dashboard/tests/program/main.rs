@@ -4,6 +4,7 @@
 //!
 //! With HEEL_PROGRAM it's another one than cargo's own, such as the one that is about to be published.
 
+mod help;
 mod home;
 mod layout;
 mod queue;
