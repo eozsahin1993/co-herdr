@@ -1,7 +1,7 @@
 name: release
 
 # Pushing a version's tag, such as v0.1.0, creates its release on GitHub, with notes made from the
-# merged pull requests. release/release.sh does the work, and says what a tag needs. The panes'
+# merged pull requests. tools/src/release.rs does the work, and says what a tag needs. The panes'
 # program isn't built here: panes.yml has published it for the same sources.
 on:
   push:

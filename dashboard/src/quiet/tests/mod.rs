@@ -199,7 +199,7 @@ fn notes_that_cant_be_read_say_so() {
     for odd in ["", "{", "[]", r#"{"version": 2}"#, r#"{"version": 1, "user_wrote": "today"}"#] {
         w.notes("feat/x", "feat-x", odd);
         let line = quiet().remove(0);
-        let says = "read feat-x idle nobody knows whether the user wrote to feat-x, as what its hook wrote down can't be read: /";
+        let says = "read feat-x idle nobody knows whether the user wrote to feat-x, as what its hook had to write down is missing or can't be read: /";
         assert!(line.starts_with(says) && line.ends_with("/turns/feat-x.json"), "{odd}: {line}");
     }
 }
