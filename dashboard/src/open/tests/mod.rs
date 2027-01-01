@@ -1,5 +1,5 @@
 //! `heel open` and /heel in a made-up herdr. In a real terminal, and with the `heel init` that they go on with, they are in
-//! tests/test-open.sh and tests/test-start-skill.sh.
+//! dashboard/tests/program/open.rs.
 
 use super::logic::{call, folder_in, is_yes, By, Project, Wrong};
 use super::{brings_back, in_claude, open, Last};

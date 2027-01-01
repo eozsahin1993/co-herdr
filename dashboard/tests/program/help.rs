@@ -78,7 +78,9 @@ fn it_works_for_each_command() {
         assert!(help.contains(&format!("heel {}", command.replace("name", "<name>"))), "{help}");
         if command != "help" {
             assert!(!help.contains("  heel init "), "{command} shows the whole list");
-            assert_eq!(heel.says(&format!("{} --help", command.replace("name", "web"))), help);
+            for flag in ["--help", "-h"] {
+                assert_eq!(heel.says(&format!("{} {flag}", command.replace("name", "web"))), help);
+            }
         }
     }
     assert_eq!(heel.says("help <name>"), heel.says("help name"));

@@ -6,7 +6,10 @@
 
 mod help;
 mod home;
+mod init;
+mod key;
 mod layout;
+mod open;
 mod queue;
 #[path = "../../src/tests/real_git.rs"]
 mod real_git;

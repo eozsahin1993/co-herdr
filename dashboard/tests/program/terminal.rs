@@ -88,6 +88,9 @@ impl Terminal {
     fn of(mut shell: Command, process: PathBuf) -> Self {
         let (ours, its) = pair();
         let before = input(&ours);
+        if !shell.get_envs().any(|(name, _)| name == "TERM") {
+            shell.env("TERM", "xterm-256color"); // as each terminal says what it is
+        }
         shell.stdin(Stdio::from(its.try_clone().unwrap())).stdout(Stdio::from(its.try_clone().unwrap())).stderr(Stdio::from(its));
         // SAFETY: only what is allowed between fork and exec. Whoever runs the tests may have these ignored, as in the background, and a shell
         // can't change that for what it runs.
@@ -262,6 +265,13 @@ impl Terminal {
             // SAFETY: this test started it, and it runs until its shell has waited for it.
             unsafe { libc::kill(process, signal) };
         })
+    }
+
+    /// Waits until it has ended by itself. Its status, and all that the terminal got.
+    #[track_caller]
+    pub fn ends_by_itself(mut self) -> (i32, String) {
+        let status = self.until("ended", |it| it.status());
+        (status, self.all())
     }
 
     /// Waits until it has ended, after that was done.

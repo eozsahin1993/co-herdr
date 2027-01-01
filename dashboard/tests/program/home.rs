@@ -109,7 +109,7 @@ impl Home {
         let script = r#"set -e
             mkdir -p heel/dashboard/src/settings heel/dashboard/bin
             : >heel/dashboard/src/main.rs && : >heel/dashboard/src/settings/mod.rs
-            cp -R "$1/agents" "$1/bin" "$1/skills" heel
+            cp -R "$1/agents" "$1/bin" "$1/skills" "$1/herdr-plugin.toml" heel
             cp "$1"/dashboard/*.sh "$1"/dashboard/Cargo.* heel/dashboard
             source heel/dashboard/binary.sh
             ln "$2" "$program" 2>/dev/null || cp "$2" "$program"
@@ -141,6 +141,21 @@ impl Home {
         assert!(Path::new(&*program).starts_with(&self.folder), "clones_heel() comes first: this is cargo's own");
         fs::remove_file(&*program).unwrap();
         self.has_command("curl", "#!/bin/sh\nexit 6\n");
+    }
+
+    /// All that the made-up commands were asked and told.
+    pub fn calls(&self) -> String {
+        self.text_of("fake/calls")
+    }
+
+    #[track_caller]
+    pub fn called(&self, call: &str) {
+        assert!(self.calls().contains(call), "never called: {call}\n{}", self.calls());
+    }
+
+    #[track_caller]
+    pub fn not_called(&self, call: &str) {
+        assert!(!self.calls().contains(call), "called: {call}\n{}", self.calls());
     }
 
     /// A path in this test's folder.

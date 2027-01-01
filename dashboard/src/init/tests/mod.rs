@@ -1,4 +1,4 @@
-//! `heel init` and `heel <name>` in a made-up herdr. In a real terminal and with the real git, they are in tests/test-init.sh.
+//! `heel init` and `heel <name>` in a made-up herdr. In a real terminal and with the real git, they are in dashboard/tests/program/init.rs.
 
 mod claude;
 mod first;

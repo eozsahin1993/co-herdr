@@ -78,6 +78,20 @@ fn after_a_restart_of_herdr_what_is_missing_comes_back() {
     }
 }
 
+#[test]
+fn it_needs_the_dashboard_and_herdr() {
+    let home = Home::new();
+    home.clones_heel();
+    let fails = |why: &str| {
+        let said = home.ends(&mut heel(&home, &["layout"]));
+        assert_eq!(said.status, Some(1), "{said:?}");
+        said.has(why);
+    };
+    fails("run Heel's install.sh again");
+    home.sets.borrow_mut().insert("HERDR_ENV".into(), "".into());
+    fails("in a terminal inside herdr");
+}
+
 /// As from another coordinator: herdr's workspace is that of who runs it, and its panes are all there.
 #[test]
 fn in_another_coordinators_folder_it_is_about_that_one() {
