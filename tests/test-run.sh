@@ -7,7 +7,7 @@ source "$(dirname "$0")/lib.sh"
 # made_up: the two of them in a folder of their own, with programs that need no building.
 made_up() {
   made="$T/made"
-  mkdir -p "$made/tests/fakes" "$made/dashboard"
+  mkdir -p "$made/tests/fakes" "$made/dashboard" "$made/tools"
   cp "$root/tests/run.sh" "$root/tests/lib.sh" "$made/tests/"
   echo 'program=/bin/ls' >"$made/dashboard/binary.sh"
   printf '#!/bin/sh\necho /bin/ls\n' >"$made/tests/stand-in.sh"; chmod +x "$made/tests/stand-in.sh"

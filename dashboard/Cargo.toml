@@ -19,6 +19,12 @@ sha2 = "0.10"
 name = "stand-in"
 path = "src/tests/stand_in/main.rs"
 
+# For work on Heel. Without debug info: on a Mac each build would leave the files that it's in, hundreds of megabytes of them, and nothing
+# removes those of the builds before. A panic names its file and line all the same, only a backtrace has none. For that, or for a
+# debugger: CARGO_PROFILE_DEV_DEBUG=2.
+[profile.dev]
+debug = false
+
 [profile.release]
 opt-level = "s"
 lto = true
