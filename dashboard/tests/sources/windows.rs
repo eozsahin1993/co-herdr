@@ -238,7 +238,8 @@ fn each_part_knows_only_what_it_may() {
 fn asks(text: &str) -> Vec<&'static str> {
     let tokens = tokens(&without_tests(text));
     let runs = tokens.windows(2).any(|two| two[0] == "(" && ["\"git", "\"gh", "\"herdr"].contains(&&*two[1]));
-    let is_command = |names: &[String]| names.windows(2).any(|two| two[0] == "process" && ["Command", "*"].contains(&&*two[1]));
+    let is_command =
+        |names: &[String]| names.windows(2).any(|two| two[0] == "process" && (two[1].starts_with("Command") || two[1] == "*"));
     let starts = paths(&tokens).iter().any(|path| is_command(&path.names)) || tokens.iter().any(|token| token == "UnixStream");
     [("runs it", runs), ("starts something", starts)].into_iter().filter(|(_, is)| *is).map(|(what, _)| what).collect()
 }
@@ -249,15 +250,15 @@ fn asks(text: &str) -> Vec<&'static str> {
 fn only_one_place_asks() {
     let files = [sources(), files_in("agents").into_iter().filter(|(name, _)| name.ends_with(".rs")).collect()].concat();
     let found = files.iter().flat_map(|(name, text)| asks(text).into_iter().map(move |what| format!("{name} {what}")));
-    let (inside, others): (Vec<String>, Vec<String>) = found.partition(|one| one.starts_with("ask/"));
+    let (mut inside, others): (Vec<String>, Vec<String>) = found.partition(|one| one.starts_with("ask/"));
     assert_eq!(others, ["go.rs starts something", "settings/data/files.rs starts something"]);
-    for one in ["ask/git.rs runs it", "ask/mod.rs starts something"] {
-        assert!(inside.iter().any(|found| found == one), "{one}: {inside:?}");
-    }
+    inside.retain(|one| one.starts_with("ask/git.rs ") || one.starts_with("ask/mod.rs "));
+    assert_eq!(inside, ["ask/git.rs runs it", "ask/mod.rs starts something"]);
     assert_eq!(asks("let out = run(\n    \"git\",\n    &[\"status\"],\n);\n"), ["runs it"]);
     assert_eq!(asks("use std::process::{\n    Stdio,\n    Command,\n};\n"), ["starts something"]);
     assert_eq!(asks("use std::{fs, process::{self, *}};"), ["starts something"]);
     assert_eq!(asks("use std::process;\nfn a() { process::Command::new(x) }"), ["starts something"]);
+    assert_eq!(asks("use std::os::unix::process::CommandExt;"), ["starts something"]);
     assert_eq!(asks("std::os::unix::net::UnixStream::connect(x)"), ["starts something"]);
     assert_eq!(asks("// run(\"git\")\nsay(\"gh says\"); std::process::exit(1)"), [""; 0]);
 }
@@ -282,7 +283,8 @@ fn each_window_has_the_same_three() {
             assert!(is_there, "{window} has no {part}");
         }
         let mut others = names_in(&its);
-        others.retain(|name| !["data", "logic", "view", "mod", "tests"].contains(&name.strip_suffix(".rs").unwrap_or(name)));
+        others.retain(|name| !["data", "logic", "view"].contains(&name.strip_suffix(".rs").unwrap_or(name)));
+        others.retain(|name| !["mod.rs", "tests"].contains(&&**name));
         assert_eq!(others, [""; 0], "in {window}");
     }
 }

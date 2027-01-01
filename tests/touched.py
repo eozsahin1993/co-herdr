@@ -4,7 +4,7 @@
     touched.py <since> <main>     both are commits that HEAD has
 
 What changed is what differs from both: what came in from main was checked there, and what was pushed before had its turn.
-It prints "rust" if the panes' program changed, and then "<test>:<check> <round>", a round for each dozen:
+It prints "rust" if the program or one of Heel's scripts changed, and then "<test>:<check> <round>", a round for each dozen:
 
     round 0     those that read the repo's own files, as any change can break them
     from 1 on   by how much a check's text has in common with the changed lines: the words of both, and a word that few checks
@@ -158,8 +158,10 @@ if sys.argv[1] == "--left-out":
 out = {name_of(path) for path in left_out(sys.argv[2])}
 wanted = {name: text for name, text in checks.items() if name.split(":")[0] not in out}
 changed = changes(sys.argv[1]) & changes(sys.argv[2])
-# The last two have the same in Rust, whose tests hold both to it.
-if any(re.fullmatch(r"dashboard/((src|tests)/.*|Cargo\..*|rustfmt\.toml)|agents/.*\.rs|bin/(installed|lock)\.sh", path) for path in changed):
+# The tests in Rust run the scripts too, and dashboard/tests/sources/ reads them all.
+programs = r"dashboard/((src|tests)/.*|Cargo\..*|rustfmt\.toml)|agents/.*\.rs"
+scripts = r"(dashboard|agents|bin)/[^/]+\.sh|bin/heel|skills/.*\.sh|install\.sh"
+if any(re.fullmatch(programs, path) or os.path.isdir("dashboard/tests") and re.fullmatch(scripts, path) for path in changed):
     print("rust")
 lines = []
 for path in sorted(changed):

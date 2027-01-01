@@ -69,9 +69,9 @@ goes out only if everything has passed, so nothing red gets to a topic's branch.
 background, or give it 10 minutes. One that has passed isn't checked again. Commit nothing on that branch meanwhile: the push is
 refused then, as over https git would push the new commit, which nothing has checked.
 
-- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They are the Rust lints if the panes' program changed, and the checks nearest to the change:
-  first those that read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`).
-  After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
+- **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They
+  are the Rust lints and tests if the program or one of Heel's scripts changed, and the checks nearest to the change: first those that
+  read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`). After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
 - **Then all of them at GitHub**, with ShellCheck, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts
   the workflows of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
   the failed checks said. The run itself never fails there, as GitHub writes a mail for each that does. So look at its jobs. A
