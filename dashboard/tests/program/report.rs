@@ -246,7 +246,9 @@ fn in_one_that_turns_light(home: &Home, screen: &str) -> String {
     waits_for(&mut terminal, LIGHT, 2);
     terminal.stands_still();
     let all = terminal.all();
-    assert!(all.rfind(LIGHT) > all.rfind(DARK), "it doesn't stay so");
+    let (before, after) = all.split_once(LIGHT).unwrap();
+    assert!(before.split_once(DARK).unwrap().0.contains("\x1b[?996n"), "it doesn't ask before it draws");
+    assert!(!after.contains(DARK), "it doesn't stay light");
     assert!(all.contains("\x1b[?2031h"), "it isn't asked to say when it turns");
     assert!(!all.contains('⠹'), "it moves");
     let left = terminal.ends_by(libc::SIGTERM);
@@ -287,12 +289,13 @@ fn a_slow_terminals_answers_are_not_typed_into_the_shell() {
     terminal.draws("\x1b]4;15;?");
     terminal.types("\x03");
     let questions = [10, 11].map(|n| n.to_string()).into_iter().chain((0..16).map(|n| format!("4;{n}")));
-    let mut answers = questions.map(|of| format!("\x1b]{of};rgb:10/10/10\x1b\\"));
-    let mut next = Instant::now() + Duration::from_millis(300);
+    // Each at a time of its own, so that a busy computer doesn't make the last one later than the report waits for it.
+    let begins = Instant::now() + Duration::from_millis(300);
+    let answers = questions.map(|of| format!("\x1b]{of};rgb:10/10/10\x1b\\"));
+    let mut answers = answers.zip(0..).map(|(answer, n)| (answer, begins + n * Duration::from_millis(50))).peekable();
     let typed = terminal.until("typed", |it| {
-        if Instant::now() > next {
-            it.types(&answers.next().unwrap_or_default());
-            next = Instant::now() + Duration::from_millis(50);
+        while let Some((answer, _)) = answers.next_if(|(_, at)| *at <= Instant::now()) {
+            it.types(&answer);
         }
         it.all().split_once("typed: ")?.1.split_once('.').map(|(typed, _)| typed.to_owned())
     });
