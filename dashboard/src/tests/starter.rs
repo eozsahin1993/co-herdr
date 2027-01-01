@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 /// All that open sessions, skills and roles may still call, and the program does. None of them may go.
 const OLD_PATHS: &[&str] = &[
+    "bin/key.sh",
     "dashboard/open.sh",
     "dashboard/show.sh",
     "dashboard/sidebar.sh",
@@ -72,7 +73,7 @@ impl Clone {
         for folder in ["bin", "agents", "skills/heel-watch", "dashboard/src", "published"] {
             fs::create_dir_all(clone.0.join(folder)).unwrap();
         }
-        let shell = ["binary.sh", "fetch.sh", "sources.sh"].map(|name| format!("dashboard/{name}"));
+        let shell = ["binary.sh", "fetch.sh"].map(|name| format!("dashboard/{name}"));
         for file in shell.iter().map(String::as_str).chain(["bin/starter.sh"]) {
             fs::copy(repo().join(file), clone.0.join(file)).unwrap();
         }

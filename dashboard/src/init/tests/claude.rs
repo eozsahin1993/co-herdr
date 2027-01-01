@@ -218,7 +218,7 @@ fn only_the_coordinator_goes_without_what_its_role_never_uses() {
         let skill = skill.unwrap().file_name().into_string().unwrap();
         assert!(!skills.contains_key(&skill), "{skill}");
     }
-    assert_eq!(its["statusLine"], json!({}), "as the script of the status line says it");
+    assert_eq!(its["statusLine"], json!({"type": "command", "command": "~/heel/dashboard/status-line.sh"}));
     let general = given(&w, "app-general");
     assert_eq!(general.as_object().unwrap().keys().collect::<Vec<_>>(), ["env", "hooks"]);
 }

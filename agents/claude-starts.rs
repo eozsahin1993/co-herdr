@@ -2,10 +2,10 @@
 //! goes into its --settings, so that the user's own settings stay as they are.
 
 use super::{claude_theme, Start, Topic};
-use crate::ask::run;
+use crate::ask::is_program;
 use crate::shared::turn::Role;
 use crate::system::save;
-use crate::{clone, colors, data};
+use crate::{clone, colors, data, status_line};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
@@ -37,7 +37,7 @@ pub fn topic(topic: &Topic) -> Start {
     let mut args = words(&["--permission-mode", topic.mode]);
     args.extend(model(topic.model, topic.effort));
     let (look, notes) = look(topic.color);
-    let mut settings = status_line(topic.folder);
+    let mut settings = line(topic.folder);
     if topic.role == Role::Worker {
         merge(
             &mut settings,
@@ -85,7 +85,7 @@ pub struct Coordinator<'a> {
 
 pub fn coordinator(its: &Coordinator) -> Start {
     let (look, notes) = look(its.color);
-    let mut settings = status_line(its.folder);
+    let mut settings = line(its.folder);
     add(&mut settings, lighter());
     let mut held = guard();
     merge(&mut held, tells(its.agent));
@@ -157,11 +157,15 @@ fn add(settings: &mut Value, more: Value) {
     }
 }
 
-/// The status line that saves the plan limits, which Claude Code gives to nothing else, for a session in that folder.
-fn status_line(folder: &str) -> Value {
-    let script = Path::new(data()).join("dashboard/status-line.sh");
-    let told = run(&script.to_string_lossy(), &["--settings", folder]).unwrap_or_default();
-    serde_json::from_str(&told).ok().filter(Value::is_object).unwrap_or_else(|| json!({}))
+/// The status line that saves the plan limits, which Claude Code gives to nothing else, for a session in that folder. None where the
+/// dashboard isn't installed.
+fn line(folder: &str) -> Value {
+    let script = Path::new(data()).join(status_line::SCRIPT);
+    if is_program(&script) {
+        status_line::settings(folder)
+    } else {
+        json!({})
+    }
 }
 
 /// The project's `Message color`: a background for the user's own messages in the chat, by a theme of Claude Code's that follows
@@ -312,13 +316,22 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    /// The script of the status line, or one that fails.
-    fn has_status_line(w: &World, script: &str) {
-        w.script("heel/dashboard/status-line.sh", &format!("#!/bin/sh\n{script}\n"));
+    /// The script of the status line is there, and the user has one of their own.
+    fn has_status_line(w: &World) {
+        w.script("heel/dashboard/status-line.sh", "");
+        has_own_line(w, "", 1);
     }
 
-    const ITS_LINE: &str = r#"[ "$1" = --settings ] || exit 1
-        jq -nc --arg folder "$2" '{statusLine: {padding: 1, type: "command", command: $folder}}'"#;
+    /// In the settings of that folder, and told apart by its padding.
+    fn has_own_line(w: &World, folder: &str, padding: u32) {
+        let its = json!({"statusLine": {"type": "command", "command": "echo mine", "padding": padding}});
+        w.write(&format!("{folder}.claude/settings.json"), &its.to_string());
+    }
+
+    /// What is in a session's settings then.
+    fn its_line(padding: u32) -> Value {
+        json!({"statusLine": {"padding": padding, "type": "command", "command": "~/heel/dashboard/status-line.sh"}})
+    }
 
     /// The settings of a lead or a worker that has nothing special, with that file for its turns.
     fn plain(turns: &str) -> Value {
@@ -343,7 +356,9 @@ mod tests {
     #[test]
     fn a_topics_settings_are_kept_beside_its_turns() {
         let w = World::new();
-        has_status_line(&w, ITS_LINE);
+        has_status_line(&w);
+        has_own_line(&w, "\u{e4} y'\"\\/", 2);
+        let odd = w.folder().join("\u{e4} y'\"\\");
         let turns = w.folder().join("a repo/turns/feat-x.json");
         let kept = w.folder().join("a repo/turns/feat-x.settings.json");
         let kept = kept.to_str().unwrap();
@@ -358,7 +373,7 @@ mod tests {
         let all = [
             (LEAD, vec!["--permission-mode", "auto"], json!({})),
             (
-                Topic { mode: "manual", model: "opus", effort: "xhigh", folder: "/code/\u{e4} y'\"\\", color: "theme", ..LEAD },
+                Topic { mode: "manual", model: "opus", effort: "xhigh", folder: odd.to_str().unwrap(), color: "theme", ..LEAD },
                 vec!["--permission-mode", "manual", "--model", "opus", "--effort", "xhigh"],
                 theme,
             ),
@@ -373,7 +388,7 @@ mod tests {
             let start = Claude.starts(&Topic { turns: Some(&turns), ..topic }).unwrap();
             assert_eq!((start.args, start.notes), (words(&args), vec![]));
             let mut settings = plain(turns.to_str().unwrap());
-            merge(&mut settings, json!({"statusLine": {"padding": 1, "type": "command", "command": topic.folder}}));
+            merge(&mut settings, its_line(if topic.folder == LEAD.folder { 1 } else { 2 }));
             merge(&mut settings, more);
             let again: Vec<&str> = ["claude", "--resume", "<conversation>"].into_iter().chain(args).collect();
             settings["env"]["TURN_START"] = json!(json!(again).to_string());
@@ -403,14 +418,12 @@ mod tests {
     #[test]
     fn a_topic_starts_all_the_same_without_a_status_line_or_that_color() {
         let w = World::new();
-        for line in ["exit 1", "echo no JSON", "echo '[1]'"] {
-            has_status_line(&w, line);
-            let start = Claude.starts(&Topic { color: "pink", ..LEAD }).unwrap();
-            let settings: Value = serde_json::from_str(start.args.last().unwrap()).unwrap();
-            assert_eq!((&settings["statusLine"], &settings["theme"]), (&Value::Null, &Value::Null), "{line}");
-            let why = "heel: Message color in the project's settings isn't off or theme: pink. Going without";
-            assert_eq!(start.notes, [why]);
-        }
+        has_own_line(&w, "", 1); // but ours isn't installed
+        let start = Claude.starts(&Topic { color: "pink", ..LEAD }).unwrap();
+        let settings: Value = serde_json::from_str(start.args.last().unwrap()).unwrap();
+        assert_eq!((&settings["statusLine"], &settings["theme"]), (&Value::Null, &Value::Null));
+        let why = "heel: Message color in the project's settings isn't off or theme: pink. Going without";
+        assert_eq!(start.notes, [why]);
     }
 
     /// Its --settings, taken out of what it's started with.
@@ -468,7 +481,7 @@ mod tests {
     #[test]
     fn a_coordinator_starts_with_all_that_its_project_says() {
         let w = World::new();
-        has_status_line(&w, ITS_LINE);
+        has_status_line(&w);
         let args = |name: &str, mode: &str, more: &[&str]| {
             let args = ["--remote-control", name, "--name", name, "--permission-mode", mode];
             words(&[&args, &["--append-system-prompt-file", "/the role", "--settings", "{}"][..], more].concat())
@@ -500,7 +513,7 @@ mod tests {
         ] {
             let mut start = coordinator(&its);
             let mut settings = plain_coordinator(its.agent);
-            merge(&mut settings, json!({"statusLine": {"padding": 1, "type": "command", "command": "/code/x"}}));
+            merge(&mut settings, its_line(1));
             merge(&mut settings, more);
             assert_eq!(settings_of(&mut start), settings);
             assert_eq!((start.args, start.notes), (args, vec![]));
@@ -524,14 +537,10 @@ mod tests {
     }
 
     #[test]
-    fn a_coordinator_has_its_hooks_whatever_its_status_line_says() {
+    fn a_coordinator_has_its_hooks_without_a_status_line_too() {
         let w = World::new();
-        let twice = "echo '{}'; echo '{}'";
-        for line in ["exit 0", "exit 3", "echo '{}'; exit 3", "echo no JSON", "echo '{} no JSON'", "echo '[1]'", twice] {
-            has_status_line(&w, line);
-            let mut start = coordinator(&PLAIN);
-            assert_eq!(settings_of(&mut start), plain_coordinator("a-coord"), "{line}");
-        }
+        has_own_line(&w, "", 1);
+        assert_eq!(settings_of(&mut coordinator(&PLAIN)), plain_coordinator("a-coord"));
     }
 
     #[test]

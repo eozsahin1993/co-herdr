@@ -19,7 +19,7 @@ fn herdr() -> World {
     fs::create_dir_all(app(&w)).unwrap();
     knows(&w, &app(&w));
     for script in ["open.sh", "status-line.sh"] {
-        w.script(&format!("heel/dashboard/{script}"), "#!/bin/sh\necho '{\"statusLine\": {}}'\n");
+        w.script(&format!("heel/dashboard/{script}"), "#!/bin/sh\n");
     }
     w.settings("- Review: skim");
     w

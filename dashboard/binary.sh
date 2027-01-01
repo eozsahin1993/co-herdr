@@ -4,13 +4,25 @@
 # in Rust, in src/ here and in agents/, and ready-made for each machine: fetch.sh gets it, and build.sh builds it. It reads and
 # changes the settings too.
 #
-# Its name has a checksum of its sources, all but the tests (sources.sh). So a clone only ever runs the program that belongs to
+# Its name has a checksum of its sources, all but the tests. So a clone only ever runs the program that belongs to
 # it, whatever commit it's at, and after a `git pull` that changed the sources it gets the new one. Only Claude Code's hooks, which can't
 # wait for that, go on with the one from before until then: see bin/before.sh.
 
 program_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=dashboard/sources.sh
-source "$program_dir/sources.sh"
+# rust_in <folder>: sets $rust to the Rust files in it and in all folders below, however deep, the nearest first. Not those in a
+# folder called tests, as a change of those alone needs no new program. With bash alone, as it runs every few seconds for
+# herdr's bar.
+rust_in() {
+  local below=$1 one
+  rust=()
+  while compgen -G "$below/*" >/dev/null; do
+    # shellcheck disable=SC2231  # not in quotes: $below has a * for each folder
+    for one in $below/*.rs; do
+      [[ ! -e $one || $one == */tests/* ]] || rust+=("$one")
+    done
+    below+="/*"
+  done
+}
 # git, as it's needed anyway, and fast: this runs every few seconds for herdr's bar.
 program_key=$(
   cd "$program_dir" && LC_ALL=C && rust_in src || exit 1
