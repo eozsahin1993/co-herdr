@@ -8,8 +8,6 @@
 set -euo pipefail
 # shellcheck source=dashboard/binary.sh
 source "$(dirname "$0")/binary.sh"
-# shellcheck source=dashboard/settings-program.sh
-source "$(dirname "$0")/settings-program.sh"
 
 command -v cargo >/dev/null || { echo "build: this needs cargo: install Rust from https://rustup.rs" >&2; exit 1; }
 cd "$program_dir"
@@ -27,5 +25,4 @@ new=$(mktemp "bin/new.XXXXXX")
 cp "target/${1:+$1/}release/heel" "$new"
 chmod 755 "$new"
 mv -f "$new" "$program"
-link_settings
 echo "built    $program"

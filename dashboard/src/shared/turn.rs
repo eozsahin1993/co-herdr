@@ -26,6 +26,8 @@ object! {
         pub pid_began: Option<String>,
         /// The id of its conversation, to continue that.
         pub session: Option<String>,
+        /// Those that it had here before that one. Their temporary folders go with the worktree too.
+        pub sessions_before: Vec<String>,
         /// The last one.
         pub turn: Option<Turn>,
         /// The coordinator asked for something, and the user hasn't written since. For a worker: its lead did, and it isn't done.

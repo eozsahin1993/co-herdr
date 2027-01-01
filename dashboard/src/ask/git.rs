@@ -1,8 +1,11 @@
 //! git: the repository, its worktrees and branches, and what the skills keep with a branch in its settings.
 
-use super::{Failed, Group, Result, Why, DAY};
+use super::{harmless, Failed, Group, Result, Why, DAY};
 use crate::shared::topic::Branch;
+use crate::system::is_nothing;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -176,6 +179,15 @@ impl At<'_> {
         Ok(log.lines().map(str::to_owned).collect())
     }
 
+    /// The commits that these names have had, as far as their logs go: of a name without one, none.
+    pub fn were_at(&self, names: &[&str]) -> Result<Vec<String>> {
+        let all = self.run(&[&WALK[..], &["--format=%H"], names, &["--"]].concat())?;
+        let mut all: Vec<String> = all.lines().map(str::to_owned).collect();
+        all.sort();
+        all.dedup();
+        Ok(all)
+    }
+
     /// The commits that were made on a branch here, by the same log. A new branch has those of the default one as well.
     pub fn made_on(&self, branch: &str) -> Vec<String> {
         let log = self.run(&["reflog", "show", "--format=%H %gs", &format!("refs/heads/{branch}"), "--"]);
@@ -196,7 +208,7 @@ impl At<'_> {
 
     /// The commits of these that aren't in those, a line for each with what it's called.
     pub fn commits_beyond(&self, those: &[&str], these: &[&str]) -> Result<Vec<String>> {
-        let log = self.run(&[&["log", "--oneline"], these, &["--not"], those].concat())?;
+        let log = self.run(&[&["log", "--oneline"], these, &["--not"], those, &["--"]].concat())?;
         Ok(log.lines().map(str::to_owned).collect())
     }
 
@@ -286,7 +298,7 @@ impl At<'_> {
 
     /// All that has changed in git's files there since the last commit.
     pub fn changes(&self) -> Result<Vec<u8>> {
-        let args = ["-C", self.0, "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"];
+        let args = ["-C", self.0, "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD", "--"];
         super::output_within(DAY, "git", &args)
     }
 
@@ -464,6 +476,369 @@ impl At<'_> {
     }
 }
 
+/// The git folder of a repository that is asked only what would be lost with another folder: mostly one that somebody made there for a
+/// while. Nothing is written to it, no hook of it starts, and it gets nothing from its remote: one with only a part of all commits would.
+pub struct Stray<'a> {
+    git: &'a str,
+    /// Anybody can have written its settings, and git runs programs that those name.
+    is_found: bool,
+}
+
+/// A remote of such a one.
+#[derive(Debug, Default, PartialEq)]
+pub struct Remote {
+    pub name: String,
+    /// Where it gets something from or puts something, each of them.
+    pub addresses: Vec<String>,
+    /// The names, as patterns, under which it keeps what that one had.
+    pub kept: Vec<String>,
+}
+
+/// Something that isn't committed: as `git status` has it, and the name of the file in its worktree.
+#[derive(Debug, PartialEq)]
+pub struct Change {
+    pub line: String,
+    pub name: String,
+    /// What was added of it, by git's name for that, if something else is in the file by now.
+    pub added: Vec<String>,
+}
+
+/// A line of git's logs: what one of its names has led to.
+pub struct Did {
+    pub commit: String,
+    /// In seconds.
+    pub when: i64,
+    /// As "commit: <its first line>".
+    pub what: String,
+}
+
+impl Did {
+    /// Whether that commit was made then.
+    pub fn was_made(&self) -> bool {
+        // What comes after that can be the first line of the commit: anything.
+        let (did, how) = self.what.split_once(": ").unwrap_or((&self.what, ""));
+        // Of a rebase each one on its way, but not where it starts or ends. A pull also says what it has fetched.
+        let fetched = ["fast-forward", "forced-update", "storing ", "updating "];
+        let is_old = ["(start)", "(finish)", "(abort)"].iter().any(|old| did.contains(old))
+            || !did.ends_with(')') && fetched.iter().any(|one| how.to_ascii_lowercase().starts_with(one));
+        let on_its_way = ["rebase", "pull"].iter().any(|one| did.starts_with(one)) && !is_old;
+        on_its_way || is_made(&self.commit, &self.what) || how.starts_with("Merge made by")
+    }
+
+    /// Where it came from just as it is, in the words of whoever fetched it. None if they say more than is known here: the word after an
+    /// option can be a part of that.
+    pub fn from(&self) -> Option<&str> {
+        const ALONE: [&str; 23] = [
+            "-q",
+            "--quiet",
+            "-v",
+            "--verbose",
+            "-f",
+            "--force",
+            "-n",
+            "--no-tags",
+            "-t",
+            "--tags",
+            "-p",
+            "--prune",
+            "--ff-only",
+            "--depth",
+            "-u",
+            "--update-head-ok",
+            "-a",
+            "--append",
+            "-k",
+            "--keep",
+            "--atomic",
+            "--progress",
+            "--no-recurse-submodules",
+        ];
+        // Of a rebase it's the first line of a commit that was made then.
+        let is_forward = |(did, how): (&str, &str)| how == "Fast-forward" && !did.ends_with(')');
+        let pull = || self.what.strip_prefix("pull ").filter(|_| self.what.split_once(": ").is_some_and(is_forward));
+        let words = self.what.strip_prefix("fetch ").or_else(pull)?;
+        // As in "fetch -q --depth 1 origin pull/12/head:tried: storing head", and "fetch origin: fast-forward".
+        let (words, _) = words.rsplit_once(": ")?;
+        // Any other value can have a space in it.
+        let is_whole = |word: &str| ["--depth=", "--filter="].iter().any(|option| word.starts_with(option));
+        let mut words = words
+            .split(' ')
+            .skip_while(|word| ALONE.contains(word) || is_whole(word) || word.bytes().all(|c| c.is_ascii_digit()));
+        words.next().filter(|word| !word.starts_with('-'))
+    }
+}
+
+/// Goes through git's logs, whatever the user's settings say of `git log`.
+const WALK: [&str; 5] = ["log", "--walk-reflogs", "--ignore-missing", "--no-show-signature", "--date=unix"];
+
+impl<'a> Stray<'a> {
+    /// The project's, or another one that stays: its settings are the user's.
+    pub fn known(git: &'a str) -> Self {
+        Stray { git, is_found: false }
+    }
+
+    /// One in a temporary folder. Nothing is asked of it if its settings have anything that isn't known to be harmless.
+    pub fn found(git: &'a str) -> Self {
+        Stray { git, is_found: true }
+    }
+
+    /// Looks at all files that git has its settings from, before each time it's asked.
+    pub fn is_harmless(&self) -> Result<()> {
+        let git = Path::new(self.git);
+        let failed = |file: &Path, why: String| Failed::new(file.to_string_lossy(), Why::Broken(why));
+        let read = |file: PathBuf| match fs::metadata(&file) {
+            Err(error) if is_nothing(&error) => Ok(None),
+            // Reading a pipe would never end.
+            Ok(about) if !about.is_file() => Err(failed(&file, "it's no file".to_owned())),
+            _ => fs::read(&file).map(Some).map_err(|error| failed(&file, error.to_string())),
+        };
+        // As git reads it: a blank at the end is part of the name.
+        let end = |path: &[u8]| path.iter().rposition(|c| !b"\r\n".contains(c)).map_or(0, |last| last + 1);
+        let of_all = |path: Vec<u8>| git.join(OsStr::from_bytes(&path[..end(&path)]));
+        let common = read(git.join("commondir"))?.map(of_all).unwrap_or_else(|| git.to_owned());
+        for file in [common.join("config"), git.join("config"), git.join("config.worktree")] {
+            if let Some(odd) = read(file)?.and_then(|text| harmless::odd_one(&text)) {
+                let why = format!("{} isn't known here, and git could run a program by it", crate::text::clean(&odd));
+                return Err(Failed::new("its settings", Why::Broken(why)));
+            }
+        }
+        Ok(())
+    }
+
+    /// With that to read. Without a worktree it's about no files: but where a repository says where its own are, and they are gone, as with
+    /// one in a folder of another one, git would fail.
+    fn ask(&self, input: Option<&str>, more: &[&str], args: &[&str]) -> Result<String> {
+        // Where a git doesn't know the first one, it fails in place of a fetch: by the other one no way to fetch is allowed, whatever
+        // its settings say.
+        const NO_FETCH: [&str; 2] = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"];
+        const QUIET: [&str; 5] = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+        if self.is_found {
+            self.is_harmless()?;
+        }
+        let more = if more.is_empty() { &["--work-tree", self.git] } else { more };
+        let all = [&NO_FETCH[..], &["git", "--git-dir", self.git], more, &QUIET, args].concat();
+        let end = super::end_within(DAY, Group::Ours, input, "env", &all)?;
+        Ok(super::text(&super::passed("git", args, end)?))
+    }
+
+    fn run(&self, args: &[&str]) -> Result<String> {
+        self.ask(None, &[], args)
+    }
+
+    /// For each of these, whether it's there and of that kind, also if nothing leads to it any more.
+    pub fn has(&self, these: &[&str], kind: &str) -> Result<Vec<bool>> {
+        if these.is_empty() {
+            return Ok(vec![]);
+        }
+        let input = these.join("\n") + "\n";
+        let all = self.ask(Some(&input), &[], &["cat-file", "--batch-check=%(objecttype)"])?;
+        let all: Vec<bool> = all.lines().map(|its| its == kind).collect();
+        if all.len() == these.len() {
+            Ok(all)
+        } else {
+            Err(Failed::new("git cat-file", Why::Odd))
+        }
+    }
+
+    /// For each of these files, whether it has one with just that in it, under any name. Of a name with two lines nobody can ask.
+    pub fn has_files(&self, files: &[&str]) -> Result<Vec<bool>> {
+        if files.is_empty() {
+            return Ok(vec![]);
+        }
+        let input = files.join("\n") + "\n";
+        let all = self.ask(Some(&input), &[], &["hash-object", "--no-filters", "--stdin-paths"])?;
+        let all: Vec<&str> = all.lines().collect();
+        if all.len() == files.len() {
+            self.has(&all, "blob")
+        } else {
+            Err(Failed::new("git hash-object", Why::Odd))
+        }
+    }
+
+    /// The one that it was cloned from is the first one, unless it's gone.
+    pub fn remotes(&self) -> Result<Vec<Remote>> {
+        let all = self.run(&["config", "--local", "-z", "--get-regexp", r"^remote\..*\.(url|pushurl|fetch)$"]);
+        let all = said_or_no(all)?.unwrap_or_default();
+        let mut remotes: Vec<Remote> = vec![];
+        for (key, value) in all.split('\0').filter_map(|one| one.split_once('\n')) {
+            let Some((name, what)) = key.strip_prefix("remote.").and_then(|key| key.rsplit_once('.')) else { continue };
+            let at = remotes.iter().position(|one| one.name == name).unwrap_or_else(|| {
+                remotes.push(Remote { name: name.to_owned(), ..Remote::default() });
+                remotes.len() - 1
+            });
+            match value.split_once(':') {
+                _ if what != "fetch" => remotes[at].addresses.push(value.to_owned()),
+                // Under any other name it can be its own too, also in a mirror: somebody can have pushed it there.
+                Some((_, to)) if to.starts_with("refs/remotes/") => remotes[at].kept.push(pattern(to)),
+                _ => {}
+            }
+        }
+        Ok(remotes)
+    }
+
+    /// All commits that something in it leads to, each with its first line, but for those under these names, and those that are in one of
+    /// these commits. And each stash, as one. Of a worktree of it only where that is at: what else only that one knows, it says itself.
+    pub fn commits(&self, kept: &[&str], but: &[String]) -> Result<Vec<(String, String)>> {
+        let stash = format!("--glob={}", pattern("refs/stash"));
+        let kept: Vec<String> = kept.iter().map(|names| format!("--glob={names}")).collect();
+        let but: String = but.iter().map(|commit| format!("^{commit}\n")).collect();
+        let asks: [Vec<&str>; 3] = [
+            // Only the last stash has a name, and the others are in its log, if it has one.
+            vec!["--walk-reflogs", &stash],
+            vec!["--no-walk", &stash],
+            ["--stdin", "--exclude=refs/stash", "--all", "--not"].into_iter().chain(kept.iter().map(String::as_str)).collect(),
+        ];
+        let (mut all, mut seen) = (vec![], HashSet::new());
+        for ask in asks {
+            all.extend(self.list("%s", &ask, &but)?.into_iter().filter(|(commit, _)| seen.insert(commit.clone())));
+        }
+        Ok(all)
+    }
+
+    /// Each of those commits, and what was asked about it.
+    fn list(&self, about: &str, which: &[&str], more: &str) -> Result<Vec<(String, String)>> {
+        let all = self.ask(Some(more), &[], &[&["rev-list", &format!("--pretty=tformat:%H {about}")], which].concat())?;
+        // "commit <name>", and below it the line that was asked for.
+        let lines = all.lines().filter(|line| !line.starts_with("commit "));
+        let both = lines.map(|line| line.split_once(' ').map(|(commit, its)| (commit.to_owned(), its.to_owned())));
+        both.collect::<Option<_>>().ok_or_else(|| Failed::new("git rev-list", Why::Odd))
+    }
+
+    /// The commits that it began with, and when each was made: those without one before them, as far as it has them.
+    pub fn first_commits(&self) -> Result<Vec<(String, i64)>> {
+        let all = self.list("%ct", &["--max-parents=0", "--all"], "")?;
+        Ok(all.into_iter().map(|(commit, when)| (commit, when.parse().unwrap_or_default())).collect())
+    }
+
+    /// The commits with a tag that came with a clone made in that second: not one that was set later, which has a file of its own.
+    pub fn tagged_before(&self, when: i64) -> Result<Vec<String>> {
+        let all = self.run(&["for-each-ref", "--format=%(objectname) %(refname)", "refs/tags"])?;
+        let all = all.lines().filter_map(|line| line.split_once(' ')).filter(|(_, tag)| !Path::new(self.git).join(tag).exists());
+        let all: String = all.map(|(its, _)| format!("{its}\n")).collect();
+        if all.is_empty() {
+            return Ok(vec![]);
+        }
+        let all = self.list("", &["--no-walk", "--stdin", &format!("--until={}", when - 1)], &all)?;
+        Ok(all.into_iter().map(|(commit, _)| commit).collect())
+    }
+
+    /// All commits that something in it leads to, also only a log, and those that these lead to, as far as it still has them.
+    pub fn all_commits(&self, and: &[String]) -> Result<HashSet<String>> {
+        let ask = ["rev-list", "--ignore-missing", "--stdin", "--all", "--reflog"];
+        Ok(self.ask(Some(&(and.join("\n") + "\n")), &[], &ask)?.lines().map(str::to_owned).collect())
+    }
+
+    /// What its logs say, also those of its worktrees: the newest one of each name first. Without commits that it has no more.
+    pub fn log(&self) -> Result<Vec<Did>> {
+        let all = self.run(&[&WALK[..], &["--format=%H %gd %gs", "--all"]].concat())?;
+        // As in "<commit> HEAD@{1767225600} commit: tried".
+        let one = |line: &str| {
+            let (commit, rest) = line.split_once(' ')?;
+            let (when, what) = rest.split_once("@{")?.1.split_once('}')?;
+            Some(Did { commit: commit.to_owned(), when: when.parse().ok()?, what: what.trim_start().to_owned() })
+        };
+        all.lines().map(one).collect::<Option<_>>().ok_or_else(|| Failed::new("git log", Why::Odd))
+    }
+
+    /// Whether something was made in it, as far as it says so itself: a commit by its log, or a stash. Also if it has lost its log, or never
+    /// had one. But a bare one has none by itself.
+    pub fn was_worked_in(&self, is_bare: bool) -> Result<bool> {
+        let log = self.log()?;
+        let has_log = !log.is_empty() || fs::metadata(Path::new(self.git).join("logs/HEAD")).is_ok_and(|about| about.len() > 0);
+        let stash = self.run(&["for-each-ref", "--format=%(refname)", "refs/stash"])?;
+        Ok(log.iter().any(Did::was_made) || !stash.is_empty() || !has_log && !is_bare)
+    }
+
+    /// The files of that commit, if it has it.
+    pub fn files_of(&self, commit: &str) -> Result<Vec<String>> {
+        if self.has(&[commit], "commit")? != [true] {
+            return Ok(vec![]);
+        }
+        let all = self.run(&["ls-tree", "-r", "-z", "--name-only", commit])?;
+        Ok(all.split_terminator('\0').map(str::to_owned).collect())
+    }
+
+    /// Those of these folders in that worktree of it that are no repositories of their own for it: first those that git ignores, then those
+    /// of which it has all that is in them as its own files.
+    pub fn passes_over<'b>(&self, worktree: &str, these: &[&'b str]) -> Result<[Vec<&'b str>; 2]> {
+        let ask = |input: Option<&str>, args: &[&str]| self.ask(input, &["--work-tree", worktree], args);
+        let ignored = said_or_no(ask(Some(&(these.join("\0") + "\0")), &["check-ignore", "-z", "--stdin"]))?.unwrap_or_default();
+        let ignored: HashSet<&str> = ignored.split_terminator('\0').collect();
+        let files = ask(None, &["ls-files", "-z"])?;
+        let files: HashSet<&str> = files.split_terminator('\0').collect();
+        let is_files = |one: &str| {
+            let name = one.strip_prefix(worktree).map(|name| format!("{}/HEAD", name.trim_start_matches('/')));
+            name.is_some_and(|name| files.contains(name.as_str()))
+        };
+        let (ignored, rest): (Vec<_>, Vec<_>) = these.iter().partition(|one| ignored.contains(**one));
+        Ok([ignored, rest.into_iter().filter(|one| is_files(one)).collect()])
+    }
+
+    /// Where its files are, if its settings say that: as of a repository in another one.
+    pub fn files_at(&self) -> Result<Option<String>> {
+        let path = said_or_no(self.run(&["config", "-z", "--get", "core.worktree"]))?;
+        Ok(path.map(|path| path.trim_end_matches('\0').to_owned()))
+    }
+
+    /// Whether that folder in that worktree is one of a repository of its own for it, as a submodule's.
+    pub fn has_inner(&self, worktree: &str, name: &str) -> Result<bool> {
+        let index = self.ask(None, &["--work-tree", worktree], &["ls-files", "-s", "-z"])?;
+        let mut all = index.split_terminator('\0').filter_map(|line| line.split_once('\t'));
+        Ok(all.any(|(about, its)| about.starts_with("160000") && its == name))
+    }
+
+    /// What isn't committed in that worktree of it, each file by itself. Not that one is gone: there is nothing to lose. And each folder
+    /// that is a repository of its own for it: git says nothing of what is in there, whatever that is.
+    pub fn uncommitted(&self, worktree: &str) -> Result<Vec<Change>> {
+        let ask = |args: &[&str]| self.ask(None, &["--work-tree", worktree], args);
+        // For what has changed in a repository in there, git would start another one by that one's settings. It's looked at by itself.
+        let status = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty"];
+        let all = ask(&status)?;
+        let is_gone = |line: &str| line.bytes().take(2).all(|c| c == b' ' || c == b'D');
+        let all: Vec<&str> = all.split_terminator('\0').filter(|line| !is_gone(line)).collect();
+        // By the first letter something was added, and by the second one that isn't what the file has now.
+        let is_added = |line: &str| !line.starts_with([' ', '?']) && line.as_bytes().get(1) != Some(&b' ');
+        let index = ask(&["ls-files", "-s", "-z"])?;
+        let (mut added, mut inner): (HashMap<&str, Vec<String>>, Vec<&str>) = (HashMap::new(), vec![]);
+        for line in index.split_terminator('\0') {
+            // "<mode> <its name> <number>", a tab, and the file. A commit is that of a repository in there.
+            let (about, name) = line.split_once('\t').ok_or_else(|| Failed::new("git ls-files", Why::Odd))?;
+            match about.split(' ').nth(1) {
+                Some(_) if about.starts_with("160000") => inner.push(name),
+                Some(its) => added.entry(name).or_default().push(its.to_owned()),
+                None => {}
+            }
+        }
+        let change = |line: &str| {
+            let name = line.get(3..)?;
+            let added = added.get(name).filter(|_| is_added(line)).cloned().unwrap_or_default();
+            Some(Change { line: line.to_owned(), name: name.to_owned(), added })
+        };
+        let mut all = all
+            .into_iter()
+            .map(|line| change(line).ok_or_else(|| Failed::new("git status", Why::Odd)))
+            .collect::<Result<Vec<_>>>()?;
+        // Somebody can have told git not to look at some of them: as S those, or with a small letter.
+        let marked = ask(&["ls-files", "-v", "-z"])?;
+        let marked = marked.split_terminator('\0').filter(|line| line.starts_with(|c: char| c == 'S' || c.is_ascii_lowercase()));
+        let marked = marked.filter_map(|line| line.get(2..));
+        // In the middle of a merge one is there up to three times.
+        inner.dedup();
+        let said: HashSet<String> = all.iter().map(|one| one.name.clone()).collect();
+        let more = marked.filter(|name| !inner.contains(name)).chain(inner.iter().copied().filter(|name| !said.contains(*name)));
+        all.extend(more.map(|name| Change { line: name.to_owned(), name: name.to_owned(), added: vec![] }));
+        Ok(all)
+    }
+}
+
+/// For --glob, which takes a name without a pattern in it for that of a folder.
+fn pattern(names: &str) -> String {
+    match names.char_indices().last() {
+        Some((at, last)) if !names.contains('*') => format!("{}[{last}]", &names[..at]),
+        _ => names.to_owned(),
+    }
+}
+
 /// What git printed, or None if it said no: its status 1, where another one says that it couldn't look.
 fn said_or_no(said: Result<String>) -> Result<Option<String>> {
     match said {
@@ -476,8 +851,12 @@ fn said_or_no(said: Result<String>) -> Result<Option<String>> {
 /// commit itself if there was nothing to take along.
 pub fn made_here(line: &str) -> Option<&str> {
     let (commit, how) = line.split_once(' ')?;
+    is_made(commit, how).then_some(commit)
+}
+
+fn is_made(commit: &str, how: &str) -> bool {
     let made = ["commit", "cherry-pick", "revert", "am"].iter().any(|made| how.starts_with(made));
-    (made || how.contains("(finish)") && !how.ends_with(commit)).then_some(commit)
+    made || how.contains("(finish)") && !how.ends_with(commit)
 }
 
 /// What the skills keep with all branches, as "branch.<branch>.<name> <value>". git gives a setting's name in lower case.

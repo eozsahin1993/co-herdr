@@ -147,64 +147,10 @@ agent() {
     '{workspace_id: $ws, pane_id: $ws, name: $name, agent_status: $status, cwd: $cwd}' >>"$FAKE/agents"
 }
 
-# not_topics <agent status>: the sessions of this repo that aren't topics.
-not_topics() {
-  local label
-  for label in coordinator general web-coord; do
-    workspace "ws-$label" "$T/worktrees/$label" "$label" "$1"
-    agent "ws-$label" "$label" "$1"
-  done
-}
-
-# screen <workspace> <text>: what the pane of that workspace shows.
-screen() { printf '%s\n' "$2" >"$FAKE/screen-$1"; }
-
-# claude_screen <workspace> <conversation> <footer>: a Claude Code screen there.
-claude_screen() {
-  local rule="────────────────────────────────"
-  screen "$1" "$2"$'\n\n'"$rule"$'\n❯\n'"$rule"$'\n'"  $3"
-}
-
 # pull <open|merged> <branch> <number> [<head sha>] [<base>]
 pull() {
   jq -nc --arg state "$1" --arg branch "$2" --argjson number "$3" --arg head "${4:-}" --arg base "${5:-main}" \
     '{state: $state, branch: $branch, number: $number, headRefOid: $head, base: $base}' >>"$FAKE/pulls"
-}
-
-# passed <branch>...: the last commit of each passed the coordinator's final check, and its pull request has that commit.
-passed() {
-  local branch head
-  for branch in "$@"; do
-    head=$(git rev-parse "$branch"); git config "branch.$branch.coordChecked" "$head"
-    [[ -e $FAKE/pulls ]] || continue
-    jq -c --arg branch "$branch" --arg head "$head" 'if .branch == $branch then .headRefOid = $head else . end' "$FAKE/pulls" >"$T/pulls"
-    mv "$T/pulls" "$FAKE/pulls"
-  done
-}
-
-# listening: herdr's socket, at $HERDR_SOCKET_PATH until the check is over.
-listening() {
-  export HERDR_SOCKET_PATH="$T/s"
-  "$HEEL_STAND_IN" socket "$T/s" &
-  socket_pid=$!
-  disown   # so bash doesn't report its end
-  trap 'kill "$socket_pid"; rm -rf "$T"' EXIT
-  until [[ -S $T/s ]]; do kill -0 "$socket_pid" 2>/dev/null || fail "no socket"; sleep 0.05; done
-}
-
-# session_settings <agent>: what a lead or a worker was given with --settings, which comes last: a file.
-session_settings() { cat "$(sed -n "s/^herdr agent start $1 .* --settings //p" "$FAKE/calls")"; }
-
-# worktree <branch>: a linked worktree on a new branch from main. Its path is in $path.
-worktree() {
-  path="$T/worktrees/${1//\//-}"
-  git -C "$repo" worktree add -q -b "$1" "$path" origin/main
-}
-
-# by_hand <Key> <value>: the settings of the project app, written by hand, as settings.sh refuses a wrong value.
-by_hand() {
-  mkdir -p "$HOME/.config/heel/projects"
-  printf -- '# app\n\n- %s: %s\n' "$1" "$2" >"$HOME/.config/heel/projects/app.md"
 }
 
 # commit <dir> [<message>]: a new commit there. Two on the same parent within a second are one without another message.

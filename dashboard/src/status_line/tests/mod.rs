@@ -180,9 +180,9 @@ fn the_settings_keep_the_users_other_fields() {
     let w = World::new();
     let folder = project(&w);
     let command = r#""command":"~/heel/dashboard/status-line.sh""#;
-    assert_eq!(settings(&folder), format!(r#"{{"statusLine":{{"type":"command",{command}}}}}"#));
+    assert_eq!(settings(&folder).to_string(), format!(r#"{{"statusLine":{{"type":"command",{command}}}}}"#));
     w.write(".claude/settings.json", r#"{"statusLine": {"padding":2,"command":"echo mine","type":"command"}}"#);
-    assert_eq!(settings(&folder), format!(r#"{{"statusLine":{{"padding":2,{command},"type":"command"}}}}"#));
+    assert_eq!(settings(&folder).to_string(), format!(r#"{{"statusLine":{{"padding":2,{command},"type":"command"}}}}"#));
 }
 
 #[test]

@@ -5,7 +5,7 @@
 use crate::run::{asked, command, quietly, Done, Stop};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use std::{env, fs, io, process, thread};
@@ -90,7 +90,26 @@ impl Drop for Place {
         self.ends_all();
         if self.is_there() {
             let _ = env::set_current_dir("/");
+            lets_in(&self.path);
             let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+/// A test that was ended can leave a folder there that lets nobody in, and so couldn't be deleted. Only folders are changed for that,
+/// and none that a link leads to.
+fn lets_in(folder: &Path) {
+    let Ok(about) = fs::symlink_metadata(folder) else { return };
+    if !about.is_dir() {
+        return;
+    }
+    let mode = about.permissions().mode();
+    if mode & 0o700 != 0o700 {
+        let _ = fs::set_permissions(folder, fs::Permissions::from_mode(mode | 0o700));
+    }
+    for one in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if one.file_type().is_ok_and(|kind| kind.is_dir()) {
+            lets_in(&one.path());
         }
     }
 }

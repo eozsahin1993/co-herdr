@@ -237,11 +237,15 @@ sweep-loop.sh                  # remove what's "done" every hour, until the sess
 | `done` | everything is in the default branch, or in its merged pull request |
 | `keep` | an open pull request, or one based on its branch, a working or blocked agent, a background job, uncommitted files, a hold, a branch with nothing committed yet, a pull request that its lead has open from another branch, or what a worker's hook had to write down is missing or can't be read. Also one whose conversation names an open pull request while its lead isn't through, or you have the last word |
 | `read` | its branch is merged, but its lead waits for the coordinator or was cut off, you wrote to it or a worker, it has commits in another branch that isn't merged, or its conversation names an open pull request from another branch: the coordinator reads that first |
-| `ask` | commits in no merged pull request, or nobody can tell whether its lead has another one open, as when its conversation is gone: only you can say that it's no loss |
+| `ask` | commits in no merged pull request, or nobody can tell whether its lead has another one open, as when its conversation is gone, or a commit or a changed file is only in a temporary folder of its sessions: only you can say that it's no loss |
 
 The coordinator sweeps at each start and after every merge. In between, `sweep-loop.sh` does it every hour. No Claude runs
 for it, so it costs no tokens. It leaves alone any worktree with a tab whose agent is working or blocked. A worktree stays
 only while something in it is open, including anything that waits on you.
+
+With a worktree go the temporary folders that Claude Code gave its sessions, such as clones that they tested in, each with its build, and
+repositories that began there, for a test. One that something still uses, or that isn't surely theirs, stays, and the result names it
+and why.
 
 A lead can have more to do than its worktree's branch shows. So `sweep.sh` also looks at every branch that was checked out there, at those
 that the lead had reviewed elsewhere, as in a clone or a second worktree, which `review.sh` notes as `branch.<branch>.coordLead`, at the open pull requests that its session and its workers' have worked with, which Claude Code notes in the conversation, and at what its hook has written
@@ -358,6 +362,3 @@ Without it no setting can be read, so no coordinator, lead or worker starts and 
 defaults. So `settings.sh` gets the program itself when it isn't there, and `heel update` gets the new version's before it
 changes anything. On `main` it takes the newest commit that has one, so in the minutes after a merge the one before. It never goes
 back: whoever works on Heel and gets a commit with git has exactly that, and builds its program with `dashboard/build.sh`.
-
-After a `git pull` that changed the panes alone, the settings are read with the program from before until the new one is
-there: `dashboard/bin/settings-<checksum>` is a link to it, by a checksum of only the sources that know the settings.

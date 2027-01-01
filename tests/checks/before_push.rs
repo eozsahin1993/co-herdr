@@ -303,6 +303,9 @@ fn the_nearest_checks_come_first() {
         ("bin/heel", true),
         ("install.sh", true),
         ("skills/heel-watch/hook.sh", true),
+        ("skills/heel-watch/SKILL.md", true),
+        ("herdr-plugin.toml", true),
+        ("docs/developing.md", false),
         ("tests/fakes/gh", true),
         ("get.sh", false),
     ] {
@@ -396,16 +399,23 @@ fn runs(c: &Check, number: &str) -> bool {
 #[test]
 fn what_takes_too_long_is_left_to_ci_and_named() {
     let c = made_up();
-    a_test(&c, "apple", &format!("echo $$ >'{}'; sleep 60", c.at("runs")));
+    // It lets nobody look into its folder at that moment.
+    let leaves = format!(
+        r#"left=$(mktemp -d "$TMPDIR/left.XXXXXX"); echo "$left" >'{}'; mkdir -p "$left/none/in"; chmod 000 "$left/none""#,
+        c.at("made-there")
+    );
+    a_test(&c, "apple", &format!("echo $$ >'{}'; {leaves}; sleep 60", c.at("runs")));
     a_test(&c, "plum", "sleep 0");
     saves(&c, "a slow one");
     c.set("HEEL_LIMIT", "6");
     c.passes(PUSH);
     c.has("note  not finished in the time, and left to GitHub: apple:works");
-    c.has("1 of the 2 checks that go with the change");
+    c.has("2 of the 3 checks that go with the change");
     c.lacks("already");
     there(&c, "feat/x", &c.commit("HEAD"));
     assert!(!runs(&c, c.text("runs").trim()), "the check goes on");
+    let left = c.text("made-there");
+    assert!(!left.trim().is_empty() && !Path::new(left.trim()).exists(), "a folder of a test that was ended is left: {left}");
     c.passes("tests/before-push.sh");
     c.lacks("already"); // so it's still not taken for passed
     a_test(&c, "plum", "fail 'plum is broken'");

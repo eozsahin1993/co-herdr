@@ -132,13 +132,14 @@ fn is_of_the_program(file: &str) -> bool {
         || file.starts_with("agents/") && file.ends_with(".rs")
 }
 
-/// The tests in Rust run the scripts too: those in dashboard/tests/real/ and program/. What bin/installed.sh and lock.sh say is in Rust
-/// too, and its tests hold both to the same. And dashboard/tests/sources/ reads them all.
+/// The tests in Rust run the scripts too: those in dashboard/tests/real/ and program/, which also read what Claude Code and herdr go by.
+/// What bin/installed.sh and lock.sh say is in Rust too, and its tests hold both to the same. And dashboard/tests/sources/ reads them all.
 fn is_run_by_its_tests(file: &str) -> bool {
     let is_one_of = |folder: &str| file.strip_prefix(folder).is_some_and(|name| !name.contains('/'));
-    ["bin/heel", "install.sh", "tests/stand-in.sh"].contains(&file)
+    ["bin/heel", "herdr-plugin.toml", "install.sh", "tests/stand-in.sh"].contains(&file)
         || file.starts_with("tests/fakes/")
-        || file.ends_with(".sh") && (file.starts_with("skills/") || ["dashboard/", "agents/", "bin/"].into_iter().any(is_one_of))
+        || file.starts_with("skills/") && (file.ends_with(".sh") || file.ends_with(".md"))
+        || file.ends_with(".sh") && ["dashboard/", "agents/", "bin/"].into_iter().any(is_one_of)
 }
 
 /// Those that go with that change.

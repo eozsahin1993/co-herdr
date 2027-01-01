@@ -5,6 +5,7 @@
 
 mod calls;
 mod check;
+mod cleanup;
 mod guard;
 mod handover;
 mod lead;
@@ -13,7 +14,11 @@ mod may_merge;
 mod quiet;
 mod restart;
 mod review;
+mod start;
+mod sweep_loop;
 mod tell_agent;
+#[path = "../throwaway/mod.rs"]
+mod throwaway;
 mod topic;
 mod turns;
 mod wait_agent;

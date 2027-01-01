@@ -91,24 +91,10 @@ fn leaves(home: &Home, words: &[&str]) -> Said {
     said
 }
 
-fn calls(home: &Home) -> String {
-    home.text_of("fake/calls")
-}
-
-#[track_caller]
-fn called(home: &Home, call: &str) {
-    assert!(calls(home).contains(call), "never called: {call}\n{}", calls(home));
-}
-
-#[track_caller]
-fn not_called(home: &Home, call: &str) {
-    assert!(!calls(home).contains(call), "called: {call}\n{}", calls(home));
-}
-
 /// By what the command left behind, which goes on when it has ended.
 #[track_caller]
 fn soon_called(home: &Home, call: &str) {
-    soon(&format!("called: {call}"), || calls(home).contains(call).then_some(()));
+    soon(&format!("called: {call}"), || home.calls().contains(call).then_some(()));
 }
 
 #[test]
@@ -121,7 +107,7 @@ fn a_plain_one_is_ended_and_continued() {
     }
     passes(&home, &[]).has("web-coord: back, with its conversation, as web on the phone");
     assert!(!runs(claude.0), "its Claude still runs");
-    let calls = calls(&home);
+    let calls = home.calls();
     let start = calls.lines().find_map(|call| call.strip_prefix("herdr agent start web-coord ")).unwrap();
     let (before, settings) = start.split_once(" --settings ").unwrap();
     let role = home.path("home/.config/heel/coordinator.md");
@@ -139,9 +125,9 @@ fn a_plain_one_is_ended_and_continued() {
     // And held to its role by the same hook.
     let hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
     assert_eq!(hook, format!("'{}'", home.path("heel/bin/guard.sh").display()));
-    called(&home, "agent prompt web-coord You have just been restarted");
-    not_called(&home, "pane close p1");
-    not_called(&home, "COMPACT");
+    home.called("agent prompt web-coord You have just been restarted");
+    home.not_called("pane close p1");
+    home.not_called("COMPACT");
     assert!(!home.path("fake/compact-env").exists(), "{}", home.text_of("fake/compact-env"));
 }
 
@@ -188,8 +174,8 @@ fn typed_in_its_own_pane_it_comes_back_there() {
     assert_eq!(status, 0, "{said}");
     assert!(said.contains("web-coord: comes back in this pane in a moment, with its conversation"), "{said}");
     soon_called(&home, "agent start web-coord --kind claude --pane p1");
-    called(&home, "--resume c1");
-    not_called(&home, "pane close p1");
+    home.called("--resume c1");
+    home.not_called("pane close p1");
     soon_called(&home, "agent prompt web-coord You have just been restarted");
     // What goes on is no command of that pane any more, and holds on to no folder.
     let from = home.text_of("fake/from");
@@ -222,7 +208,7 @@ fn what_fails_there_is_said_before_or_in_herdr() {
     let (status, said) = typed_in(&home, "p1", &[]);
     assert_eq!(status, 1, "{said}");
     assert!(said.contains("heel resume web-coord --fresh"), "{said}");
-    not_called(&home, "agent start");
+    home.not_called("agent start");
     home.write("fake/start-errors", "no such thing\n");
     let (status, said) = typed_in(&home, "p1", &["web", "--fresh"]);
     assert_eq!(status, 0, "{said}");
@@ -241,7 +227,7 @@ fn a_terminal_beside_it_is_not_its_pane() {
     let (status, said) = typed_in(&home, "p2", &[]);
     assert_eq!(status, 0, "{said}");
     assert!(said.contains("web-coord: back, with its conversation"), "{said}");
-    called(&home, "agent start web-coord --kind claude --pane p1");
+    home.called("agent start web-coord --kind claude --pane p1");
 }
 
 // --- In its pane, as its hook has told herdr to ---
@@ -258,7 +244,7 @@ fn becomes(home: &Home, mut heel: Command) -> (String, std::path::PathBuf) {
     // By the very process that herdr started.
     let args = said.lines().last().and_then(|last| last.strip_prefix(&format!("{process} ")));
     let args = args.unwrap_or_else(|| panic!("not {process}: {said}")).to_owned();
-    not_called(home, "agent start");
+    home.not_called("agent start");
     (args, home.path(&format!("home/.config/heel/state/back/{process}")))
 }
 
@@ -350,10 +336,10 @@ fn without_the_program_it_becomes_the_plain_one() {
     // herdr's plugin says it where the user sees it, if there is anyone to bring back.
     let after = || home.ends(heel().args(["resume", "--after-restart"]));
     assert_eq!(after().status, Some(1));
-    not_called(&home, "notification show");
+    home.not_called("notification show");
     home.adds("workspaces", &json!({"workspace_id": "w1", "label": "web-coord"}));
     assert_eq!(after().status, Some(1));
-    called(&home, "notification show Coordinators aren't back yet");
+    home.called("notification show Coordinators aren't back yet");
 }
 
 // --- Where herdr keeps the name ---
@@ -396,8 +382,8 @@ fn has_one(process: u32) -> bool {
 fn a_pane_with_nothing_of_the_users_gives_the_name_back() {
     let (home, _shell, _other) = stuck(|_| ());
     passes(&home, &["web-general", "--fresh"]).has("web-general: started with a new conversation");
-    called(&home, "pane close w1");
-    called(&home, "agent start web-general --kind claude --pane p2");
+    home.called("pane close w1");
+    home.called("agent start web-general --kind claude --pane p2");
 }
 
 /// That pane isn't closed, nor is a second one left there, and it says so.
@@ -406,7 +392,7 @@ fn stays(home: &Home) {
     let said = leaves(home, &["web-general", "--fresh"]);
     said.has("herdr still has its name on pane w1");
     said.has("so it's still open: close it, then run heel resume web-general --fresh");
-    not_called(home, "pane close w1");
+    home.not_called("pane close w1");
     let panes = home.text_of("fake/panes");
     let ids: Vec<Value> = panes.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()["pane_id"].clone()).collect();
     assert_eq!(ids, ["w1"]);
@@ -466,6 +452,6 @@ fn one_that_waits_holds_up_no_other() {
     drop(waits.kill());
     let said = waits.wait_with_output().unwrap();
     assert!(still, "it didn't wait for the other one: {said:?}");
-    not_called(&home, "agent start app-coord");
-    not_called(&home, "notification show");
+    home.not_called("agent start app-coord");
+    home.not_called("notification show");
 }

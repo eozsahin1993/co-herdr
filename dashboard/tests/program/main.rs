@@ -4,11 +4,13 @@
 //!
 //! With HEEL_PROGRAM it's another one than cargo's own, such as the one that is about to be published.
 
+mod help;
 mod home;
+mod init;
+mod key;
 mod layout;
+mod open;
 mod queue;
-#[path = "../../src/tests/real_git.rs"]
-mod real_git;
 mod report;
 mod resume;
 mod settings;
@@ -17,4 +19,6 @@ mod sidebar;
 mod status_line;
 mod table;
 mod terminal;
+#[path = "../throwaway/mod.rs"]
+mod throwaway;
 mod usage;

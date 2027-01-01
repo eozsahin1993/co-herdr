@@ -1,5 +1,49 @@
-//! `heel sweep`: the worktrees of the repository's topics, each with whether it can go, and the removal of those that can. What it does
-//! with which words is at the top of the heel-cleanup skill's sweep.sh, which runs it.
+//! `heel sweep`, for the heel-cleanup skill's sweep.sh.
+//!
+//! List the worktrees of the topics of the repo you run it in, each marked:
+//!     done  nothing open: removable
+//!     read  all of its branch is merged, but its lead has commits in another one that isn't, was cut off or
+//!           waits for the coordinator, or the user wrote to it or a worker, or one of its conversations is about
+//!           an open pull request from another branch: only the coordinator can say whether that is settled
+//!     keep  an open pull request, or one based on its branch, a working or blocked
+//!           agent or its background job, a pane that shows nothing or can't be read, uncommitted files,
+//!           a hold, a branch with nothing committed yet, a pull request of its lead's from another branch, or a
+//!           worker whose file can't be read. Or two of those under "read" at once: a pull request
+//!           in a conversation, and a lead that isn't through or that the user wrote to, or to a worker
+//!     ask   commits that are in no merged pull request and not in the default
+//!           branch: only the user can say they're abandoned. Or nobody can tell whether its lead has another
+//!           pull request open, as when Claude Code has deleted its conversation. Or a commit or a changed
+//!           file is only in a temporary folder of its sessions
+//! and remove the ones you name, each only if it is still "done" or "read" then.
+//!
+//!     sweep.sh                          list
+//!     sweep.sh --remove <topic>...      remove: worktree, its agents, local and remote branch, and the
+//!                                       temporary folders of its sessions that nothing uses any more.
+//!                                       A topic is its workspace's id or label, or its branch.
+//!                                       One stays that the user wrote to since the list or --check last
+//!                                       told of it, which is branch.<branch>.coordTold in git's config
+//!     sweep.sh --check <topic>          its verdict, and if it isn't "done", what would be lost
+//!                                       without it, and the state that --drop takes. Fails then.
+//!                                       With --but <pane>, that agent doesn't count as working:
+//!                                       the lead that asks this about its own topic. What the user
+//!                                       wrote to it doesn't count then, but what they wrote to its workers does
+//!     sweep.sh --drop <topic> <state>   remove one that isn't "done", once the user has seen what
+//!                                       --check says and agreed. Never one that is still in use, or
+//!                                       has changed since: the state is then another. What the user
+//!                                       writes there doesn't change it, so the result says that
+//!     sweep.sh --remove-done            remove every "done" one whose agents are
+//!                                       idle, done or gone; for sweep-loop.sh
+//!
+//! With HEEL_LEAD_TURN="<pane> <completion_seq>", from cleanup.sh, it leaves a topic alone if herdr
+//! counts another turn of that agent by now.
+//!
+//! The main checkout, the worktree you run it from, any coordinator's (a
+//! workspace labelled coordinator or <name>-coord) and the general session's
+//! (labelled general) are never listed. Whether something still waits on the
+//! user (a design to look at, a talk with its lead) is for you to judge before
+//! naming a worktree to --remove. To keep one from --remove-done too, put a hold on
+//! its branch, as leads do: topic.sh <branch> hold
+//! After the list, and after --remove and --drop, it says what can go on or start now: see waiting.sh of heel-watch.
 
 mod data;
 pub mod logic;
@@ -10,11 +54,11 @@ use crate::start::Stop;
 use crate::time::now;
 use crate::{print, waiting, warn};
 use data::Place;
-use logic::{Call, Did, Judged, Tree, Verdict};
+use logic::{Call, Did, Judged, Only, Tree, Verdict};
 use std::process::exit;
 
 /// It says each thing as soon as it's so: all of them can take a while, and what was removed is gone, whatever comes after it.
-type Say<'a> = &'a mut dyn FnMut(&str);
+pub type Say<'a> = &'a mut dyn FnMut(&str);
 
 pub fn run(words: &[&str]) -> ! {
     let Err(Stop(why, status)) = asked(words, &mut print) else { exit(0) };
@@ -53,6 +97,7 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
                 say(&view::line(tree, judged.as_ref(), &place.into));
                 judged.iter().for_each(|judged| is_told(&place, judged, began));
             }
+            told(place.left_over()).iter().flatten().flat_map(|left| &left.said).for_each(|line| say(line));
         }
         Call::Check(name, _) => {
             let Some(tree) = find(name) else {
@@ -65,8 +110,12 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
             for name in names {
                 name_goes(&place, find(name), name, Why::Named, lead_turn, say)?;
             }
+            told(clear(&place, say));
         }
-        Call::Drop(name, state) => name_goes(&place, find(name), name, Why::Dropped(state), lead_turn, say)?,
+        Call::Drop(name, state) => {
+            name_goes(&place, find(name), name, Why::Dropped(state), lead_turn, say)?;
+            told(clear(&place, say));
+        }
         Call::RemoveDone => {
             let mut all_well = true;
             for tree in &trees {
@@ -81,6 +130,7 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
                     }
                 }
             }
+            all_well &= told(clear(&place, say)).is_some();
             return if all_well { Ok(()) } else { Err(Stop(String::new(), 1)) };
         }
     }
@@ -121,19 +171,22 @@ fn check(place: &Place, tree: &Tree, say: Say) -> Result<bool> {
         return Ok(false);
     };
     // The state first: what changes while the rest is listed then stops the drop.
-    match state(place, tree, branch).and_then(|state| Ok((state, told(place.lost(tree, branch)).ok_or(None)?))) {
+    let found = state(place, tree, branch);
+    match found.and_then(|(state, only)| Ok((state, told(place.lost(tree, branch, only)).ok_or(None)?))) {
         Ok((state, lost)) => say(&view::would_lose(&lost, &place.into, &state)),
         Err(file) => say(&view::cant_drop(file.as_deref(), &why)),
     }
     Ok(false)
 }
 
-/// What the user can agree to lose. If nobody can tell that, it fails, with the file of a worker if that is why.
-fn state(place: &Place, tree: &Tree, branch: &str) -> std::result::Result<String, Option<String>> {
-    match told(place.unread(tree)).ok_or(None)? {
-        Some(file) => Err(Some(file)),
-        None => told(place.state(tree, branch)).ok_or(None),
+/// What the user can agree to lose, with what of that is only in the temporary folders of its sessions. If nobody can tell that, it
+/// fails, with the file of a worker if that is why.
+fn state(place: &Place, tree: &Tree, branch: &str) -> std::result::Result<(String, Vec<Only>), Option<String>> {
+    if let Some(file) = told(place.unread(tree)).ok_or(None)? {
+        return Err(Some(file));
     }
+    let only = told(place.only_there(tree)).ok_or(None)?;
+    Ok((told(place.state(tree, branch, &only)).ok_or(None)?, only))
 }
 
 /// Its branch, if it can go with the user's yes.
@@ -168,12 +221,12 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
     let Some((head, pushed)) = told(place.commits(tree)) else { return Ok(Did::CantRead) };
     let Some(judged) = told(place.judge(tree)) else { return Ok(Did::CantTell) };
     let verdict = judged.reason.verdict();
-    let mut all_the_same = false;
+    let (mut all_the_same, mut agreed) = (false, vec![]);
     if let (Why::Dropped(seen), true) = (why, verdict != Verdict::Done) {
         let Some(branch) = told(can_be_dropped(place, tree, &judged)) else { return Ok(Did::CantTell) };
         if let Some(branch) = branch {
             match state(place, tree, branch) {
-                Ok(now) if now == *seen => all_the_same = true,
+                Ok((now, only)) if now == *seen => (all_the_same, agreed) = (true, only),
                 Ok(_) => return Ok(Did::Changed),
                 Err(file) => return Ok(Did::CantDrop(file)),
             }
@@ -211,11 +264,38 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
     // as their yes went to that one.
     let talks = if all_the_same && lead_turn.is_none() { told(place.open_talks(tree, &branch)) } else { Some(vec![]) };
     let Some(talks) = talks else { return Ok(Did::CantTell) };
+    // Only as long as it's there can anybody tell which these are.
+    let waiting = told(place.left_over()).unwrap_or_default();
+    let (mut left, strange) = place.goes_with(tree, &branch, &agreed, &waiting)?;
+    // A full disk must not keep a topic from being removed: once it's gone there is room, and it's written down then.
+    told(place.keep(&left));
     herdr::remove_worktree(&tree.space, all_the_same)?;
+    left.gone = Some(now());
+    told(place.keep(&left));
     let here = place.delete(&branch, &head);
     let talks = talks.into_iter().map(|talk| talk.line).collect();
-    Ok(Did::Removed { here, there: place.delete_there(&branch, pushed.as_deref()), own, talks })
+    Ok(Did::Removed { here, there: place.delete_there(&branch, pushed.as_deref()), own, talks, strange })
+}
+
+/// Deletes the temporary folders of the sessions of all topics that are gone, as far as they may go by now. It says how much that freed,
+/// and which ones stay, but not again and again. Only after all topics that go now: their sessions need a moment to end.
+fn clear(place: &Place, say: Say) -> Result<()> {
+    for mut left in place.left_over()? {
+        let cleared = place.clear(&mut left);
+        let label = left.label.clone().unwrap_or_default();
+        if let Some(bytes) = cleared.freed {
+            say(&view::freed(&label, bytes, cleared.stays.is_empty()));
+        }
+        let stay = view::stay(&label, &cleared);
+        stay.iter().filter(|line| !left.said.contains(line)).for_each(|line| say(line));
+        if stay.is_empty() {
+            left.talks.clear();
+        }
+        left.said = stay;
+        place.keep(&left)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

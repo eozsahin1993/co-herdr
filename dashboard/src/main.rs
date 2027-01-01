@@ -1,9 +1,10 @@
 //! Heel's program: the live panes beside a coordinator, drawn from local data only, without Claude or tokens, and what else Heel's
 //! scripts call it for. Not the command `heel`: that's bin/heel, a script.
 //!
-//!     heel report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh, for dashboard/show.sh
-//!     heel usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic, for the same
-//!     heel settings [--here|--start|--chat]     the settings, as a table to change: see bin/heel for the flags. For the same
+//!     heel report [--no-repo] [--once|--chat]   this repo's topics, from herdr and gh
+//!     heel usage [--no-repo] [--once|--chat]    the plan limits, and tokens today per topic
+//!     heel settings [--here|--start|--chat]     the settings, as a table to change: see bin/heel for the flags
+//!     heel show <one of these> <flag>...        the same, for dashboard/show.sh
 //!     heel bar                                  one line for herdr's own bar: the plan limits
 //!     heel theme                                the colors, each by its name, for a script that shows some
 //!     heel theme claude                         writes the Claude Code theme that fits herdr's
@@ -47,10 +48,9 @@
 //!     heel uninstall <clone> <words>...         takes away what an install put in place: `heel uninstall`
 //!     heel get <folder> <clone> <words>...      gets Heel and what it needs, for get.sh: with a folder for temporary files, and the
 //!                                               clone that get.sh is in, if any
-//!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
-//!                                               settings in that folder
+//!     heel settings.sh <words>...               shows and changes the settings, for skills/heel-settings/settings.sh
 //!
-//! The first three are about the folder that they run in, or the coordinator whose workspace this is. --no-repo is for a coordinator
+//! The first four are about the folder that they run in, or the coordinator whose workspace this is. --no-repo is for a coordinator
 //! without a code repository. --once prints one frame and ends. --chat prints the same as a short Markdown list, to post in a chat and
 //! read on a phone, and opens its pane beside the coordinator.
 
@@ -195,10 +195,9 @@ fn main() {
     let args: Vec<String> = env::args_os().skip(1).map(|word| settings::logic::lines::text(word.as_bytes())).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
-        // This call stays as it is: after a change of the panes alone, settings.sh still makes it to the program from before.
-        // See dashboard/settings-program.sh.
-        ["settings.sh", data, ref words @ ..] => settings::script(data, words),
+        ["settings.sh", ref words @ ..] => settings::script(words),
         ["report" | "usage" | "settings", ..] => show::run(&words),
+        ["show", ref words @ ..] => show::run(words),
         ["bar"] => print(&usage::bar()),
         ["theme"] => print(&theme::list(&colors::now())),
         ["theme", "claude"] => {

@@ -171,8 +171,21 @@ pub fn session(file: &Path) -> Option<String> {
 
 /// The files of all agents of the repository with that git folder, whether they are still there or not, given its branches.
 pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
+    in_places(places(common), here)
+}
+
+/// The same, but for what a hook wrote in the place of a worktree that was gone by then.
+pub fn all_there(common: &Path) -> Vec<Its> {
+    in_places(places(common).into_iter().filter(|place| place.join("HEAD").exists()).collect(), &HashSet::new())
+}
+
+fn places(common: &Path) -> Vec<PathBuf> {
     let mut places = vec![common.to_owned()];
     places.extend(in_folder(&common.join("worktrees"), "").unwrap_or_default());
+    places
+}
+
+fn in_places(places: Vec<PathBuf>, here: &HashSet<&str>) -> Vec<Its> {
     let mut found = vec![];
     for place in places {
         let files = files(&place).unwrap_or_default();
@@ -243,13 +256,13 @@ fn its(file: PathBuf, lead: &str, branches: &[String]) -> Its {
 }
 
 /// What a change begins anew from if there are marks: as if the user had written when the newest of them and the file was written. What
-/// is in it can be newer, if someone was killed before the mark was gone. Only its process is still so, which conversation it was last in, and what
+/// is in it can be newer, if someone was killed before the mark was gone. Only its process is still so, which conversations it had, and what
 /// it was told and may not have read. It can get that twice then, which is better than never.
 fn unsure(old: Option<Value>, marked: f64) -> Value {
     let mut new = json!({"version": 1, "user_wrote": marked});
     let old = old.unwrap_or_default();
     if Notes::of(&old).record().is_some() {
-        for still in ["session", "pid", "pid_began", "orders"] {
+        for still in ["session", "sessions_before", "pid", "pid_began", "orders"] {
             if !old[still].is_null() {
                 new[still] = old[still].clone();
             }
@@ -307,7 +320,9 @@ pub fn had_by(tree: &Path, lead: &str, here: &HashSet<&str>) -> Vec<String> {
 fn had(lead: &str, here: &HashSet<&str>, ask: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<String>> {
     let mut named: Vec<&str> = here.iter().copied().filter(|branch| branch.replace('/', "-") == lead).collect();
     named.sort_unstable();
-    let (now, log) = (ask(&["branch", "--show-current"])?, ask(&["reflog", "show", "HEAD", "--format=%gs"])?);
+    let now = ask(&["branch", "--show-current"])?;
+    // There can be a file of that name too.
+    let log = ask(&["reflog", "show", "--format=%gs", "HEAD", "--"])?;
     let mut seen = HashSet::new();
     let all = named
         .into_iter()
@@ -331,9 +346,12 @@ fn in_log(line: &str) -> Vec<&str> {
 
 /// Whether hooks write to its file, for the agent that runs now: they do as long as that process runs.
 pub fn has_hooks(record: &Record) -> bool {
-    let Some((pid, number)) = record.pid.and_then(|pid| Some((pid, number(pid)?))) else { return false };
-    let same = |began: &str| began.is_empty() || started(pid).as_deref() == Some(began);
-    runs(number) && record.pid_began.as_deref().is_none_or(same)
+    record.pid.is_some_and(|pid| still_runs(pid, record.pid_began.as_deref().unwrap_or_default()))
+}
+
+/// Whether that process runs, and is the one that started then, if that is known.
+pub fn still_runs(pid: i64, began: &str) -> bool {
+    number(pid).is_some_and(runs) && (began.is_empty() || started(pid).as_deref() == Some(began))
 }
 
 fn runs(pid: libc::pid_t) -> bool {
@@ -869,15 +887,14 @@ mod tests {
         }
     }
 
-    /// With a mark there, its process and its conversation are all that is still so.
+    /// With a mark there, its process and its conversations are all that is still so.
     #[test]
     fn a_change_beside_a_mark_keeps_its_conversation() {
         let folder = Folder::new();
         let file = folder.file();
-        let whole =
-            r#"{"version": 1, "session": "abc-1", "pid": 7, "pid_began": "then", "owed": true, "turn": {"n": 4}, "ordered": 5}"#;
+        let whole = r#"{"version": 1, "session": "abc-1", "sessions_before": ["abc-0"], "pid": 7, "pid_began": "then", "owed": true, "turn": {"n": 4}, "ordered": 5}"#;
         for (old, kept) in [
-            (whole, json!({"session": "abc-1", "pid": 7, "pid_began": "then"})),
+            (whole, json!({"session": "abc-1", "sessions_before": ["abc-0"], "pid": 7, "pid_began": "then"})),
             (r#"{"version": 1, "pid": 7, "session": null}"#, json!({"pid": 7})),
             (r#"{"version": 2, "pid": 7}"#, json!({})),
             ("", json!({})),

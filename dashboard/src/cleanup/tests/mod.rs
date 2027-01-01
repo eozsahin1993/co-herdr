@@ -1,5 +1,7 @@
-//! Where /heel cleanup was typed, and the wait for the end of a turn. The rest, up to the removal, is in tests/test-cleanup.sh, with
-//! the real git and a process that outlives its session.
+//! Where /heel cleanup was typed, and the wait for the end of a turn. What it says of a topic is in typed.rs, with the real git, and
+//! what goes on once the turn is over in dashboard/tests/real/cleanup.rs, as a process that outlives its session.
+
+mod typed;
 
 use super::logic::{call, is_named, kind, Call, Kind};
 use super::{is_over, view};

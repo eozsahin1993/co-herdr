@@ -125,7 +125,7 @@ fn the_scripts_need_few_tools_and_no_python() {
     let home = Home::new(); // any call of python3 fails the test
     home.is_installed();
     std::fs::create_dir(home.path("few")).unwrap();
-    for tool in ["bash", "cat", "dirname", "git"] {
+    for tool in ["bash", "cat", "dirname", "git", "readlink"] {
         let mut which = home.command("sh");
         which.args(["-c", "command -v \"$0\"", tool]);
         symlink(says(&home, which), home.path("few").join(tool)).unwrap();

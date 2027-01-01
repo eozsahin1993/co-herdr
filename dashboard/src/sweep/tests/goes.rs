@@ -24,6 +24,27 @@ fn the_address_of_the_remote_can_begin_at_the_worktree() {
     its.passes("--remove w1").has(REMOVED);
 }
 
+/// Git doesn't know by itself whether that file is meant or the commit.
+#[test]
+fn a_project_can_have_a_file_named_head() {
+    let its = topic();
+    its.puts("HEAD", "a\n");
+    its.git_there("add HEAD");
+    its.git_there("commit -q -m named");
+    its.lands("feat/x");
+    its.push("feat/x");
+    its.puts("HEAD", "b\n");
+    let said = its.fails("--check w1", 1);
+    said.has(" M HEAD");
+    // What is in it counts too.
+    its.puts("HEAD", "c\n");
+    drops(&its, &said.state()).has("it has changed since");
+    its.git_there("commit -q -a -m tried");
+    its.fails("--check w1", 1).has(" tried");
+    its.git_there("reset -q --hard HEAD~1 --");
+    its.passes("--remove w1").has(REMOVED);
+}
+
 /// git itself doesn't take the branch of a squash merge for merged.
 #[test]
 fn a_squash_merged_branch_goes_too() {

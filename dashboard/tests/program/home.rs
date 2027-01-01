@@ -1,24 +1,28 @@
 //! A home folder for one test, and the program in it.
 
-use crate::real_git;
+use crate::throwaway::{self, Sets};
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::OsStr;
 use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs};
 
+/// What of a machine's own commands is there for a test: those that it has before anyone installs something on it, as far as Heel or a test
+/// uses them, and git and jq, which Heel asks for.
+const TOOLS: &str =
+    "awk basename bash cat chmod cp cut date diff dirname env find git grep head jq kill ln ls mkdir mktemp mv ps readlink rm sed sh \
+    sha256sum shasum sleep stat stty tail touch uname";
+
 /// It's gone with this, and so is what the test made in it.
 pub struct Home {
     folder: PathBuf,
-    /// The whole environment of what runs there. Nothing of whoever runs the tests is in it but the PATH, behind the made-up commands.
-    pub sets: RefCell<BTreeMap<OsString, OsString>>,
+    /// The whole environment of what runs there.
+    pub sets: RefCell<Sets>,
     /// The folder that the program is run in.
     at: RefCell<PathBuf>,
     /// The one that `heel` runs.
@@ -59,40 +63,11 @@ impl Said {
 impl Home {
     /// In the project "app", a clone of a bare repository.
     pub fn new() -> Self {
-        let stand_in = Path::new(env!("CARGO_BIN_EXE_heel")).with_file_name("examples").join("stand-in");
-        assert!(
-            stand_in.is_file(),
-            "the made-up herdr isn't built: cargo build --example stand-in, or cargo test without --test"
-        );
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let name = format!("heel-home-{}-{}", std::process::id(), COUNT.fetch_add(1, Relaxed));
-        let folder = env::temp_dir().canonicalize().unwrap().join(name);
-        fs::create_dir(&folder).unwrap();
-        let mut sets = real_git::lay_out(&folder, None);
-        let of_repo = |path: &str| Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path);
-        let path = env::split_paths(&sets["PATH".as_ref() as &std::ffi::OsStr]).collect::<Vec<_>>();
-        let path = env::join_paths([of_repo("tests/fakes")].into_iter().chain(path)).unwrap();
-        for (name, value) in [
-            ("PATH", path),
-            ("GIT_CONFIG_GLOBAL", folder.join(".gitconfig").into()),
-            ("HOME", folder.join("home").into()),
-            ("XDG_CONFIG_HOME", folder.join("home/.config").into()),
-            ("TMPDIR", folder.join("tmp").into()),
-            ("FAKE", folder.join("fake").into()),
-            ("HEEL_STAND_IN", stand_in.into()),
-            ("HEEL_ONLY_IN", folder.clone().into()),
-            ("HEEL_PROC", folder.join("proc").into()),
-            ("HERDR_ENV", "1".into()),
-        ] {
-            sets.insert(name.into(), value);
-        }
-        for made in ["home/.claude", "tmp", "fake"] {
-            fs::create_dir_all(folder.join(made)).unwrap();
-        }
-        fs::write(folder.join("fake/calls"), "").unwrap();
+        let (folder, mut sets) = throwaway::new();
+        has_few_tools(&folder, &mut sets);
         let at = RefCell::new(folder.join("code/app"));
-        let program = env::var_os("HEEL_PROGRAM").map_or_else(|| env!("CARGO_BIN_EXE_heel").into(), PathBuf::from);
-        let home = Home { at, sets: RefCell::new(sets), program: program.into(), beside: RefCell::default(), folder };
+        let program = throwaway::program().into();
+        let home = Home { at, sets: RefCell::new(sets), program, beside: RefCell::default(), folder };
         // No test needs the network, and Heel no Python. So what would use one fails, also where a script of the clone looks for a
         // program that isn't built.
         for unwanted in ["curl", "python3"] {
@@ -101,24 +76,10 @@ impl Home {
         home
     }
 
-    /// A clone of Heel in heel/, for what goes on with one of its scripts. The program is in it, and `heel` is that one from here on. A clone
-    /// goes by its sources to tell the name of its program, so without any it has another name than anywhere else.
+    /// A clone of Heel in heel/, for what goes on with one of its scripts. The program is in it, and `heel` is that one from here on.
     pub fn clones_heel(&self) {
-        let heel = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        // By another process, as no file can be run on Linux that one still has open to write, also if it only got it from this one.
-        let script = r#"set -e
-            mkdir -p heel/dashboard/src heel/dashboard/bin
-            : >heel/dashboard/src/main.rs
-            cp -R "$1/agents" "$1/bin" "$1/skills" heel
-            cp "$1"/dashboard/*.sh "$1"/dashboard/Cargo.* heel/dashboard
-            source heel/dashboard/binary.sh
-            ln "$2" "$program" 2>/dev/null || cp "$2" "$program"
-            echo "$program""#;
-        let mut clones = self.command("bash");
-        clones.args(["-c", script, "_"]).arg(heel).arg(&*self.program.borrow()).current_dir(&self.folder);
-        let made = clones.output().unwrap();
-        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
-        *self.program.borrow_mut() = Said::of(&made).out.into();
+        let its = throwaway::clones_heel(&self.folder, &self.sets.borrow(), &self.program.borrow());
+        self.program.replace(its);
     }
 
     /// The same as install.sh leaves it, so that `bin/heel` finds the dashboard.
@@ -143,6 +104,21 @@ impl Home {
         self.has_command("curl", "#!/bin/sh\nexit 6\n");
     }
 
+    /// All that the made-up commands were asked and told.
+    pub fn calls(&self) -> String {
+        self.text_of("fake/calls")
+    }
+
+    #[track_caller]
+    pub fn called(&self, call: &str) {
+        assert!(self.calls().contains(call), "never called: {call}\n{}", self.calls());
+    }
+
+    #[track_caller]
+    pub fn not_called(&self, call: &str) {
+        assert!(!self.calls().contains(call), "called: {call}\n{}", self.calls());
+    }
+
     /// A path in this test's folder.
     pub fn path(&self, path: &str) -> PathBuf {
         self.folder.join(path)
@@ -158,17 +134,9 @@ impl Home {
         fs::write(path, text).unwrap();
     }
 
-    /// A command of that name, in front of any other one. Written by another process, as with the clone.
+    /// A command of that name, in front of any other one.
     pub fn has_command(&self, name: &str, script: &str) {
-        let mut writes = Command::new("/bin/sh");
-        writes.args(["-c", r#"mkdir -p "$1" && printf %s "$3" >"$1/$2" && chmod 755 "$1/$2""#, "_"]);
-        assert!(writes.arg(self.path("bin")).args([name, script]).status().unwrap().success());
-        let mut sets = self.sets.borrow_mut();
-        let path = sets.get_mut("PATH".as_ref() as &std::ffi::OsStr).unwrap();
-        let ours = self.folder.join("bin");
-        if env::split_paths(path).next().as_deref() != Some(&ours) {
-            *path = env::join_paths([ours].into_iter().chain(env::split_paths(path))).unwrap();
-        }
+        throwaway::has_command(&self.folder, name, script);
     }
 
     /// One more in that list of the made-up herdr or GitHub, such as `agents` or `pulls`.
@@ -231,7 +199,7 @@ impl Home {
         self.sets
             .borrow_mut()
             .extend([("HERDR_SOCKET_PATH".into(), socket.clone().into()), ("HERDR_PANE_ID".into(), "here:p1".into())]);
-        let stand_in = self.sets.borrow()["HEEL_STAND_IN".as_ref() as &std::ffi::OsStr].clone();
+        let stand_in = self.sets.borrow()["HEEL_STAND_IN".as_ref() as &OsStr].clone();
         self.starts(self.command(stand_in).arg("socket").arg(&socket));
         soon("a socket", || socket.exists().then_some(()));
     }
@@ -246,7 +214,7 @@ impl Home {
     }
 
     /// Any command there.
-    pub fn command(&self, name: impl AsRef<std::ffi::OsStr>) -> Command {
+    pub fn command(&self, name: impl AsRef<OsStr>) -> Command {
         let (at, mut command) = (self.at.borrow(), Command::new(name));
         command.env_clear().envs(&*self.sets.borrow()).env("PWD", &*at).current_dir(&*at).stdin(Stdio::null());
         command
@@ -294,6 +262,26 @@ impl Drop for Home {
         drop(fs::remove_dir_all(&self.folder));
         assert!(unknown.is_empty() || std::thread::panicking(), "a made-up command got a call that it doesn't know: {unknown}");
     }
+}
+
+/// The PATH has only TOOLS behind the made-up commands. So no test comes upon what else its machine has, above all another Heel, and one
+/// fails if Heel uses what a new machine lacks.
+fn has_few_tools(folder: &Path, sets: &mut Sets) {
+    let path = sets.get_mut("PATH".as_ref() as &OsStr).unwrap();
+    let all: Vec<PathBuf> = env::split_paths(path).collect();
+    let (made_up, its) = all.split_at(2);
+    let tools = folder.join("tools");
+    fs::create_dir(&tools).unwrap();
+    for tool in TOOLS.split_whitespace() {
+        // Not every machine has both shasum and sha256sum, and Heel takes either.
+        if let Some(found) = its.iter().map(|folder| folder.join(tool)).find(|one| one.is_file()) {
+            symlink(found, tools.join(tool)).unwrap();
+        }
+    }
+    // git looks for its own parts beside where it was run.
+    let parts = Command::new("git").arg("--exec-path").env("PATH", &*path).output().unwrap();
+    *path = env::join_paths(made_up.iter().chain([&tools])).unwrap();
+    sets.insert("GIT_EXEC_PATH".into(), String::from_utf8(parts.stdout).unwrap().trim_end().into());
 }
 
 /// What that gives, as soon as there is some. It has a minute, as a busy computer takes its time.

@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 pub struct Said(String);
 
 impl Said {
+    pub fn of(lines: &[String]) -> Self {
+        Said(lines.join("\n"))
+    }
+
     #[track_caller]
     pub fn has(&self, text: &str) -> &Self {
         assert!(self.0.contains(text), "not there: {text}\n{}", self.0);
@@ -27,6 +31,10 @@ impl Said {
     #[track_caller]
     pub fn is(&self, text: &str) {
         assert_eq!(self.0, text);
+    }
+
+    pub fn lines(&self) -> std::str::Lines<'_> {
+        self.0.lines()
     }
 
     /// What the user agrees to lose, as --check gives it.

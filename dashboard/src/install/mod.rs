@@ -245,7 +245,7 @@ impl Install<'_> {
         }
     }
 
-    /// It's there, as this is it. That also gives it the name that settings.sh looks for, and takes away those of earlier versions.
+    /// It's there, as this is it. That also takes away those of earlier versions.
     fn fits_the_program(&mut self) {
         match data::fits_the_program(self.here, self.dry) {
             Ok(line) => self.says(&line),

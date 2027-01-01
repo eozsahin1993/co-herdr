@@ -21,6 +21,8 @@ AGENTS.md of every folder you touch, first.
   paths: `git add <paths> && git commit -m '<message>' -- <paths>`, never `git add -A`
   or `git commit -a`. If you need a change in another file, ask the lead.> Others work
   in this same folder, so run tests only on your own files.
+- Try things out in one copy of the repo in your scratchpad, and delete it with its build folder before
+  your report, by `rm -rf` and its full path, written out.
 - Never push, merge, switch branches, or touch the pull request: the lead does.
 - Don't start workers of your own, or message anyone.
 - Never put secrets, keys or private data into commits, logs or messages.

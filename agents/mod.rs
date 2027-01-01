@@ -10,6 +10,8 @@ pub mod claude_meets;
 pub mod claude_starts;
 #[path = "claude-talks.rs"]
 pub mod claude_talks;
+#[path = "claude-temp.rs"]
+pub mod claude_temp;
 #[path = "claude-theme.rs"]
 pub mod claude_theme;
 
@@ -17,7 +19,7 @@ use crate::ask::{Group, Result};
 use crate::settings::logic::catalog::DEFAULT;
 use crate::shared::turn::Role;
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A pull request at GitHub: its repository, as in owner/repo, and its number.
 pub type Pull = (String, i64);
@@ -103,6 +105,30 @@ pub trait Agent: Sync {
     /// that can't be told, as when the conversation isn't there: then the worktree stays, as one of them may still be open.
     fn pulls(&self, _talk: &str) -> Result<BTreeSet<Pull>> {
         Ok(BTreeSet::new())
+    }
+
+    /// The conversations that began in that folder, by its own record of them, whoever began them.
+    fn talks_in(&self, _folder: &Path) -> Vec<String> {
+        vec![]
+    }
+
+    // --- Its temporary folders ---
+
+    /// The folders for temporary files that the session with that conversation has for itself alone, as far as they are there, if it began in
+    /// that folder. They are deleted with its topic, so only what the agent itself says belongs to that conversation: never one that looks as
+    /// if it did.
+    fn temp_folders(&self, _talk: &str, _began_in: &Path) -> Vec<PathBuf> {
+        vec![]
+    }
+
+    /// Whether that conversation may have another one, as the line that says so can't be read.
+    fn temp_unread(&self, _talk: &str) -> bool {
+        false
+    }
+
+    /// The folders of all sessions that run now, whoever started them. Fails if that can't be told of one of them: then all folders stay.
+    fn temp_in_use(&self) -> Result<Vec<PathBuf>> {
+        Ok(vec![])
     }
 }
 

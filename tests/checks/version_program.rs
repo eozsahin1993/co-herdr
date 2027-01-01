@@ -27,10 +27,8 @@ esac
 
 /// A made-up checkout of Heel's with those sources, pushed to main. Its key is what the program is named after.
 fn heel(c: &Check, source: &str) -> String {
-    for script in ["binary.sh", "sources.sh"] {
-        c.passes(["mkdir", "-p", &c.at("code/app/dashboard/src"), &c.at("code/app/agents")]);
-        c.passes(["cp", &root().join("dashboard").join(script).to_string_lossy(), &c.at("code/app/dashboard")]);
-    }
+    c.passes(["mkdir", "-p", &c.at("code/app/dashboard/src"), &c.at("code/app/agents")]);
+    c.passes(["cp", &root().join("dashboard/binary.sh").to_string_lossy(), &c.at("code/app/dashboard")]);
     for file in ["dashboard/Cargo.toml", "dashboard/Cargo.lock", "agents/a.rs"] {
         c.write(c.repo.join(file), "\n");
     }

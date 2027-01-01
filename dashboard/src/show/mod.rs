@@ -1,5 +1,17 @@
-//! `heel report`, `heel usage` and `heel settings`: that screen, live, right in this terminal, or for Claude as a list, with its pane
-//! beside the coordinator. What it does with which words is at the top of dashboard/show.sh, which runs it.
+//! `heel show`, for dashboard/show.sh, and the same without that word: `heel report`, `heel usage` and `heel settings`.
+//!
+//! That screen of the dashboard, live, right in this terminal. The dashboard's own panes run the same.
+//!
+//!     show.sh report|usage [--no-repo] [--once]
+//!     show.sh report|usage|settings --chat
+//!     show.sh settings [--here|--start]
+//!
+//! It's about the project of the folder it runs in or, in a folder without a repository, that of
+//! the coordinator whose workspace this is.
+//! --no-repo is for a coordinator without a code repository. Without it, this looks by itself.
+//! --chat is for a Claude session, and what /heel report runs: it opens the pane again if it
+//! was closed, and prints what it shows as a short list, as panes can't be seen on the phone.
+//! Outside a coordinator's workspace it opens nothing, and prints the list all the same.
 
 mod data;
 pub mod logic;

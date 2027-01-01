@@ -15,17 +15,12 @@
 set -euo pipefail
 # shellcheck source=dashboard/binary.sh
 source "$(dirname "$0")/binary.sh"
-# shellcheck source=dashboard/settings-program.sh
-source "$(dirname "$0")/settings-program.sh"
 
-# Those of earlier versions go: a pane that still runs one keeps it.
+# Those of earlier versions go: a pane that still runs one keeps it. Until January 2027 the settings had a link of their own to it.
 clear_others() {
   local old
   for old in "$program_dir"/bin/heel-* "$program_dir"/bin/settings-*; do
-    [[ $old != "$program" && $old != "$settings_program" ]] || continue
-    # A link that another process is just making (link_settings).
-    if [[ $old =~ /settings-[0-9a-f]+\.([0-9]+)$ ]] && kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then continue; fi
-    rm -f "$old"
+    [[ $old == "$program" ]] || rm -f "$old"
   done
 }
 releases=${HEEL_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/download}
@@ -34,20 +29,21 @@ if [[ ${1:-} == --newest ]]; then
   [[ $program_key =~ ^[0-9a-f]{12}$ ]] || { echo "missing  Heel's newest program: GitHub couldn't be asked which one that is" >&2; exit 1; }
   program="$program_dir/bin/heel-$program_key"
   # It's not this checkout's, so nothing else has to do with it.
-  link_settings() { :; }
   clear_others() { :; }
 fi
 if [[ -x $program ]]; then
-  if [[ ${1:-} != --dry-run ]]; then link_settings && clear_others || true; fi
+  if [[ ${1:-} != --dry-run ]]; then clear_others 2>/dev/null || true; fi  # the clone may be one that this user can only read
   echo "ok       $program"; exit 0
 fi
 from="$releases/panes-$program_key"
 if [[ ${1:-} == --dry-run ]]; then echo "would download $from for this machine, to $program"; exit 0; fi
 
 again=${HEEL_RAN:-$program_dir/fetch.sh}
+# has_place: a folder for it. Without mkdir -p: the checkout can be gone by now, and must not come back with nothing else in it.
+has_place() { mkdir "$program_dir/bin" 2>/dev/null || [[ -d $program_dir/bin ]]; }
 # fail <what happened> <what to do> [<exit status>]
 fail() {
-  { mkdir -p "$program_dir/bin" && echo "$program_key" >"$program_dir/bin/failed"; } 2>/dev/null || true  # see fetch_failed: by its key
+  { has_place && echo "$program_key" >"$program_dir/bin/failed"; } 2>/dev/null || true  # see fetch_failed: by its key
   printf "missing  Heel's program%s: %s\n         %s\n" "${HEEL_RAN:+, which $HEEL_RAN needs}" "$1" "$2" >&2
   exit "${3:-1}"
 }
@@ -63,7 +59,7 @@ esac
 command -v curl >/dev/null || fail "curl isn't installed" "Install curl, then run this again: $again"
 if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
 
-{ mkdir -p "$program_dir/bin" && temp=$(mktemp -d "$program_dir/bin/new.XXXXXX"); } 2>/dev/null \
+{ has_place && temp=$(mktemp -d "$program_dir/bin/new.XXXXXX"); } 2>/dev/null \
   || fail "nothing can be written to $program_dir/bin" "Is that folder yours, and is there room on the disk? Then run this again: $again"
 trap 'rm -rf "$temp"' EXIT
 name="heel-$machine"
@@ -117,7 +113,6 @@ chmod 755 "$temp/$name"
 "$temp/$name" theme >/dev/null 2>&1 || fail "the ready-made one doesn't run on this machine" "$build" 3
 
 mv -f "$temp/$name" "$program"  # into its place at once
-link_settings
 clear_others
 rm -f "$program_dir/bin/failed"
 echo "installed $program"

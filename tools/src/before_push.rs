@@ -198,13 +198,14 @@ impl Said {
     }
 }
 
-/// tests/run.sh with those words, for so many seconds. In a process group of its own, to end what still runs then.
+/// tests/run.sh with those words, for so many seconds. In a process group of its own, to end what still runs then. What a test that is
+/// ended leaves behind is in that place, and goes with it.
 fn tests(place: &Place, limit: u64, words: &[&str]) -> Done<Said> {
     let last = Instant::now() + Duration::from_secs(limit + limit / 4 + 5);
     let file = place.path().join("said");
     let said = File::create(&file)?;
     let mut run = command("nice", ["-n", "10", "tests/run.sh"].iter().chain(words));
-    as_called(&mut run).env("HEEL_LIMIT", limit.to_string());
+    as_called(&mut run).env("HEEL_LIMIT", limit.to_string()).env("TMPDIR", place.path());
     let mut run = run.stdin(Stdio::null()).stdout(said.try_clone()?).stderr(said).process_group(0).spawn()?;
     place.runs(run.id());
     let status = loop {
