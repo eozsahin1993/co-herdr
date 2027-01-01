@@ -8,7 +8,7 @@ use std::fs;
 
 /// What is said before the name of the file.
 pub const UNREAD: &str =
-    "nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. \
+    "nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file is missing or can't be read. \
                           Once both are settled, delete that and its marks:";
 /// What its conversation names, and only somebody who looks can tell whose it is.
 const NAMED: &str = "pull request #8 from feat/y is open, which its lead or a worker has worked with, or only named";
@@ -294,10 +294,11 @@ fn what_nobody_can_tell_of_its_conversations_is_left_to_the_user() {
     its.is_broken("feat-x");
     its.passes("").has("read ").has("but nobody knows whether the user wrote to feat-x");
     let said = its.fails("--check w1 --but w1:p1", 1);
-    said.has(&format!("feat-x: not finished ({NOBODY}: what the hook of feat-x wrote down can't be read"));
+    said.has(&format!("feat-x: not finished ({NOBODY}: what the hook of feat-x had to write down is missing or can't be read"));
     its.has_a_mark("feat-x");
     its.has_no_notes("feat-x");
-    its.fails("--check w1 --but w1:p1", 1).has(&format!("{NOBODY}: what the hook of feat-x wrote down can't be read"));
+    its.fails("--check w1 --but w1:p1", 1)
+        .has(&format!("{NOBODY}: what the hook of feat-x had to write down is missing or can't be read"));
     let seen = said.has("dropping it would lose:").state();
     its.passes(&format!("--drop w1 {seen}")).has("w1 feat-x: removed");
 }

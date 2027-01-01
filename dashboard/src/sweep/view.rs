@@ -66,7 +66,7 @@ fn in_use(why: &Use) -> String {
 
 fn unread(file: &str) -> String {
     format!(
-        "nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are \
+        "nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file is missing or can't be read. Once both are \
          settled, delete that and its marks: {file}*"
     )
 }
@@ -81,7 +81,9 @@ fn open(more: &More) -> String {
         }
         More::Unknown(why) => {
             let why = match why {
-                Unknown::Lead(lead, file) => format!("what the hook of {lead} wrote down can't be read: {file}"),
+                Unknown::Lead(lead, file) => {
+                    format!("what the hook of {lead} had to write down is missing or can't be read: {file}")
+                }
                 Unknown::Asked(why) => why.clone(),
             };
             format!("nobody can tell whether its lead has another pull request open: {why}")

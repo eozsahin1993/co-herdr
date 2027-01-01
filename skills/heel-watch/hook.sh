@@ -47,7 +47,11 @@ begins() { how=0; said=$("$1" hook begun <<<"$input" 2>&1) || how=$?; [[ $how ==
 
 if [[ ${1:-} == begun ]]; then
   # It comes only once, and has the time to get the new one. For a coordinator it has to: that comes back with `heel resume`.
-  if [[ -z ${TURN_FILE:-} ]] || ! from_before begins; then run_program hook begun <<<"$input"; fi
+  if [[ -z ${TURN_FILE:-} ]] || ! from_before begins; then
+    # If it can't be had, this says what to run for it. That isn't this hook, as run_program would say by itself.
+    "$program_dir/fetch.sh" >&2 || exit 1
+    run_program hook begun <<<"$input"
+  fi
   fetches
   if [[ -n $said ]]; then printf '%s\n' "$said" >&2; fi
   exit "$how"
@@ -78,9 +82,10 @@ if { echo said >>"$program_dir/bin/tried"; } 2>/dev/null; then
   # It isn't to count for longer than that it failed: in between each event would wait for nothing.
   touch -r "$program_dir/bin/failed" "$program_dir/bin/tried" 2>/dev/null || true
 else
-  # Nothing can be noted there, so it goes by the marks: one from before this says that the user has read it.
+  # Nothing can be noted there, so it goes by the marks: one from before this says that the user has read it. What leaves none says nothing,
+  # as all that a coordinator does: each script that it runs says that the program is missing.
   marks=("${TURN_FILE:-}".unknown.*)
-  if [[ ${#marks[@]} -gt 1 ]]; then exit 0; fi
+  if [[ -z ${mark+left} || ${#marks[@]} -gt 1 ]]; then exit 0; fi
 fi
 echo "Heel: its program is missing, so nobody knows what happens in this session. This gets it, or says why it can't: $program_dir/fetch.sh" >&2
 exit 1
