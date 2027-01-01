@@ -579,7 +579,11 @@ fn changed_ones_are_not_taken_out() {
     for (own, is_range, theirs) in [
         (format!("{}\n", lines().replace(&bar, "")), true, ""),
         (format!("{OURS}\n{}\n\n[mine]\nred = 1\n", lines().replace("width = 32", "width = 28")), true, ""),
-        // A line of the user's own in there, which no copy may have.
+        (before_stuck(), true, ""),
+        (fixed_colors().replace("sidebar_max_width = 60\n", ""), true, ""),
+        // Something of the user's own in there, which no copy may have. In a line of Heel's, that one is named as it is.
+        (format!("{}\n", lines().replace("timeout_seconds = 4 }]", "timeout_seconds = 4 }, { command = \"date\" }]")), false, ""),
+        (format!("{}\n", lines().replace("[\"$working\"]", "[\"$working\", \"$mine\"]")), false, ""),
         (format!("{}\n", lines().replace("width = 32", "width = 30")), false, "width = 30"),
         (format!("{}\n", lines().replace(&bar, &format!("{bar}confirm_close = false\n"))), false, "confirm_close"),
         (format!("{}\n", lines().replace("# No bar behind", &format!("{key}\n# No bar behind"))), false, "lazygit"),

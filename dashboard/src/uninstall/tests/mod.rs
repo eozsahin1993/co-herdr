@@ -593,8 +593,8 @@ fn each_part_of_the_look_that_stays_is_named() {
         assert!(ended.is_ok() && fs::read_to_string(&config).unwrap() == text, "{said}");
         said
     };
-    let look = "# Heel: names only, and more\n[ui.sidebar.agents]\nrow_gap = 1\nrows = [\n  [\"$working\"],\n]\n\n[ui]\nsidebar_width = 32\n\
-                tab_bar_right = [{ command = \"~/.local/bin/heel bar\" }]\n\n[theme.custom]\npanel_bg = \"reset\"\n";
+    let look = "# Heel: names only, and under a lead what it waits on you for, while the report runs.\n[ui.sidebar.agents]\nrow_gap = 1\nrows = [\n  [\"$working\"],\n]\n\n[ui]\nsidebar_width = 32\n\
+                tab_bar_right = [{ type = \"command\", command = \"~/.local/bin/heel bar\", interval_seconds = 5, timeout_seconds = 4 }]\n\n[theme.custom]\npanel_bg = \"reset\"\n";
     let without = |parts: &[&str]| -> String {
         look.lines().filter(|line| !parts.iter().any(|part| line.contains(part))).map(|line| format!("{line}\n")).collect()
     };
@@ -603,17 +603,15 @@ fn each_part_of_the_look_that_stays_is_named() {
     for (text, names, runs) in [
         (look.to_owned(), vec![range], true),
         (without(&["heel bar"]), vec![range], false),
-        (
-            look.replace("[ui]\n", "[ui]\nconfirm_close = false\n"),
-            vec!["your own, ", "  # Heel: names only, and more\n  row_gap = 1\n"],
-            true,
-        ),
+        (look.replace("[ui]\n", "[ui]\nconfirm_close = false\n"), vec!["your own, ", "report runs.\n  row_gap = 1\n"], true),
+        // One more item in Heel's bar, which has to be in the same line.
+        (look.replace("4 }]", "4 }, { command = \"date\" }]"), vec!["your own, ", "{ command = \"date\" }]\n"], true),
         (
             without(&["names only", "heel bar"]),
             vec!["  row_gap = 1\n  [\"$working\"],\n  sidebar_width = 32\n  panel_bg = \"reset\"\n"],
             false,
         ),
-        (without(&["names only", "working", "gap", "width", "panel"]), vec!["  tab_bar_right = [{ command"], true),
+        (without(&["names only", "working", "gap", "width", "panel"]), vec!["  tab_bar_right = [{ type"], true),
         ("tab_bar_right = [{ command = 'heel bar' }]\n".to_owned(), vec!["  tab_bar_right = [{ command"], true),
         (without(&["names only", "working", "gap", "heel bar", "panel"]), vec!["empty:\n  sidebar_width = 32\n"], false),
     ] {
