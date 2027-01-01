@@ -1,4 +1,4 @@
-//! What is taken away, and what stays. With the real git and install.sh it is in tests/test-uninstall.sh.
+//! What is taken away, and what stays. With the real git and install.sh it is in tests/checks/uninstall.rs.
 
 use super::logic::{self, are_at_github, call, file_of_theirs, is_alone, is_yes, still_run, Agent, Theirs};
 use super::view::Itself;
