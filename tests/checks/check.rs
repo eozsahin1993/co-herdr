@@ -148,8 +148,10 @@ impl Check {
     /// Only the folder, for one that is there already.
     fn bare(t: PathBuf) -> Self {
         let mut set: BTreeMap<String, String> = BTreeMap::new();
-        // Cargo and the system keep what is theirs. Nothing else of the caller's gets here.
-        for name in ["PATH", "TMPDIR", "LANG", "TERM", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "CARGO_MANIFEST_DIR"] {
+        // Cargo and the system keep what is theirs, and tools/run.sh goes by GITHUB_ACTIONS: without it, it would get another Rust there, and
+        // say so. Nothing else of the caller's gets here.
+        let theirs = ["PATH", "TMPDIR", "LANG", "TERM", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "CARGO_MANIFEST_DIR"];
+        for name in theirs.into_iter().chain(["GITHUB_ACTIONS"]) {
             set.extend(env::var(name).map(|value| (name.to_owned(), value)));
         }
         let home = env::var("HOME").unwrap_or_default();
