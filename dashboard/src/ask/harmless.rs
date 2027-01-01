@@ -1,11 +1,12 @@
 //! Which settings of a git repository can't have git run a program: a short list of those that clones have from git itself or from agents.
 //! It has no others, as git gets new ones that name a program now and then, and a file can bring in the settings of another one.
 
-/// By section, whatever is between the two. "*" is all of them. Hooks and the fsmonitor are programs, but each call turns those off.
-const KNOWN: [(&str, &str); 27] = [
+/// By section, whatever is between the two. "*" is all of them. Hooks and the fsmonitor are programs, but each call turns those off,
+/// and none of them opens an editor.
+const KNOWN: [(&str, &str); 28] = [
     ("core", "repositoryformatversion filemode bare logallrefupdates ignorecase precomposeunicode symlinks worktree"),
     ("core", "autocrlf eol longpaths sparsecheckout sparsecheckoutcone untrackedcache fsync hookspath fsmonitor"),
-    ("core", "sharedrepository quotepath"),
+    ("core", "sharedrepository quotepath editor"),
     ("index", "skiphash sparse"),
     ("extensions", "objectformat compatobjectformat refstorage worktreeconfig relativeworktrees partialclone"),
     ("remote", "url pushurl fetch push tagopt prune mirror promisor partialclonefilter followremotehead gh-resolved"),
@@ -19,7 +20,8 @@ const KNOWN: [(&str, &str); 27] = [
     ("gpg", "format"),
     ("init", "defaultbranch"),
     ("advice", "*"),
-    ("fetch", "prune"),
+    ("fetch", "prune parallel"),
+    ("http", "postbuffer"),
     ("pull", "rebase ff"),
     ("push", "default autosetupremote"),
     ("gc", "auto"),
@@ -98,6 +100,7 @@ mod tests {
             "[extensions]\n\tworktreeConfig = true\n\tobjectformat = sha256\n# a word\n; another \" one\n\n",
             "[submodule \"lib\"]\n\turl = /a b/lib\n\tactive = true\n[user]\n\tname = A # B\n\temail=a@example.com\n",
             "[submodule \"lib\"]\n\tupdate = rebase\n[extensions]\n\trefStorage = reftable\n[protocol \"file\"]\n\tallow = always\n",
+            "[core]\n\teditor = code --wait\n[http]\n\tpostBuffer = 524288000\n[fetch]\n\tparallel = 8\n",
             "[commit]\n gpgSign\n[lfs]\n\trepositoryformatversion = 0\n[lfs \"https://example.com/a.git/info/lfs\"]\n\taccess = basic\n",
         ] {
             assert_eq!(odd_one(its.as_bytes()), None, "{its}");
