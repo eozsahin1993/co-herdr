@@ -17,6 +17,8 @@ mod review;
 mod start;
 mod sweep_loop;
 mod tell_agent;
+#[path = "../throwaway/mod.rs"]
+mod throwaway;
 mod topic;
 mod turns;
 mod wait_agent;

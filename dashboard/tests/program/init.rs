@@ -3,9 +3,10 @@
 
 use crate::home::{soon, Home, Said};
 use crate::terminal::Terminal;
+use crate::throwaway;
 use serde_json::json;
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::{env, fs};
 
 const DOWN: &str = "\x1b[B";
@@ -135,7 +136,7 @@ fn is_slow(home: &Home, command: &str, words: &str) {
 }
 
 fn made_up(command: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fakes").join(command)
+    throwaway::root().join("tests/fakes").join(command)
 }
 
 #[test]

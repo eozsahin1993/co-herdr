@@ -1,21 +1,19 @@
-//! What each check has: a folder of its own with a home, a repo with a local origin, and a clone of Heel whose program is the one that
-//! cargo has just built. The made-up herdr, gh and claude are first on the PATH. All of it is gone afterwards, and what it runs sees
-//! nothing of the caller's environment.
+//! What each check has: what is in ../throwaway/, with a clone of Heel in it. All of it is gone afterwards.
 //!
 //! A command is written as in a shell, `BEFORE=x heel topic 'feat/x'`, but nothing in it is replaced. Or it's a list, one for each word.
 //! `heel` is the program itself. A script is named by its path in the clone, `skills/heel-watch/hook.sh`.
 
+use crate::throwaway::{self, Sets};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{Read as _, Seek as _, Write as _};
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::OnceLock;
+use std::thread;
 use std::time::{Duration, Instant};
-use std::{env, process, thread};
 
 pub struct Check {
     /// The folder with all of it.
@@ -23,20 +21,9 @@ pub struct Check {
     /// The clone called "app", where commands run unless `cd` said something else.
     pub repo: PathBuf,
     folder: RefCell<PathBuf>,
-    set: RefCell<BTreeMap<String, String>>,
+    set: RefCell<Sets>,
     /// What the last command said, on both streams, without the ends of its last lines.
     out: RefCell<String>,
-}
-
-/// This checkout, and the program that cargo has built of it. As cargo says it now: what it said as it built this can be of another
-/// checkout, where several are built into one folder.
-fn root() -> PathBuf {
-    let dashboard = env::var_os("CARGO_MANIFEST_DIR").expect("cargo runs these");
-    fs::canonicalize(Path::new(&dashboard).join("..")).expect("it's there")
-}
-
-fn program() -> String {
-    env::var("CARGO_BIN_EXE_heel").unwrap_or_else(|_| env!("CARGO_BIN_EXE_heel").to_owned())
 }
 
 pub trait Words {
@@ -75,113 +62,14 @@ impl Words for &[&str] {
     }
 }
 
-/// What a command prints that is needed before there is a check.
-fn asks(command: &mut Command) -> String {
-    let out = command.stderr(Stdio::inherit()).output().expect("it can be run");
-    assert!(out.status.success(), "{command:?} failed");
-    String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
-}
-
-/// The program with the made-up herdr, gh and claude. tests/stand-in.sh builds it when it has to.
-fn stand_in() -> &'static str {
-    static PROGRAM: OnceLock<String> = OnceLock::new();
-    PROGRAM
-        .get_or_init(|| env::var("HEEL_STAND_IN").unwrap_or_else(|_| asks(&mut Command::new(root().join("tests/stand-in.sh")))))
-}
-
-/// A clone called "app" and its origin. Without git's own maintenance, which would go on while they are copied.
-const MAKES_REPOS: &str = r#"
-set -e
-mkdir code && git config --global maintenance.auto false && git config --global receive.autogc false
-git init -q --bare origin.git && git -C origin.git symbolic-ref HEAD refs/heads/main
-git init -q code/app && cd code/app && git symbolic-ref HEAD refs/heads/main
-git commit -q --allow-empty -m first && git remote add origin ../../origin.git
-git push -q -u origin main && git remote set-head origin main
-"#;
-
-/// They are made once, as that takes git several times as long as copying them, and stay in the folder of what cargo builds: with
-/// another number when this makes something else.
-fn repos() -> &'static Path {
-    static FOLDER: OnceLock<PathBuf> = OnceLock::new();
-    FOLDER.get_or_init(|| {
-        // Beside target/debug/, for the same reason as above.
-        let built = program();
-        let folder = Path::new(&built).ancestors().nth(2).expect("cargo built it in there").join("tmp/real-1");
-        if !folder.exists() {
-            let new = folder.with_extension(process::id().to_string());
-            fs::create_dir_all(new.join("home")).expect("can't make the repos");
-            let set = Check::environment(&new);
-            asks(Command::new("sh").args(["-c", MAKES_REPOS]).env_clear().envs(set).current_dir(&new));
-            // Into its place at once. If another run was faster, that one's will do.
-            if fs::rename(&new, &folder).is_err() {
-                let _ = fs::remove_dir_all(&new);
-            }
-        }
-        folder
-    })
-}
-
-/// A check's own copies of them, and a clone of Heel with nearly empty sources: only a program's name goes by them. By another process, as
-/// nothing can be run on Linux that this one still has open to write, or has handed on that way to another check's command.
-const COPIES: &str = r#"
-set -e
-repos=$1 root=$2
-mkdir -p home/.claude/skills home/.config bin fake heel/dashboard/bin heel/dashboard/src/settings
-: >fake/calls && : >heel/dashboard/src/main.rs && : >heel/dashboard/src/settings/mod.rs
-cp -R "$repos/code" "$repos/origin.git" .
-cp -R "$root/agents" "$root/bin" "$root/skills" heel/
-cp -RP "$root"/dashboard/*.sh "$root"/dashboard/Cargo.* heel/dashboard/
-git -C code/app remote set-url origin "$PWD/origin.git"
-"#;
-
 impl Check {
     pub fn new() -> Self {
-        static MADE: AtomicUsize = AtomicUsize::new(0);
-        static KEY: OnceLock<String> = OnceLock::new();
-        let of = fs::canonicalize(env::temp_dir()).expect("there is a folder for what is only for now");
-        let t = of.join(format!("heel-real.{}.{}", process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
-        fs::create_dir(&t).expect("can't make a folder"); // it fails if it's there, so it's never another one's
+        let (t, set) = throwaway::new();
         let repo = t.join("code/app");
-        let check = Check { folder: t.clone().into(), repo, set: Self::environment(&t).into(), out: String::new().into(), t };
-        check.passes(["sh", "-c", COPIES, "_", &repos().to_string_lossy(), &root().to_string_lossy()]);
-        let key = || check.asks(["bash", "-c", r#"source heel/dashboard/binary.sh; echo "$program_key""#]);
-        let program = check.at(&format!("heel/dashboard/bin/heel-{}", KEY.get_or_init(key)));
-        // A link, as a Mac looks at each new program before it runs it.
-        if fs::hard_link(self::program(), &program).is_err() {
-            check.passes(["cp", &self::program(), &program]);
-        }
+        let check = Check { folder: repo.clone().into(), t, repo, set: set.into(), out: String::new().into() };
+        let program = throwaway::clones_heel(&check.t, &check.set.borrow(), &throwaway::program());
         check.set("HEEL", program);
-        check.cd(check.repo.clone());
         check
-    }
-
-    fn environment(t: &Path) -> BTreeMap<String, String> {
-        let mut set: BTreeMap<String, String> = BTreeMap::new();
-        // The system keeps what is its own. Nothing else of the caller's gets here.
-        for name in ["PATH", "TMPDIR", "LANG", "TERM"] {
-            set.extend(env::var(name).map(|value| (name.to_owned(), value)));
-        }
-        let at = |name: &str| t.join(name).to_string_lossy().into_owned();
-        // What a check puts in `bin` goes before the made-up commands.
-        let path = format!("{}:{}:{}", at("bin"), root().join("tests/fakes").display(), set["PATH"]);
-        for (name, value) in [
-            ("PATH", path),
-            ("HOME", at("home")),
-            ("XDG_CONFIG_HOME", at("home/.config")),
-            ("FAKE", at("fake")),
-            ("HEEL_ONLY_IN", at("").trim_end_matches('/').to_owned()),
-            ("HEEL_PROC", at("proc")),
-            ("HERDR_ENV", "1".to_owned()),
-            ("GIT_CONFIG_NOSYSTEM", "1".to_owned()),
-            ("HEEL_STAND_IN", stand_in().to_owned()),
-        ] {
-            set.insert(name.to_owned(), value);
-        }
-        for who in ["AUTHOR", "COMMITTER"] {
-            set.insert(format!("GIT_{who}_NAME"), "Test".to_owned());
-            set.insert(format!("GIT_{who}_EMAIL"), "test@example.com".to_owned());
-        }
-        set
     }
 
     // --- Around it ---
@@ -207,20 +95,20 @@ impl Check {
 
     /// Where the made-up command of that name is, for one of the check's own that goes before it.
     pub fn made_up(&self, name: &str) -> String {
-        root().join("tests/fakes").join(name).to_string_lossy().into_owned()
+        throwaway::root().join("tests/fakes").join(name).to_string_lossy().into_owned()
     }
 
-    pub fn set(&self, name: &str, value: impl Into<String>) {
-        self.set.borrow_mut().insert(name.to_owned(), value.into());
+    pub fn set(&self, name: &str, value: impl Into<OsString>) {
+        self.set.borrow_mut().insert(name.into(), value.into());
     }
 
     pub fn unset(&self, name: &str) {
-        self.set.borrow_mut().remove(name);
+        self.set.borrow_mut().remove(OsStr::new(name));
     }
 
     /// What is set for the commands, or "".
     pub fn is_set(&self, name: &str) -> String {
-        self.set.borrow().get(name).cloned().unwrap_or_default()
+        self.set.borrow().get(OsStr::new(name)).map(|value| value.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
     /// A file in its folder, or by its whole path, with the folders that it's in. Never one that somebody reads half of.
@@ -233,9 +121,9 @@ impl Check {
             .unwrap_or_else(|error| panic!("can't write {}: {error}", file.display()));
     }
 
-    /// A command, found before the made-up one of that name. By another process, as with the clone's.
+    /// A command, found before the made-up one of that name.
     pub fn script(&self, name: &str, text: &str) {
-        self.with(text, ["sh", "-c", r#"cat >"$0" && chmod 755 "$0""#, &self.at(&format!("bin/{name}"))]);
+        throwaway::has_command(&self.t, name, text);
     }
 
     /// One more line at the end of a file.

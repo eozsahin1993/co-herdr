@@ -5,9 +5,9 @@
 use crate::home::{Home, Said};
 use crate::init::{ends, first_time, has, has_no_table, lacks, repo, TABLE};
 use crate::terminal::Terminal;
+use crate::throwaway;
 use serde_json::json;
 use std::fs;
-use std::path::Path;
 
 const START_ONE: &str = "Start one? [Y/n]";
 const TO_CLOSE: &str = "Press Enter to close this.";
@@ -282,6 +282,6 @@ fn slash_heel_makes_no_repository_and_no_commit() {
 /// With this, the description is in no session's context either.
 #[test]
 fn only_the_user_can_type_slash_heel() {
-    let skill = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../skills/heel/SKILL.md")).unwrap();
+    let skill = fs::read_to_string(throwaway::root().join("skills/heel/SKILL.md")).unwrap();
     assert!(skill.lines().any(|line| line == "disable-model-invocation: true"), "Claude could start it");
 }
