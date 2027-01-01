@@ -877,6 +877,7 @@ fn on_no_branch(c: &Check, clone: &str) {
     c.has("0.4.0 was here: ");
     assert_eq!(at(c), "v0.4.0");
     assert_eq!(c.git("heel", "rev-parse mine"), mine);
+    before.is(&c.of_home());
 }
 
 /// A copy that was unpacked in another project: git there would be that project's.
