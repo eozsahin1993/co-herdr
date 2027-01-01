@@ -57,7 +57,8 @@ impl Its {
         let (file, start) = (Some(self.file.clone()), self.start.clone());
         let pid = Some(i64::from(std::process::id()));
         let note = sent_back("/heel/skills/heel-watch/handover.sh");
-        Hook { input: input.to_string(), file, start, pid, role: self.role.clone(), pause: Duration::ZERO, note, kept }
+        let (role, since) = (self.role.clone(), files::Since::now());
+        Hook { input: input.to_string(), file, start, pid, role, since, pause: Duration::ZERO, note, kept }
     }
 
     /// The hook gets that event, a second after the one before.

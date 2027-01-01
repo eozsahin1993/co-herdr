@@ -230,7 +230,8 @@ Heel use it at the same time:
   time: on a slow computer two have it then, and a change is lost. Only `state/limits.json` has none: each session writes all of it,
   with numbers it was just told.
 - **A turn that a hook can't write down isn't dropped in silence:** it leaves a mark beside the file, and everyone who reads that says that
-  nobody knows, until the next change.
+  nobody knows, until the next change. One that only waits for the program says so in the name of its mark. The program then writes that
+  down as of the time of the mark, after what came before it: two that wait at once may get the program in any order.
 - **Test it from both sides:** what the shell writes and the program reads, the other way round, and both at once.
 
 ## Adding a setting

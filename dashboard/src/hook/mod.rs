@@ -12,9 +12,13 @@ use logic::Then;
 use std::process::exit;
 
 pub fn run(words: &[&str]) -> ! {
-    let begun = words.first() == Some(&"begun");
+    let (begun, mark) = match words {
+        ["begun", ..] => (true, None),
+        ["waited", mark] => (false, Some(*mark)),
+        _ => (false, None),
+    };
     let note = view::sent_back(&clone().join("skills/heel-watch/handover.sh").to_string_lossy());
-    let hook = data::Hook::called(note, view::kept);
+    let hook = data::Hook::called(mark, note, view::kept);
     if !begun {
         data::stays();
     }

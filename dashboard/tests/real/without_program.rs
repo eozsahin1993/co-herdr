@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const STOP: &str = r#"{"hook_event_name": "Stop"}"#;
 const WROTE: &str = r#"{"hook_event_name": "UserPromptSubmit", "prompt": "wait"}"#;
+const ASKED: &str = r#"{"hook_event_name": "UserPromptSubmit", "prompt": "From the coordinator: go on"}"#;
 const RESUMES: &str = r#"{"hook_event_name": "SessionStart", "source": "resume", "session_id": "abc-1"}"#;
 
 /// The lead feat-x in the middle of its turn, and its clone without the program.
@@ -153,6 +154,36 @@ impl<'a> Gone<'a> {
         self.c.script(name, &format!("#!/bin/sh\necho $$ >'{at}.new'; mv '{at}.new' '{at}'\nexec sleep 30\n"));
     }
 
+    /// The download goes on only once there is the file `comes`. It has begun once there is `asked`.
+    fn download_waits(&self) {
+        let (asked, comes) = (self.c.at("asked"), self.c.at("comes"));
+        let waits = format!("while [ ! -e '{comes}' ]; do /bin/sleep 0.05; done");
+        self.c.script("curl", &format!("#!/bin/sh\n: >'{asked}'\n{waits}\nPATH=${{PATH#*:}}; exec curl \"$@\"\n"));
+    }
+
+    /// Both come one after the other while nobody has the program, and wait for it.
+    fn both_wait(&self, first: &str, second: &str, also: &[&str]) -> [Started<'_>; 2] {
+        for file in ["asked", "comes"] {
+            let _ = fs::remove_file(self.c.at(file));
+        }
+        if self.program().exists() {
+            self.is_gone();
+        }
+        self.again();
+        let first = self.lead.starts(first, &[HOOK]);
+        until("the download begins", || self.c.has_file("asked"));
+        thread::sleep(Duration::from_millis(50));
+        let second = self.lead.starts(second, &[also, &[HOOK]].concat());
+        until("both wait", || self.lead.marks().len() == 2);
+        [first, second]
+    }
+
+    /// The program comes now.
+    fn comes(&self) {
+        self.c.write("comes", "");
+        until("the program is there", || self.program().exists());
+    }
+
     /// What hangs is the check's own, and nothing that ends the hook ends it.
     fn is_over(&self) {
         self.c.passes(["kill", "-KILL", self.c.text("hangs").trim()]);
@@ -192,7 +223,7 @@ fn nobody_knows_who_wrote() {
         r#"{"hook_event_name": "SessionStart", "source": "clear"}"#,
         r#"{"hook_event_name": "UserPromptSubmit""#,
         "",
-        r#"{"hook_event_name": "UserPromptSubmit", "prompt": "From the coordinator: go on"}"#,
+        ASKED,
         r#"{"hook_event_name": "UserPromptSubmit", "prompt": "<task-notification>it ended"}"#,
         r#"{"hook_event_name": "Stop", "last_assistant_message": "UserPromptSubmit"}"#,
         RESUMES,
@@ -207,13 +238,15 @@ fn nobody_knows_who_wrote() {
     gone.again();
     c.remove(&gone.lead.file);
     gone.hook(1, WROTE, &[]);
-    assert_eq!((gone.lead.marks().len(), c.text(&gone.lead.file).as_str()), (1, ""));
+    assert!(gone.lead.marks().len() == 1 && !c.has_file(&gone.lead.file), "there is more than a mark");
+    // That is enough to find it by.
+    assert!(gone.lead.talks().contains("nobody knows whether the user wrote to feat-x"), "{}", gone.lead.talks());
     // Its folder can be gone too. Only the user can read what is made.
     gone.forgets_marks();
     fs::remove_dir_all(gone.lead.turns()).unwrap();
     gone.forgets_tries();
     gone.hook(1, WROTE, &[]);
-    for made in [gone.lead.turns(), Path::new(&gone.lead.file), &gone.lead.marks()[0]] {
+    for made in [gone.lead.turns(), &gone.lead.marks()[0]] {
         assert_eq!(made.metadata().unwrap().permissions().mode() & 0o077, 0, "{}", made.display());
     }
     // Where no mark can be made, as on a full disk, what is there is no longer so.
@@ -254,6 +287,35 @@ fn one_that_was_cut_off_stays_as_it_is_until_then() {
     assert!(gone.lead.talks().contains("the user wrote to it at"), "{}", gone.lead.talks());
 }
 
+/// Nobody can get the new one, as without a network. The one from before wakes it all the same.
+#[test]
+fn one_that_was_cut_off_goes_on_with_the_one_from_before() {
+    let c = Check::new();
+    let gone = Gone::new(&c);
+    let before = gone.has_one_from_before();
+    let woken = "This session was started again while you were in the middle of";
+    gone.hook(0, RESUMES, &[]);
+    assert!(gone.lead.notes()["cut"].is_number(), "{}", gone.lead.notes());
+    assert!(gone.begun(2, &[]).starts_with(woken), "{}", c.out());
+    // Nor does it wait for a download. But one begins beside it, as it comes only once.
+    gone.couldnt_be_had();
+    gone.download_hangs();
+    assert!(gone.begun(2, &[]).starts_with(woken), "{}", c.out());
+    until("the download begins", || c.has_file("hangs"));
+    gone.is_given_up();
+    // One that wasn't cut off isn't woken.
+    gone.lead.is_asked();
+    assert_eq!(gone.begun(0, &[]), "");
+    gone.hook(0, RESUMES, &[]);
+    // One from before that doesn't know how is no help, and its words are none for the session. So it waits for the new one.
+    fs::remove_file(before).unwrap();
+    let usage = "#!/bin/sh\necho 'usage: heel report' >&2; exit 1\n";
+    c.script("../heel/dashboard/bin/heel-1", usage);
+    c.remove("bin/curl");
+    gone.publishes();
+    assert!(gone.begun(2, &[]).contains(woken) && !c.out().contains("usage"), "{}", c.out());
+}
+
 /// Where it comes right away, all is written down as ever.
 #[test]
 fn it_goes_on_with_the_one_that_it_got() {
@@ -277,6 +339,98 @@ fn it_goes_on_with_the_one_that_it_got() {
     gone.hook(0, r#"{"hook_event_name": "Another"}"#, &[]);
     gone.is_known();
     gone.is_as_kept("another event");
+}
+
+/// The user's word came after the coordinator's, or before it, and that is so whoever is the first to see that the program has come.
+#[test]
+fn what_waits_is_written_down_in_its_order() {
+    let c = Check::new();
+    let gone = Gone::new(&c);
+    gone.publishes();
+    gone.download_waits();
+    let is_right = |second: &str| {
+        gone.is_known();
+        let (notes, talks) = (gone.lead.notes(), gone.lead.talks());
+        assert_eq!(talks.contains("the user wrote to it at"), second == WROTE, "{talks}\n{notes}");
+        assert_eq!(notes["turn"]["by"], if second == WROTE { "user" } else { "coordinator" });
+    };
+    for (one, other) in [(ASKED, WROTE), (WROTE, ASKED)] {
+        // The first one takes long to see it. The other waits for that.
+        let [first, mut second] = gone.both_wait(one, other, &["TURN_LOCK=25"]);
+        first.signal("STOP");
+        gone.comes();
+        thread::sleep(Duration::from_millis(800));
+        assert!(second.is_running() && gone.lead.marks().len() == 2, "it didn't wait for the one before it");
+        first.signal("CONT");
+        [first, second].into_iter().for_each(|hook| drop(gone.ends(0, hook, "both")));
+        is_right(other);
+        // Or the other does: what it waits for is none of the first one's business.
+        let [first, second] = gone.both_wait(one, other, &[]);
+        second.signal("STOP");
+        gone.comes();
+        gone.ends(0, first, one);
+        assert_eq!(gone.lead.marks().len(), 1, "it took the mark of the other");
+        second.signal("CONT");
+        gone.ends(0, second, other);
+        is_right(other);
+    }
+}
+
+/// It counts from when it happened, not from when the program came.
+#[test]
+fn what_waited_has_its_own_time() {
+    let c = Check::new();
+    let gone = Gone::new(&c);
+    gone.publishes();
+    gone.download_waits();
+    gone.again();
+    let hook = gone.lead.starts(WROTE, &[HOOK]);
+    until("the download begins", || c.has_file("asked"));
+    let left = fs::metadata(&gone.lead.marks()[0]).unwrap().modified().unwrap();
+    thread::sleep(Duration::from_millis(500));
+    gone.comes();
+    gone.ends(0, hook, WROTE);
+    let wrote = gone.lead.notes()["user_wrote"].as_f64().unwrap();
+    assert!((left.duration_since(UNIX_EPOCH).unwrap().as_secs_f64() - wrote).abs() < 0.01, "{wrote}");
+}
+
+/// Nobody waits for long for one that doesn't go on. What it had to write down came before the other then, so nobody knows.
+#[test]
+fn one_that_is_too_slow_isnt_written_down_out_of_order() {
+    let c = Check::new();
+    let gone = Gone::new(&c);
+    gone.publishes();
+    gone.download_waits();
+    let [first, second] = gone.both_wait(ASKED, WROTE, &["TURN_LOCK=1"]);
+    first.signal("STOP");
+    gone.comes();
+    gone.ends(0, second, WROTE);
+    assert!(gone.lead.talks().contains("the user wrote to it at"), "{}", gone.lead.talks());
+    first.signal("CONT");
+    gone.ends(0, first, ASKED);
+    gone.nobody_knows("it came too late");
+    assert!(gone.lead.talks().contains("nobody knows whether the user wrote to feat-x"), "{}", gone.lead.talks());
+}
+
+/// The first thing that is ever written down of it waited too. That there was nothing before it is no word of the user.
+#[test]
+fn nobody_wrote_to_one_that_has_just_started() {
+    let c = Check::new();
+    let gone = Gone::new(&c);
+    gone.publishes();
+    let worker = gone.lead.worker("feat-x-tests");
+    for (event, who) in [
+        (r#"{"hook_event_name": "SessionStart", "source": "startup"}"#, Value::Null),
+        (r#"{"hook_event_name": "UserPromptSubmit", "prompt": "From your lead: do that part"}"#, json!("lead")),
+    ] {
+        gone.ends(0, worker.starts(event, &[HOOK]), event);
+        assert!(worker.is_known());
+        assert_eq!((&worker.notes()["turn"]["by"], &worker.notes()["user_wrote"]), (&who, &Value::Null), "{event}");
+        gone.is_gone();
+        gone.forgets_tries();
+    }
+    gone.lead.is_asked();
+    assert_eq!(gone.lead.talks(), "");
 }
 
 /// It's the one that the session has had until now. So nothing is lost, and nobody waits.
@@ -395,6 +549,9 @@ fn it_says_so_whoever_asked_for_it() {
     c.script("sleep", &format!("#!/bin/sh\n: >'{}'\nPATH=${{PATH#*:}}; exec sleep \"$@\"\n", c.at("waited")));
     assert!(gone.hook(1, STOP, &[]).contains("its program is missing"), "{}", c.out());
     gone.nobody_knows("nobody can get it");
+    // Nor that the user has read that. So it goes by the marks.
+    assert_eq!(gone.hook(0, STOP, &[]), "");
+    assert_eq!(gone.lead.marks().len(), 2);
     assert!(!c.has_file("hangs"), "it's fetched, and nobody knows that");
     assert!(!c.has_file("waited"), "it waits, and nobody gets it");
 }
@@ -573,10 +730,12 @@ fn what_comes_only_once_asks_for_it_at_once() {
     gone.couldnt_be_had();
     gone.hook(0, RESUMES, &[]);
     gone.is_known();
-    // And a coordinator, which has only the second one.
+    // And a coordinator, which has only the second one, and needs the new one for what comes then.
     gone.is_gone();
+    c.script("../heel/dashboard/bin/heel-1", &format!("#!/bin/sh\n: >'{}'\nexit 1\n", c.at("ran")));
     gone.couldnt_be_had();
     c.write(format!("home/.config/heel/state/back/{}", std::process::id()), "");
     let start = r#"TURN_START=["heel", "resume", "app-coord", "--back", "<conversation>"]"#;
     assert!(gone.begun(2, &["TURN_FILE=", start]).contains("restarted"), "{}", c.out());
+    assert!(!c.has_file("ran"), "the one from before had a try");
 }

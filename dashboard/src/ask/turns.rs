@@ -60,31 +60,88 @@ fn load(file: &Path) -> Option<Value> {
     }
 }
 
-/// The marks beside it, that a hook had to write something down there and couldn't: `unknown` leaves them, and hook.sh. As long as one
-/// is there, nobody knows what is so. To be asked for before the file is read: who changes it takes them away after that.
-fn marks(file: &Path) -> Vec<PathBuf> {
-    all_marks(file).filter(|mark| !is_own(mark)).collect()
-}
-
-/// The one that hook.sh has left for the very event that this program is there to write down now, as it had to wait for it: $TURN_MARK.
-fn is_own(mark: &Path) -> bool {
-    env::var_os("TURN_MARK").is_some_and(|own| Path::new(&own) == mark)
-}
-
-/// That one goes as soon as the event is written down, or nothing has to be.
-pub fn drop_own(file: &Path) {
-    all_marks(file).filter(|mark| is_own(mark)).for_each(|mark| drop(fs::remove_file(mark)));
-}
-
-fn all_marks(file: &Path) -> impl Iterator<Item = PathBuf> {
+/// The marks beside it, that a hook had to write something down there and couldn't, or not yet: `unknown` leaves them, and hook.sh. As long
+/// as one is there, nobody knows what is so. To be asked for before the file is read: who changes it takes them away after that.
+fn marks(file: &Path) -> Vec<Mark> {
     let mut start = file.file_name().unwrap_or_default().to_owned();
-    start.push(".unknown.");
+    start.push(MARK);
     let there = file.parent().and_then(|folder| fs::read_dir(folder).ok()).into_iter().flatten().flatten();
-    there.filter(move |one| one.file_name().as_bytes().starts_with(start.as_bytes())).map(|one| one.path())
+    there.filter(|one| one.file_name().as_bytes().starts_with(start.as_bytes())).filter_map(|one| Mark::at(one.path())).collect()
+}
+
+/// What their names have after the name of the file.
+const MARK: &str = ".unknown.";
+
+struct Mark {
+    path: PathBuf,
+    /// When it was left.
+    at: f64,
+}
+
+impl Mark {
+    /// None if there is none.
+    fn at(path: PathBuf) -> Option<Self> {
+        written(&path).map(|at| Mark { path, at })
+    }
+
+    /// Whether the hook that left it is still there, and will write it down itself: hook.sh names itself in it, and goes on as this program.
+    /// Claude Code ends each after 20 seconds.
+    fn waits(&self) -> bool {
+        let name = self.path.as_os_str().to_string_lossy();
+        let pid = name.rsplit_once(".unknown.waits-").and_then(|(_, by)| by.split('.').next()?.parse().ok());
+        (now() - self.at).abs() < 30.0 && pid.and_then(number).is_some_and(runs)
+    }
+}
+
+/// When an event happened, which is to be written down.
+pub struct Since {
+    pub at: f64,
+    /// The mark that hook.sh left for it at that moment, as it had to wait for this program.
+    mark: Option<PathBuf>,
+}
+
+impl Since {
+    /// No event at all: all that waits comes after it.
+    const NONE: Self = Since { at: f64::NEG_INFINITY, mark: None };
+
+    pub fn now() -> Self {
+        Since { at: now(), mark: None }
+    }
+
+    /// Given what the name of its mark ends with.
+    pub fn mark(file: &Path, end: &str) -> Self {
+        let mut mark = file.as_os_str().to_owned();
+        mark.push(format!("{MARK}{end}"));
+        let mark = PathBuf::from(mark);
+        Since { at: written(&mark).unwrap_or_else(now), mark: Some(mark) }
+    }
+
+    fn is(&self, mark: &Mark) -> bool {
+        self.mark.as_ref() == Some(&mark.path)
+    }
+
+    /// Waits until what happened before it is written down too, where that waited for this program as well. Not for long: what takes longer
+    /// counts as something that nobody knows.
+    pub fn comes_next(&self, file: &Path) {
+        let until = Instant::now() + at_most(BEFORE);
+        while marks(file).iter().any(|mark| !self.is(mark) && mark.at <= self.at && mark.waits()) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Its mark goes as soon as it's written down, or nothing has to be.
+    pub fn is_through(&self) {
+        self.mark.iter().for_each(|mark| drop(fs::remove_file(mark)));
+    }
 }
 
 pub fn notes(file: &Path) -> Notes {
-    if !marks(file).is_empty() {
+    notes_at(file, &Since::NONE)
+}
+
+/// The same for that event, which is about to be written down: its own mark says nothing.
+pub fn notes_at(file: &Path, since: &Since) -> Notes {
+    if marks(file).iter().any(|mark| !since.is(mark)) {
         return Notes::Broken;
     }
     load(file).map_or(Notes::None, |file| Notes::of(&file))
@@ -99,8 +156,8 @@ pub fn last_known(file: &Path) -> Notes {
 pub fn of(agent: &str) -> Option<PathBuf> {
     let common = PathBuf::from(OsStr::from_bytes(&git::common().ok()?));
     let trees = in_folder(&common.join("worktrees"), "").unwrap_or_default();
-    let file = |place: &PathBuf| place.join("turns").join(format!("{agent}.json"));
-    [common].iter().chain(&trees).map(file).find(|file| file.exists())
+    let file = |place: &PathBuf| in_place(place, agent);
+    [common].iter().chain(&trees).map(file).find(|file| file.exists() || !marks(file).is_empty())
 }
 
 /// The conversation that it was last in.
@@ -151,10 +208,22 @@ fn in_folder(folder: &Path, end: &str) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// Those of the agents of one worktree, given its git folder.
+/// Those of the agents of one worktree, given its git folder. One of which there are only marks yet has its file here too.
 fn files(place: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut files = in_folder(&place.join("turns"), ".json")?;
-    files.retain(|file| !file.to_string_lossy().ends_with(".settings.json"));
+    let turns = place.join("turns");
+    let mut files = in_folder(&turns, "")?;
+    for file in &mut files {
+        let name = file.file_name().unwrap_or_default().as_bytes();
+        if let Some(at) = name.windows(MARK.len()).position(|part| part == MARK.as_bytes()) {
+            *file = turns.join(OsStr::from_bytes(&name[..at]));
+        }
+    }
+    files.retain(|file| {
+        let file = file.to_string_lossy();
+        file.ends_with(".json") && !file.ends_with(".settings.json")
+    });
+    files.sort();
+    files.dedup();
     Ok(files)
 }
 
@@ -185,21 +254,16 @@ fn unsure(old: Option<Value>, marked: f64) -> Value {
     new
 }
 
-/// When the newest of a file and its marks was written, in seconds since 1970, or now if nothing says it. Where only whole seconds are
-/// known, it's the end of that one, so that nothing looks earlier than it was.
-fn newest(file: &Path, marks: &[PathBuf]) -> f64 {
-    let times = marks.iter().map(PathBuf::as_path).chain([file]).filter_map(written);
-    let newest = times.max_by(f64::total_cmp).unwrap_or_else(now);
-    if newest.fract() == 0.0 {
-        newest + 0.999
-    } else {
-        newest
-    }
+/// When the newest of a file and its marks was written, in seconds since 1970, or now if nothing says it.
+fn newest(file: &Path, marks: &[Mark]) -> f64 {
+    marks.iter().map(|mark| mark.at).chain(written(file)).max_by(f64::total_cmp).unwrap_or_else(now)
 }
 
-/// When it was written, in seconds since 1970.
+/// When it was written, in seconds since 1970. Where only whole seconds are known, it's the end of that one, so that nothing looks earlier
+/// than it was.
 fn written(file: &Path) -> Option<f64> {
-    Some(fs::metadata(file).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs_f64())
+    let at = fs::metadata(file).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs_f64();
+    Some(if at.fract() == 0.0 { at + 0.999 } else { at })
 }
 
 /// The worktree with that git folder: a linked one's says where it is. None if it's gone, or its git folder is, but for what a hook
@@ -264,10 +328,13 @@ fn in_log(line: &str) -> Vec<&str> {
 /// Whether hooks write to its file, for the agent that runs now: they do as long as that process runs.
 pub fn has_hooks(record: &Record) -> bool {
     let Some((pid, number)) = record.pid.and_then(|pid| Some((pid, number(pid)?))) else { return false };
-    // SAFETY: with the signal 0 it only says whether it could be sent.
-    let runs = unsafe { libc::kill(number, 0) } == 0;
     let same = |began: &str| began.is_empty() || started(pid).as_deref() == Some(began);
-    runs && record.pid_began.as_deref().is_none_or(same)
+    runs(number) && record.pid_began.as_deref().is_none_or(same)
+}
+
+fn runs(pid: libc::pid_t) -> bool {
+    // SAFETY: with the signal 0 it only says whether it could be sent.
+    unsafe { libc::kill(pid, 0) == 0 }
 }
 
 /// As a number that a process can have.
@@ -292,10 +359,9 @@ pub fn unknown(file: &Path) {
     let open = |how: &mut fs::OpenOptions, path: &Path| how.create(true).mode(0o600).open(path).map(drop);
     let mut mark = file.as_os_str().to_owned();
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    mark.push(format!(".unknown.{}-{nanos}", process::id()));
-    let marked = fs::create_dir_all(folder)
-        .and_then(|()| open(fs::OpenOptions::new().append(true).create_new(true), Path::new(&mark)))
-        .and_then(|()| open(fs::OpenOptions::new().append(true), file));
+    mark.push(format!("{MARK}{}-{nanos}", process::id()));
+    let marked =
+        fs::create_dir_all(folder).and_then(|()| open(fs::OpenOptions::new().append(true).create_new(true), Path::new(&mark)));
     if marked.is_err() {
         // Nor can it leave a mark, as in a sandbox or on a full disk. An empty file says the same.
         let _ = open(fs::OpenOptions::new().write(true).truncate(true), file);
@@ -306,23 +372,40 @@ pub fn unknown(file: &Path) {
 /// lock. A hook has 20 seconds for all that it does.
 const LIMIT: Duration = Duration::from_secs(8);
 const OLDER: Duration = Duration::from_secs(5);
+/// And for the events before its own, in the same way as for the others.
+const BEFORE: Duration = Duration::from_secs(2);
+
+fn at_most(limit: Duration) -> Duration {
+    env::var("TURN_LOCK").ok().and_then(|limit| limit.parse().ok()).map_or(limit, Duration::from_secs)
+}
 
 /// One change at a time, and never half a file: others read it at any moment, and nobody else on this computer may.
 pub fn change(file: &Path, change: impl FnOnce(&mut Record)) -> Result<()> {
+    Since::now().comes_next(file);
+    change_at(file, &Since::NONE, change)
+}
+
+/// The same for that event, once it `comes_next`. Fails if its mark is gone: then someone who couldn't wait for it any longer went on as if
+/// nobody knew of it, and it can't come after that.
+pub fn change_at(file: &Path, since: &Since, change: impl FnOnce(&mut Record)) -> Result<()> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let failed = |why: String| Failed::new(format!("turns/{name}"), Why::Broken(why));
     if is_outside(file) {
         return Err(failed("it's outside HEEL_ONLY_IN".to_owned()));
     }
     let said = |error: io::Error| failed(error.to_string());
-    let limit = env::var("TURN_LOCK").ok().and_then(|limit| limit.parse().ok()).map_or(LIMIT, Duration::from_secs);
-    let (_lock, marks) = Lock::take(file, limit).map_err(said)?;
+    let (_lock, mut marks) = Lock::take(file, at_most(LIMIT)).map_err(said)?;
+    if since.mark.as_ref().is_some_and(|mark| !mark.exists()) {
+        return Err(failed("its mark is gone".to_owned()));
+    }
+    // What came after it, and waits, is left to its own hook.
+    marks.retain(|mark| !since.is(mark) && (mark.at <= since.at || !mark.waits()));
     let old = if marks.is_empty() { load(file) } else { Some(unsure(load(file), newest(file, &marks))) };
     save(file, &changed(old, now(), change)).map_err(said)?;
     for mark in marks {
-        let _ = fs::remove_file(mark);
+        let _ = fs::remove_file(mark.path);
     }
-    drop_own(file);
+    since.is_through();
     Ok(())
 }
 
@@ -340,7 +423,7 @@ struct Lock {
 impl Lock {
     /// With the marks that are done with after the change. One that comes meanwhile stays, also while this waits for an older script: what
     /// is written down then has a later time than the mark, so what the user said would count as answered.
-    fn take(file: &Path, limit: Duration) -> io::Result<(Self, Vec<PathBuf>)> {
+    fn take(file: &Path, limit: Duration) -> io::Result<(Self, Vec<Mark>)> {
         let folder = file.parent().ok_or(io::ErrorKind::NotFound)?;
         fs::create_dir_all(folder)?;
         let lock = fs::OpenOptions::new().append(true).create(true).mode(0o600).open(folder.join(".lock"))?;
@@ -907,7 +990,7 @@ mod tests {
     fn nobody_knows_what_couldnt_be_written_down() {
         let folder = Folder::new();
         let file = folder.file();
-        let its = || (load(&file).unwrap()["told"].as_f64(), notes(&file) == Notes::Broken);
+        let its = || (load(&file).unwrap_or_default()["told"].as_f64(), notes(&file) == Notes::Broken);
         let tell = |told: f64| change(&file, |record| record.told = Some(told)).unwrap();
         change(&file, |record| record.session = Some("abc-1".to_owned())).unwrap();
         tell(5.0);
@@ -943,7 +1026,7 @@ mod tests {
             assert!(notes(&file).record().unwrap().user_wrote.unwrap() > later, "{there}");
             unknown(&file);
         }
-        // Also without a file, as it's by those that all agents are found.
+        // Also without a file.
         fs::remove_file(&file).unwrap();
         unknown(&file);
         assert_eq!(its(), (None, true), "no file");
@@ -979,9 +1062,55 @@ mod tests {
         let mark = folder.0.join("turns/feat-x.json.unknown.a");
         for (nanos, counts) in [(0, 1_700_000_000.999), (250_000_000, 1_700_000_000.25)] {
             fs::File::create(&mark).unwrap().set_modified(UNIX_EPOCH + Duration::new(1_700_000_000, nanos)).unwrap();
-            let at = newest(&folder.file(), std::slice::from_ref(&mark));
+            let at = newest(&folder.file(), &marks(&folder.file()));
             assert!((at - counts).abs() < 0.0001, "{at} {counts}");
         }
+    }
+
+    /// It's the hook's own to write that down, as long as it's there to do so.
+    #[test]
+    fn what_still_waits_is_left_to_its_hook() {
+        let folder = Folder::new();
+        let file = folder.file();
+        let mut gone = Command::new("true").spawn().unwrap();
+        gone.wait().unwrap();
+        let (here, gone) = (process::id(), gone.id());
+        for (by, ago, stays) in [(here, 0, true), (here, 40, false), (gone, 0, false), (0, 0, false)] {
+            change(&file, |record| record.ordered = Some(5.0)).unwrap();
+            let mark = folder.0.join(format!("turns/feat-x.json.unknown.waits-{by}.a"));
+            fs::File::create(&mark).unwrap().set_modified(SystemTime::now() - Duration::from_secs(ago)).unwrap();
+            // What is changed meanwhile comes before it, and counts.
+            let before = now() - 1.0;
+            let waits = |at: f64| {
+                let began = Instant::now();
+                Since { at, mark: None }.comes_next(&file);
+                began.elapsed() >= BEFORE
+            };
+            assert_eq!((waits(before), waits(now())), (false, stays), "{by} {ago}");
+            change_at(&file, &Since { at: before, mark: None }, |record| record.told = Some(6.0)).unwrap();
+            assert_eq!((notes(&file) == Notes::Broken, mark.exists()), (stays, stays), "{by} {ago}");
+            let its = last_known(&file);
+            let its = its.record().unwrap();
+            assert_eq!((its.ordered, its.user_wrote.is_none(), its.told), (stays.then_some(5.0), stays, Some(6.0)), "{by} {ago}");
+            // Nor does anything else that is changed there, such as a handover, whenever it was.
+            change(&file, |record| record.told = Some(7.0)).unwrap();
+            assert_eq!((last_known(&file).record().unwrap().told, mark.exists()), (Some(7.0), stays), "{by} {ago}");
+            let _ = fs::remove_file(mark);
+        }
+    }
+
+    /// There is no file before something is written down.
+    #[test]
+    fn one_of_whom_nothing_is_known_is_still_found() {
+        let folder = Folder::new();
+        for name in
+            ["feat-x.json.unknown.1", "feat-x.json.unknown.waits-7.a", "b.json.unknown.1", "a.json", "a.settings.json", ".lock"]
+        {
+            fs::write(folder.0.join("turns").join(name), r#"{"version": 1}"#).unwrap();
+        }
+        let all = all(&folder.0, &HashSet::new());
+        let found: Vec<_> = all.iter().map(|its| (its.agent.as_str(), its.notes == Notes::Broken)).collect();
+        assert_eq!(found, [("a", false), ("b", true), ("feat-x", true)]);
     }
 
     /// Nobody has to have the lock for it, and what is in the file stays, unless there can be no mark.
@@ -991,14 +1120,14 @@ mod tests {
         let folder = Folder::new();
         let file = folder.0.join("turns/new/feat-x.json");
         unknown(&file);
-        assert!(file.exists() && notes(&file) == Notes::Broken);
+        assert!(!file.exists() && notes(&file) == Notes::Broken);
         change(&file, |record| record.told = Some(5.0)).unwrap();
         let (_lock, _) = Lock::take(&file, LIMIT).unwrap();
         let before = fs::read(&file).unwrap();
         unknown(&file);
         assert_eq!((fs::read(&file).unwrap(), marks(&file).len()), (before.clone(), 1));
-        assert_eq!(fs::metadata(&marks(&file)[0]).unwrap().permissions().mode() & 0o777, 0o600);
-        fs::remove_file(&marks(&file)[0]).unwrap();
+        assert_eq!(fs::metadata(&marks(&file)[0].path).unwrap().permissions().mode() & 0o777, 0o600);
+        fs::remove_file(&marks(&file)[0].path).unwrap();
         let turns = file.parent().unwrap();
         fs::set_permissions(turns, fs::Permissions::from_mode(0o500)).unwrap();
         // Root may write anywhere.

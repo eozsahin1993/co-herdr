@@ -24,16 +24,16 @@
 # In doubt it does nothing, and the agent goes on without it.
 #
 # The program does it: dashboard/src/hook/. While it isn't there, as after a `git pull` that changed it, the one from before does. If none
-# can, this leaves a mark wherever something should have been written down: nobody knows, and no merge goes by what was there before. The
-# program goes on from there as if the user had just written. And this fails, so that the user sees why, once for each try to get it.
+# can, this leaves a mark wherever something should have been written down, and waits some seconds for the program, which writes it down as of
+# then. If it doesn't come, the mark stays: nobody knows, and no merge goes by what was there before. The program goes on from there as if
+# the user had just written. And this fails, so that the user sees why, once for each try to get it.
 set -euo pipefail
 # Nothing ends it halfway, as when the session ends. The program sees to that itself as soon as it runs.
 [[ ${1:-} == begun ]] || trap '' HUP INT TERM
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dashboard/binary.sh
 source "$here/../../dashboard/binary.sh"
-# The one beside a session that has begun has the time to get it, and comes only once.
-if [[ -x $program || ${1:-} == begun ]]; then run_program hook "$@"; fi
+if [[ -x $program ]]; then run_program hook "$@"; fi
 
 input=$(cat)
 # shellcheck source=bin/before.sh
@@ -41,21 +41,32 @@ source "$here/../../bin/before.sh"
 fetches() { if [[ $input == *'"SessionStart"'* ]]; then fetch_again; else fetch_later; fi; }
 # shellcheck disable=SC2329  # from_before calls it
 does() { "$1" hook <<<"$input" 2>/dev/null; }
+# begins: the same beside a session that has just begun. With 2 it wakes that, and says why: any other fault is of one that doesn't know how.
+# shellcheck disable=SC2329
+begins() { how=0; said=$("$1" hook begun <<<"$input" 2>&1) || how=$?; [[ $how == [02] ]]; }
+
+if [[ ${1:-} == begun ]]; then
+  # It comes only once, and has the time to get the new one. For a coordinator it has to: that comes back with `heel resume`.
+  if [[ -z ${TURN_FILE:-} ]] || ! from_before begins; then run_program hook begun <<<"$input"; fi
+  fetches
+  if [[ -n $said ]]; then printf '%s\n' "$said" >&2; fi
+  exit "$how"
+fi
 if from_before does; then fetches; exit 0; fi
 
-# unknown: leaves the mark, as in dashboard/src/ask/turns.rs: a file beside it, for which it needs no lock. If that can't be either, as on a
-# full disk, it's emptied. Fails if there is nothing to write down.
+# unknown: leaves the mark, as in dashboard/src/ask/turns.rs: a file beside it, for which it needs no lock, and which says that this process
+# waits. If that can't be either, as on a full disk, its file is emptied. Fails if there is nothing to write down.
 unknown() {
   [[ -n ${TURN_FILE:-} && ( -z ${HEEL_ONLY_IN:-} || $TURN_FILE == "$HEEL_ONLY_IN"/* ) ]] || return 1
   [[ $(jq '(.agent_id or .hook_event_name == "SubagentStop" or (.hook_event_name == "PostToolUse" and .tool_name != "AskUserQuestion")
     or (.hook_event_name == "SessionEnd" and .reason != "prompt_input_exit"))' <<<"$input" 2>/dev/null) != true ]] || return 1
-  TURN_MARK=$({ umask 077; mkdir -p "${TURN_FILE%/*}" || true; mktemp "$TURN_FILE.unknown.XXXXXX" && : >>"$TURN_FILE"; } 2>/dev/null) \
-    || { : >"$TURN_FILE"; } 2>/dev/null || true
+  mark=$({ umask 077; mkdir -p "${TURN_FILE%/*}" || true; mktemp "$TURN_FILE.unknown.waits-$$.XXXXXX"; } 2>/dev/null) \
+    || { mark=""; : >"$TURN_FILE"; } 2>/dev/null || true
 }
-# First of all the mark, as anything can end this from here on. The program takes it away once it has written that down.
+# First of all the mark, as anything can end this from here on. The program writes that down as of then, and takes the mark away.
 if unknown; then
   fetches
-  if comes; then export TURN_MARK; run_program hook <<<"$input"; fi
+  if comes; then run_program hook ${mark:+waited "${mark##*.unknown.}"} <<<"$input"; fi
 else
   # Only a review can have ended.
   fetches
@@ -63,7 +74,13 @@ else
   if [[ -n $said ]]; then printf '%s\n' "$said"; exit 0; fi
 fi
 if [[ -x $program ]] || grep -qx said "$program_dir/bin/tried" 2>/dev/null; then exit 0; fi
-# It isn't to count for longer than that it failed: in between each event would wait for nothing.
-{ echo said >>"$program_dir/bin/tried" && touch -r "$program_dir/bin/failed" "$program_dir/bin/tried"; } 2>/dev/null || true
+if { echo said >>"$program_dir/bin/tried"; } 2>/dev/null; then
+  # It isn't to count for longer than that it failed: in between each event would wait for nothing.
+  touch -r "$program_dir/bin/failed" "$program_dir/bin/tried" 2>/dev/null || true
+else
+  # Nothing can be noted there, so it goes by the marks: one from before this says that the user has read it.
+  marks=("${TURN_FILE:-}".unknown.*)
+  if [[ ${#marks[@]} -gt 1 ]]; then exit 0; fi
+fi
 echo "Heel: its program is missing, so nobody knows what happens in this session. This gets it, or says why it can't: $program_dir/fetch.sh" >&2
 exit 1
