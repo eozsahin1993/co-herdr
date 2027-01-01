@@ -306,6 +306,7 @@ mod tests {
             fs::create_dir_all(new.join("fd")).unwrap();
             fs::write(new.join("maps"), "").unwrap();
             symlink("/new", new.join("cwd")).unwrap();
+            thread::sleep(Duration::from_millis(50));
             fs::write(stat, "8 (sh) Z 1 1").unwrap();
         });
         found.push(open_in(&files).map(|all| all.len()));
