@@ -239,6 +239,15 @@ impl Topic {
     pub fn has_no_notes(&self, agent: &str) {
         fs::remove_file(self.file(agent)).unwrap();
     }
+
+    /// Something had to be written down of that one, and couldn't.
+    pub fn has_a_mark(&self, agent: &str) {
+        fs::write(self.file(agent).with_extension("json.unknown.a1"), "").unwrap();
+    }
+
+    pub fn has_no_marks(&self, agent: &str) {
+        fs::remove_file(self.file(agent).with_extension("json.unknown.a1")).unwrap();
+    }
 }
 
 /// What the agents' files have is JSON, so a test can change one thing in it.

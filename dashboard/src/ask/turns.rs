@@ -147,9 +147,11 @@ pub fn notes_at(file: &Path, since: &Since) -> Notes {
     load(file).map_or(Notes::None, |file| Notes::of(&file))
 }
 
-/// What it said last, also if there are marks. Only its process and its conversation are still so then.
+/// What it said last, also if there are marks. Only its process and its conversation are still so then. With nothing but marks nobody
+/// ever knew those either.
 pub fn last_known(file: &Path) -> Notes {
-    load(file).map_or(Notes::None, |file| Notes::of(&file))
+    let nothing = if marks(file).is_empty() { Notes::None } else { Notes::Broken };
+    load(file).map_or(nothing, |file| Notes::of(&file))
 }
 
 /// The file of an agent of the repository that this runs in, for one that herdr doesn't know any more.
@@ -1111,6 +1113,11 @@ mod tests {
         let all = all(&folder.0, &HashSet::new());
         let found: Vec<_> = all.iter().map(|its| (its.agent.as_str(), its.notes == Notes::Broken)).collect();
         assert_eq!(found, [("a", false), ("b", true), ("feat-x", true)]);
+        // Nor is its conversation known, which isn't the same as that it has none.
+        let known = |agent: &str| last_known(&folder.0.join("turns").join(format!("{agent}.json")));
+        assert!(known("b") == Notes::Broken && known("c") == Notes::None && known("a").record().is_some());
+        fs::write(folder.0.join("turns/a.json.unknown.1"), "").unwrap();
+        assert!(known("a").record().is_some());
     }
 
     /// Nobody has to have the lock for it, and what is in the file stays, unless there can be no mark.

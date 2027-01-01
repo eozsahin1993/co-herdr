@@ -11,7 +11,7 @@
 //!     heel order <workspace>                    general and the coordinator first in herdr's sidebar, for
 //!                                               skills/heel-kickoff/order.sh
 //!     heel queue <words>...                     the topics that wait for a place, for skills/heel-kickoff/queue.sh
-//!     heel hook [begun]                         writes down the turns of a lead or a worker, for skills/heel-watch/hook.sh
+//!     heel hook [begun|waited <mark>]           writes down the turns of a lead or a worker, for skills/heel-watch/hook.sh
 //!     heel handover <state>                     a lead hands over, for skills/heel-watch/handover.sh
 //!     heel tell-agent <agent> <text>            tells it that, for skills/heel-watch/tell-agent.sh
 //!     heel wait-agent <agent> <words>...        waits until its turn is over, for skills/heel-watch/wait-agent.sh
