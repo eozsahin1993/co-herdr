@@ -4,11 +4,15 @@
 //! there, and what was pushed before had its turn. The checks come in this order:
 //!
 //! - those that read the repo's own files, as any change can break them
-//! - the others, by how much a check's text has in common with the changed lines: the words of both, and a word that few checks have
-//!   counts for more. One that was changed itself is far in front, and one with little in common isn't picked
+//! - those in a file that is named like a changed one or a folder that it's in, as uninstall.rs for dashboard/src/uninstall/. ALSO has
+//!   the few that go by another name
+//! - after a change of the tools, all the others that are about them. Else those of Heel that have enough in common with the change
 //!
-//! So there is no list to keep. On the failures that CI had seen until this was written, that was better than going by which script
-//! calls which.
+//! Each of these by how much a check's text has in common with the changed lines: the words of both, and a word that few checks have
+//! counts for more. So one that was changed itself is far in front.
+//!
+//! This was measured in December 2026, with 38 mistakes made on purpose and with 89 commits that brought checks of their own. Of the
+//! checks that should fail, the first one was at place 9 and 4 in the middle. By the words alone it was 34 and 6, and some never came.
 //!
 //!     tools/run.sh touched <since> <main>    which they would be
 
@@ -18,14 +22,37 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Of the nearest one's score. The furthest of those failures had a quarter of it.
+/// Of the nearest one's score.
 const AT_LEAST: f64 = 0.2;
+
+/// What a file or a folder is about besides the checks of its own name.
+const ALSO: [(&str, &[&str]); 12] = [
+    ("binary", &["install", "version"]),
+    ("build", &["install"]),
+    ("checks", &["run"]),
+    ("fetch", &["install", "version"]),
+    ("herdr-config", &["key"]),
+    ("install", &["version"]), // an update runs it
+    ("installed", &["install"]),
+    ("program", &["version-program"]),
+    ("settings-program", &["install"]),
+    ("tried", &["as-merged", "at-github"]),
+    ("try", &["at-github"]),
+    ("update", &["version"]),
+];
+
+/// The checks that are about what whoever works on Heel has, and not about Heel.
+const OF_THE_TOOLS: [&str; 7] = ["as-merged", "at-github", "before-push", "release", "run", "version-program", "workflows"];
 
 pub struct Change {
     /// Heel's program, a script that its tests run, or what goes for all Rust.
     pub is_in_the_program: bool,
     /// tools/, or the checks there.
     pub is_in_the_tools: bool,
+    /// What its files are called, and the folders that they are in, and whether that is one of the tools.
+    names: BTreeSet<(String, bool)>,
+    /// What its files in tests/checks/ are called: also check.rs and the like, that the others there are written with.
+    in_checks: BTreeSet<String>,
     /// Of the changed lines, and of the files that they are in.
     words: BTreeSet<String>,
 }
@@ -39,7 +66,10 @@ impl Change {
         };
         let files: Vec<String> = files(since)?.intersection(&files(main)?).cloned().collect();
         let mut lines = String::new();
+        let mut names = BTreeSet::new();
         for file in files.iter().filter(|file| !file.ends_with(".md")) {
+            let is_a_tool = is_a_tool(file);
+            names.extend(names_of(file).into_iter().map(|name| (name, is_a_tool)));
             lines += &format!("{file}\n");
             let changed = asked(&mut git(&["diff", "-U0", since, "HEAD", "--", file])).ok_or_else(Stop::said)?;
             let is_changed = |line: &&str| line.starts_with(['+', '-']) && !line.starts_with("+++ ") && !line.starts_with("--- ");
@@ -51,9 +81,39 @@ impl Change {
             is_in_the_tools: is_any(|file| {
                 file.starts_with("tools/") || file.starts_with("tests/checks/") || file == "rustfmt.toml"
             }),
+            names,
+            in_checks: files.iter().filter_map(|file| names_of(file.strip_prefix("tests/checks/")?).pop()).collect(),
             words: words(&lines),
         })
     }
+
+    fn is_of(&self, tools: bool) -> bool {
+        self.names.iter().any(|(_, is_a_tool)| *is_a_tool == tools)
+    }
+
+    /// Whether it's in something that those checks are named after. A tool's own word for something isn't Heel's.
+    fn names(&self, suite: &str) -> bool {
+        let is_it = |name: &str| name == suite || ALSO.iter().any(|(other, suites)| *other == name && suites.contains(&suite));
+        self.names.iter().any(|(name, is_a_tool)| is_it(name) && (!is_a_tool || OF_THE_TOOLS.contains(&suite)))
+    }
+}
+
+/// The names of the folders on the way to a file, and its own, as the checks have them: with a dash between the words. The folders of
+/// the tests are about nothing.
+fn names_of(file: &str) -> Vec<String> {
+    let file = file.strip_prefix("tests/").map_or(file, |file| file.rsplit('/').next().unwrap_or(file));
+    let name = |part: &str| {
+        let part = part.split('.').next().unwrap_or_default().replace('_', "-");
+        part.strip_prefix("test-").map(str::to_owned).unwrap_or(part)
+    };
+    file.split('/').map(name).filter(|name| !name.is_empty()).collect()
+}
+
+/// Whether it's for whoever works on Heel: also the checks of that.
+fn is_a_tool(file: &str) -> bool {
+    let is_about_one = || names_of(file).iter().any(|name| name == "try" || OF_THE_TOOLS.contains(&name.as_str()));
+    ["tools/", "release/", ".github/"].iter().any(|folder| file.starts_with(folder))
+        || file.starts_with("tests/") && is_about_one()
 }
 
 fn is_of_the_program(file: &str) -> bool {
@@ -94,19 +154,29 @@ pub fn nearest(checks: Vec<Check>, change: &Change) -> Vec<Check> {
     let scores: Vec<f64> = has.iter().map(score).collect();
     let least = AT_LEAST * scores.iter().copied().fold(0.0, f64::max);
 
-    let mut first = Vec::new();
+    let all_need_it = change.in_checks.iter().any(|name| !checks.iter().any(|check| check.suite == *name));
+
     let mut near = Vec::new();
     for ((check, text), score) in checks.into_iter().zip(&texts).zip(scores) {
+        let of_the_tools = OF_THE_TOOLS.contains(&check.suite.as_str());
         let reads = if check.is_rust() { rust_reads_the_repo(text) } else { shell_reads_the_repo(text) };
-        if reads {
-            first.push(check);
-        } else if score > least {
-            near.push((score, check));
-        }
+        let place = if reads {
+            0
+        } else if change.names(&check.suite) {
+            1
+        } else if of_the_tools && change.is_of(true) || check.is_rust() && all_need_it {
+            2
+        } else if !of_the_tools && change.is_of(false) && score > least {
+            3
+        } else {
+            continue;
+        };
+        near.push((place, score, check));
     }
-    near.sort_by(|(one, check), (other, that)| other.total_cmp(one).then_with(|| check.id().cmp(&that.id())));
-    first.extend(near.into_iter().map(|(_, check)| check));
-    first
+    near.sort_by(|(place, score, check), (other, than, that)| {
+        place.cmp(other).then(than.total_cmp(score)).then_with(|| check.id().cmp(&that.id()))
+    });
+    near.into_iter().map(|(_, _, check)| check).collect()
 }
 
 /// check.rs has these for what a check says of a file of this repo itself.
