@@ -1,4 +1,4 @@
-//! What the help says, and that it leaves nothing out. That bin/heel shows it is in tests/test-help.sh.
+//! What the help says, and that it leaves nothing out. That bin/heel shows it is in dashboard/tests/program/help.rs.
 
 use super::logic::Page;
 use super::view::page;
@@ -107,6 +107,18 @@ fn every_flag_is_in_the_help() {
         ("settings", &["  --once "]),
     ] {
         all.iter().for_each(|flag| assert!(help(command).contains(flag), "{command}: {flag}"));
+    }
+}
+
+/// They work, as people type one out of habit and the others are of before.
+#[test]
+fn no_text_names_what_has_another_name() {
+    let docs = fs::read_dir(crate::clone().join("docs")).unwrap().map(|one| one.unwrap().path());
+    let docs = docs.filter(|path| path.extension().is_some_and(|end| end == "md")).map(|path| fs::read_to_string(path).unwrap());
+    let all: Vec<String> = COMMANDS.iter().map(|command| help(command)).chain([file("README.md")]).chain(docs).collect();
+    assert!(all.len() > COMMANDS.len() + 3, "found no docs");
+    for text in all {
+        ["heel config", "--workers", "--merge me"].iter().for_each(|old| assert!(!text.contains(old), "{old} in {text}"));
     }
 }
 

@@ -1,6 +1,15 @@
 //! What Heel adds to herdr's config, which is the user's: `heel sidebar`, the lines for herdr's own sidebar and bar, and `heel key`,
 //! the key that opens the coordinator of the project you're in, as a plugin can't bring one. Both only show what they would add,
 //! until it's asked for.
+//!
+//!     sidebar.sh            shows what would be added, and changes nothing
+//!     sidebar.sh --write    adds it, and keeps the old config as <name>.before-heel
+//!     sidebar.sh --remove   takes them out again, if they are as they were added: for `heel uninstall`
+//!     sidebar.sh --update [--dry-run]    what an install does too: only puts the lines of an
+//!                           earlier Heel right, and says nothing if there are none
+//!
+//! A config with [ui], [ui.sidebar] or [theme.custom] settings of its own is never changed:
+//! it says what to add by hand. But in one with the lines of an earlier Heel, those are replaced.
 
 mod data;
 mod logic;

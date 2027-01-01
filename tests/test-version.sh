@@ -238,10 +238,9 @@ an_update_waits_for_the_new_versions_program() {
   equals "$("$settings" --project app get Merge)" me
   publish "$source_repo"
   passes heel update; at "Heel 0.2.0"; equals "$("$settings" --project app get Merge)" me
-  # The new one, a link for the settings, and nothing else left there.
+  # The new one, and nothing else left there.
   local bin="$clone/dashboard/bin" new; new=heel-$(key_of "$clone")
-  equals "$(readlink "$bin"/settings-*)" "$new"
-  equals "$(cd "$bin" && echo *)" "$new $(cd "$bin" && echo settings-*)"
+  equals "$(cd "$bin" && echo *)" "$new"
   # One of the panes alone waits too, as scripts need the program.
   echo "// changed" >>"$source_repo/dashboard/src/report/mod.rs"; change; release v0.3.0
   exits 1 heel update; has "nothing was changed"; at "Heel 0.2.0"
@@ -443,7 +442,7 @@ a_stopped_update_has_changed_nothing() {
     # As Ctrl-C, to all of them, and only to heel, as from another window.
     if [[ $signal == INT ]]; then kill -INT -- "-$pid"; else kill -TERM "$pid"; fi
     : >"$T/goes-on"; wait "$pid"; equals "$?" 130; equals "$(head_of)" "$was"; rm "$T/unpacks" "$T/goes-on"
-    equals "$(cd "$clone/dashboard/bin" && echo *)" "heel-$(key_of "$clone") $(cd "$clone/dashboard/bin" && echo settings-*)"
+    equals "$(cd "$clone/dashboard/bin" && echo *)" "heel-$(key_of "$clone")"
   done
   passes heel update; at "Heel 0.2.0"
 }
@@ -509,7 +508,7 @@ main_at_a_version_without_a_program_is_no_work_of_the_users() {
 # What they have can't be changed any more: how 0.4.0 updates is in tests/update-of-0.4.0.sh, as it was released.
 an_update_by_0_4_0_gets_here() {
   heel_repo; release v0.4.0; passes "$clone/install.sh"; rm "$FAKE/calls"
-  # It only waits for the part that reads the settings.
+  # It waits for the new version's program.
   echo "// changed" >>"$source_repo/dashboard/src/settings/logic/catalog.rs"; change; release v0.5.0
   by_0_4_0() { bash -c 'die() { echo "heel: $*" >&2; exit 1; }; wrong() { die "$2"; }; set -euo pipefail; source "$1"; update "${@:2}"' _ "$root/tests/update-of-0.4.0.sh" "$clone" "$@"; }
   exits 1 by_0_4_0; has "isn't published yet"; has "nothing was changed"; at "Heel 0.4.0"

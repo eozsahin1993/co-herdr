@@ -2,9 +2,9 @@
 
 use crate::settings::logic::commands::Wrong;
 use crate::settings::logic::lines::bytes;
+use std::env;
 use std::io::{self, IsTerminal, Write};
 use std::process::exit;
-use std::{env, fs};
 
 /// Whether what it prints is read in a terminal, where headings can be bold.
 pub fn is_for_a_terminal() -> bool {
@@ -12,9 +12,9 @@ pub fn is_for_a_terminal() -> bool {
     io::stdout().is_terminal() && set("NO_COLOR").is_empty() && !["", "dumb"].iter().any(|dumb| set("TERM") == *dumb)
 }
 
-/// Print these, each with whether it's a warning, and end with the status that says whether something was wrong. Its own first
-/// lines say what there is, when it was called with something else.
-pub fn end(told: impl Iterator<Item = (bool, String)>, wrong: Option<Wrong>) -> ! {
+/// Print these, each with whether it's a warning, and end with the status that says whether something was wrong. The usage says what
+/// there is, when it was called with something else.
+pub fn end(told: impl Iterator<Item = (bool, String)>, wrong: Option<Wrong>, usage: &str) -> ! {
     let write = |to: &mut dyn Write, line: &str| to.write_all(&bytes(&format!("{line}\n"))).and_then(|()| to.flush());
     let warn = |line: &str| drop(write(&mut io::stderr(), line));
     let mut unsaid = None;
@@ -41,9 +41,7 @@ pub fn end(told: impl Iterator<Item = (bool, String)>, wrong: Option<Wrong>) -> 
             exit(1)
         }
         Some(Wrong::Usage) => {
-            let script = fs::read_to_string(crate::clone().join("skills/heel-settings/settings.sh")).unwrap_or_default();
-            let usage = script.lines().skip_while(|line| !line.starts_with("#   settings.sh "));
-            usage.map_while(|line| line.strip_prefix("# ")).for_each(warn);
+            warn(usage);
             exit(2)
         }
     }

@@ -1,5 +1,5 @@
 //! start-worker.sh in a made-up world. What goes on as another script, and what the words do that a shell gives it, is in
-//! tests/test-start-worker.sh.
+//! dashboard/tests/real/start.rs.
 
 use super::data::Place;
 use super::{logic, start_worker, Stop};

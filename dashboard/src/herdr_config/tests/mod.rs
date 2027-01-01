@@ -1,5 +1,5 @@
 //! `heel sidebar` and `heel key` in a made-up world, with a real config in its home folder. What needs the real scripts, a terminal
-//! or a socket is in dashboard/tests/program/sidebar.rs and tests/test-key.sh.
+//! or a socket is in dashboard/tests/program/, in sidebar.rs and key.rs.
 
 mod key;
 mod sidebar;

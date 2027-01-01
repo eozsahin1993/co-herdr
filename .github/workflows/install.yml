@@ -1,8 +1,8 @@
 name: install
 
 # get.sh and heel init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes that can break it, as it
-# depends on other people's servers. tests/test-get.sh and test-init.sh have stand-ins, and run in checks.yml each time. Here they
-# run with an old bash, as does dashboard/build.sh.
+# depends on other people's servers. tests/test-get.sh and the Rust tests of heel init have stand-ins, and run in checks.yml each time.
+# Here they run with an old bash, as does dashboard/build.sh.
 # Only on Linux: release.yml does it on a Mac, before a version is published.
 on:
   push:
@@ -57,7 +57,13 @@ jobs:
           'tests/from-nothing.sh'
           'tests/terminal.py'
           'tests/test-get.sh'
-          'tests/test-init.sh'
+          'dashboard/tests/program/init.rs'
+          'dashboard/tests/program/layout.rs'
+          'dashboard/tests/program/home.rs'
+          'dashboard/tests/program/terminal.rs'
+          'dashboard/tests/throwaway'
+          'dashboard/src/tests/real_git.rs'
+          'tests/stand-in.sh'
           '.github/workflows/install.yml'
       - id: tried
         run: tools/run.sh tried
@@ -111,7 +117,9 @@ jobs:
           chmod 755 "$old/bin/bash"; export PATH="$old/bin:$PATH"
           bash --version | grep 'version 3\.2\.'
           dashboard/build.sh  # not fetch.sh, so that this one runs with the old bash too
-          tests/run.sh get init
+          tests/run.sh get
+          cargo build --locked --manifest-path dashboard/Cargo.toml --example stand-in
+          HEEL_PROGRAM=$(echo "$PWD"/dashboard/bin/heel-*) cargo test --locked --manifest-path dashboard/Cargo.toml --test program -- init:: layout::
         env:  # as in checks.yml
           HEEL_AT_ONCE: 4
           CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
