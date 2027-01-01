@@ -260,6 +260,20 @@ fn init_starts_both_in_their_places() {
     not_called(&without, &["--branch app-general", "agent start app-general"]);
 }
 
+/// The worktrees hang off the project's own workspace, so if that isn't open yet, it is before theirs.
+#[test]
+fn a_project_without_a_workspace_in_herdr_gets_one_first() {
+    let w = herdr();
+    let none = json!({"result": {"worktrees": [{"is_linked_worktree": false, "open_workspace_id": null}]}});
+    w.says("herdr-says", &format!("worktree list --cwd {}\n0\n{none}\n", app(&w)));
+    has(&starts(By::Init, &[&app(&w)]), &["coordinator app (app-coord in herdr)", "general app-general"]);
+    let first = format!("herdr workspace create --cwd {} --label app --no-focus", app(&w));
+    assert_eq!(calls(&w, "workspace create"), [first.as_str()]);
+    let calls = w.calls();
+    let is_at = |what: &str| calls.iter().position(|call| call.contains(what)).unwrap();
+    assert!(is_at(&first) < is_at("--branch app-coord --base main"), "{calls:?}");
+}
+
 #[test]
 fn a_topics_worktree_is_the_same_project() {
     let w = herdr();

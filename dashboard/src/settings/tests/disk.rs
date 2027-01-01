@@ -1,6 +1,6 @@
 //! Settings files that are links, that others write at the same moment, or that can't be written.
 
-use super::{is_root, items, mode, App, Wrong};
+use super::{is_root, items, mode, App, Wrong, IS_LATER};
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
@@ -70,6 +70,101 @@ fn one_that_was_cut_short_is_finished_without_doubles() {
     let copies = fs::read_dir(format!("{}/backup/projects", app.place.data)).unwrap();
     assert_eq!(copies.map(|copy| copy.unwrap().file_name()).collect::<Vec<_>>(), ["app.md"]);
     assert!(!Path::new(&lock).is_symlink(), "the lock is still there");
+}
+
+/// The number of a process that is over.
+pub fn gone() -> u32 {
+    let mut process = std::process::Command::new("true").spawn().unwrap();
+    process.wait().unwrap();
+    process.id()
+}
+
+/// Notes that can't be written stay as they are, and nothing stays beside them.
+#[test]
+fn nothing_stays_beside_notes_that_cant_be_written() {
+    if is_root() {
+        return; // who may write everywhere
+    }
+    let mut app = App::new();
+    app.write(&app.file(), "- Merge: me\n- a rule\n");
+    app.write(&app.notes(), "# app\n\n- a rule from before\n");
+    mode(&app.notes(), 0o400);
+    let all = app.all();
+    app.refuses("tidy");
+    app.has(&format!("couldn't write beside {}, so it stays as it is", app.notes()));
+    let backup = PathBuf::from(format!("{}/backup", app.place.data));
+    let now: Vec<_> = app.all().into_iter().filter(|(name, _)| !name.starts_with(&backup)).collect();
+    assert_eq!(now, all);
+}
+
+/// What a kill -9 leaves beside the file, its notes or its copy, at whatever moment of the write, goes an hour later, if that isn't the only
+/// one with those words. Also where there is nothing to tidy up any more, and beside the file that a link leads to.
+#[test]
+fn what_one_that_was_killed_left_goes_later() {
+    let before = "# app\n\n- Merge: me\n- a rule\n";
+    let tidied = || {
+        let mut app = App::new();
+        app.write(&app.file(), before);
+        app.passes("tidy");
+        app
+    };
+    let (after, noted) = (tidied().read(&tidied().file()), tidied().read(&tidied().notes()));
+    let process = gone();
+    for (is_done, is_linked) in [(false, false), (true, false), (false, true)] {
+        let mut app = if is_done { tidied() } else { App::new() };
+        if !is_done {
+            app.write(&app.file(), before);
+        }
+        let file = if is_linked { dotfiles(&app).join("app.md").to_str().unwrap().to_owned() } else { app.file() };
+        if is_linked {
+            fs::create_dir_all(Path::new(&file).parent().unwrap()).unwrap();
+            fs::rename(app.file(), &file).unwrap();
+            symlink(&file, app.file()).unwrap();
+        }
+        let copy = format!("{}/backup/projects/app.md", app.place.data);
+        app.write(&app.shared(), "- Review: thorough\n");
+        let theirs = "# app\n\n- Merge: me\n- a rule\n- rule of the first\n";
+        let left = |of: &str, more: &str| format!("{of}.new-{process}{more}");
+        let go = [
+            (left(&file, ""), before),
+            (left(&file, ".2"), after.as_str()),
+            (left(&file, ".3"), ""),
+            (left(&app.notes(), ""), noted.as_str()),
+            (left(&copy, ""), before),
+            (left(&app.shared(), ""), "- Review: thorough\n"),
+        ];
+        let stay = [
+            (left(&file, ".4"), theirs),
+            (left(&app.notes(), ".2"), theirs),
+            (left(&copy, ".2"), theirs),
+            (format!("{file}.new-{}", std::process::id()), before), // it's still at it
+            (format!("{file}.new-"), before),
+            (format!("{file}.new-{process}.mine"), before),
+            (format!("{file}.new-mine"), before),
+            (format!("{file}~"), before),
+        ];
+        go.iter().chain(&stay).for_each(|(name, text)| app.write(name, text));
+        symlink(&file, left(&file, ".5")).unwrap();
+        let all = app.all();
+        IS_LATER.set(true);
+        app.passes("tidy | --dry-run");
+        assert_eq!(app.all(), all, "{is_done} {is_linked}");
+        IS_LATER.set(false);
+        // Another computer with the same files may still be at it.
+        app.passes("tidy");
+        go.iter().for_each(|(name, text)| assert_eq!(app.read(name), *text, "{is_done} {is_linked}: {name}"));
+        IS_LATER.set(true);
+        app.passes("tidy");
+        for (name, _) in &go {
+            assert!(!Path::new(name).exists(), "{is_done} {is_linked}: {name}");
+        }
+        for (name, text) in &stay {
+            assert_eq!(app.read(name), *text, "{is_done} {is_linked}: {name}");
+        }
+        is_link(left(&file, ".5"));
+        let now = [&file, &app.notes(), &copy].map(|name| app.read(name));
+        assert_eq!(now, [after.as_str(), noted.as_str(), before], "{is_done} {is_linked}");
+    }
 }
 
 /// One that writes to the old file again and again for as long as it's being tidied up. That may give up, and is done the next time. But
