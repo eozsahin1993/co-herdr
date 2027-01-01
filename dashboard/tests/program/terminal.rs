@@ -222,6 +222,12 @@ impl Terminal {
         self.shell.id()
     }
 
+    /// The process, or the first of several, that gets what is typed.
+    pub fn in_front(&self) -> u32 {
+        // SAFETY: it only asks.
+        unsafe { libc::tcgetpgrp(self.ours.as_raw_fd()) }.try_into().expect("nothing is in front")
+    }
+
     /// The program's process.
     #[track_caller]
     pub fn process(&mut self) -> i32 {

@@ -138,7 +138,7 @@ fn a_plain_one_is_ended_and_continued() {
     assert_eq!(settings["skillOverrides"]["code-review"], "name-only");
     // And held to its role by the same hook.
     let hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
-    assert!(hook.ends_with("/bin/guard.sh'"), "{hook}");
+    assert_eq!(hook, format!("'{}'", home.path("heel/bin/guard.sh").display()));
     called(&home, "agent prompt web-coord You have just been restarted");
     not_called(&home, "pane close p1");
     not_called(&home, "COMPACT");
@@ -300,7 +300,8 @@ fn herdr_starts_it_once_with_the_options_of_now() {
     // By these words it knows a pane with nothing else in it.
     let gone =
         "heel: the conversation c9 isn't there any more. To start a new one, run in a terminal: heel resume web-coord --fresh";
-    assert_eq!(leaves(&home, &["web-coord", "--back", "c9"]).words, gone);
+    let said = leaves(&home, &["web-coord", "--back", "c9"]);
+    assert_eq!((&*said.out, &*said.words), ("", gone));
 }
 
 /// Both begin at once, and herdr says nothing of either. What one has noted counts for as long as it runs, also as Claude.
@@ -318,8 +319,9 @@ fn of_two_that_cant_see_each_other_one_comes_back() {
     let who = soon("back", || fs::read_to_string(home.path("fake/back")).ok().filter(|who| who.ends_with('\n')));
     let is_other = who.trim() == other.id().to_string() && other.try_wait().unwrap().is_none();
     other.kill().unwrap();
-    other.wait().unwrap();
+    let other = other.wait_with_output().unwrap();
     assert!(is_other, "back: {who}");
+    assert_eq!(String::from_utf8([other.stdout, other.stderr].concat()).unwrap(), "");
     let ended = ended.wait_with_output().unwrap();
     assert_eq!(String::from_utf8(ended.stdout).unwrap(), "");
     assert_eq!(
@@ -357,19 +359,12 @@ fn without_the_program_it_becomes_the_plain_one() {
 // --- Where herdr keeps the name ---
 
 /// herdr leaves the name on the pane where its own `claude --resume` found no conversation, for as long as that is there. In the shell of
-/// that pane, those keys were typed.
-fn stuck(job: &[(&str, &str)]) -> (Home, Terminal, Claude) {
+/// that pane, this was done.
+fn stuck(job: impl FnOnce(&mut Terminal)) -> (Home, Terminal, Claude) {
     let home = home();
     home.space("w1", "web-general");
     let mut shell = Terminal::shell(&home);
-    for (keys, shows) in job {
-        shell.types(keys);
-        let process = shell.shells();
-        soon("a job", || has_one(process).then_some(()));
-        if !shows.is_empty() {
-            shell.draws(shows);
-        }
-    }
+    job(&mut shell);
     let more = json!({"shell": shell.shells(), "agent_session": {"agent": "claude", "value": "c9"}});
     pane(&home, "w1", "w1", "web-general", &more);
     home.adds(
@@ -399,7 +394,7 @@ fn has_one(process: u32) -> bool {
 
 #[test]
 fn a_pane_with_nothing_of_the_users_gives_the_name_back() {
-    let (home, _shell, _other) = stuck(&[]);
+    let (home, _shell, _other) = stuck(|_| ());
     passes(&home, &["web-general", "--fresh"]).has("web-general: started with a new conversation");
     called(&home, "pane close w1");
     called(&home, "agent start web-general --kind claude --pane p2");
@@ -420,13 +415,22 @@ fn stays(home: &Home) {
 /// herdr only says what is in front, so this doesn't show there.
 #[test]
 fn a_job_in_the_background_keeps_its_pane() {
-    let (home, _shell, _other) = stuck(&[("sleep 300 &\n", "")]);
+    let (home, _shell, _other) = stuck(|shell| {
+        shell.types("sleep 300 &\n");
+        soon("a job", || has_one(shell.shells()).then_some(()));
+    });
     stays(&home);
 }
 
 #[test]
 fn a_stopped_job_keeps_its_pane() {
-    let (home, _shell, _other) = stuck(&[("sleep 300\n", ""), ("\x1a", "Stopped")]);
+    let (home, _shell, _other) = stuck(|shell| {
+        shell.types("sleep 300\n");
+        // Before that, Ctrl-Z would be for the shell, which does nothing with it.
+        shell.until("a job in front", |it| (it.in_front() != it.shells()).then_some(()));
+        shell.types("\x1a");
+        shell.draws("Stopped");
+    });
     stays(&home);
 }
 

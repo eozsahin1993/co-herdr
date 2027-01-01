@@ -266,7 +266,7 @@ impl Drop for Home {
     }
 }
 
-/// What that gives, as soon as there is some. It has 20 seconds, as a busy computer takes its time.
+/// What that gives, as soon as there is some. It has a minute, as a busy computer takes its time.
 #[track_caller]
 pub fn soon<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
     let found = soon_or(|| {
@@ -281,7 +281,7 @@ pub fn soon<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
 
 /// The same for what waits a moment by itself, and None if it never came.
 pub fn soon_or<T>(mut look: impl FnMut() -> Option<T>) -> Option<T> {
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + Duration::from_secs(60);
     while Instant::now() < end {
         let found = look();
         if found.is_some() {
