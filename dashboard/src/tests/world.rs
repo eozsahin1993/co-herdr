@@ -253,7 +253,7 @@ pub fn end_of(command: &str, args: &[&str], input: Option<&str>, limit: Duration
         // What goes on for ever would hold up the test for ever.
         state.asked += 1;
         assert!(state.asked < 10_000, "it goes on for ever");
-        if matches!(command, "git" | "gh" | "herdr") && state.fails(&format!("{command} {}", args.join(" "))) {
+        if matches!(command, "git" | "gh" | "herdr" | "lsof") && state.fails(&format!("{command} {}", args.join(" "))) {
             return Some(Ok(End { status: Some(if command == "git" { 128 } else { 1 }), ..End::default() }));
         }
         // These keep their own calls.
@@ -1035,7 +1035,7 @@ impl World {
         self.state().after_each_call = Some(Box::new(happens));
     }
 
-    /// From now on each command of git, gh or herdr, given with its words, gives no answer if that says so.
+    /// From now on each command of git, gh, herdr or lsof, given with its words, gives no answer if that says so.
     pub fn fails_when(&self, fails: impl FnMut(&str) -> bool + 'static) {
         self.state().fails = Some(Box::new(fails));
     }

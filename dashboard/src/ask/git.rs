@@ -2,7 +2,7 @@
 
 use super::{Failed, Group, Result, Why, DAY};
 use crate::shared::topic::Branch;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -470,9 +470,10 @@ impl At<'_> {
 pub struct Stray<'a>(pub &'a str);
 
 /// A remote of such a one.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Remote {
-    pub address: String,
+    /// Where it gets something from or puts something, each of them.
+    pub addresses: Vec<String>,
     /// The names, as patterns, under which it keeps what that one had.
     pub kept: Vec<String>,
 }
@@ -482,6 +483,8 @@ pub struct Remote {
 pub struct Change {
     pub line: String,
     pub name: String,
+    /// What was added of it, by git's name for that, if something else is in the file by now.
+    pub added: Vec<String>,
 }
 
 impl Stray<'_> {
@@ -529,71 +532,72 @@ impl Stray<'_> {
         }
     }
 
+    /// The one that it was cloned from is the first one, unless it's gone.
     pub fn remotes(&self) -> Result<Vec<Remote>> {
-        let all = self.run(&["config", "--local", "-z", "--get-regexp", r"^remote\..*\.(url|fetch)$"]);
-        let Some(all) = said_or_no(all)? else { return Ok(vec![]) };
-        let all: Vec<(&str, &str)> = all.split('\0').filter_map(|one| one.split_once('\n')).collect();
-        let remote = |(key, address): &(&str, &str)| {
-            let fetch = key.strip_suffix(".url")?.to_owned() + ".fetch";
-            let to = all.iter().filter(|(key, _)| *key == fetch).filter_map(|(_, what)| Some(what.split_once(':')?.1));
-            // Under any other name it can be its own too, also in a mirror: somebody can have pushed it there.
-            let kept = to.filter(|to| to.starts_with("refs/remotes/")).map(pattern).collect();
-            Some(Remote { address: address.to_string(), kept })
-        };
-        Ok(all.iter().filter_map(remote).collect())
+        let all = self.run(&["config", "--local", "-z", "--get-regexp", r"^remote\..*\.(url|pushurl|fetch)$"]);
+        let (all, mut names) = (said_or_no(all)?.unwrap_or_default(), vec![]);
+        let mut remotes: Vec<Remote> = vec![];
+        for (key, value) in all.split('\0').filter_map(|one| one.split_once('\n')) {
+            let Some((name, what)) = key.rsplit_once('.') else { continue };
+            let at = names.iter().position(|one| *one == name).unwrap_or_else(|| {
+                names.push(name);
+                remotes.push(Remote::default());
+                names.len() - 1
+            });
+            match value.split_once(':') {
+                _ if what != "fetch" => remotes[at].addresses.push(value.to_owned()),
+                // Under any other name it can be its own too, also in a mirror: somebody can have pushed it there.
+                Some((_, to)) if to.starts_with("refs/remotes/") => remotes[at].kept.push(pattern(to)),
+                _ => {}
+            }
+        }
+        Ok(remotes)
     }
 
     /// All commits that something in it leads to, also a worktree of it, each with its first line, but for those under these names, and
-    /// those that are in one of these commits. Those that only a tag leads to can have come with a clone: of them, the ones that are as
-    /// new as that, if it's known. And each stash, as one.
-    pub fn commits(&self, kept: &[&str], but: &[&str], cloned: Option<&str>) -> Result<Vec<(String, String)>> {
-        const LINE: &str = "--pretty=tformat:%H %s";
-        let (stash, since) = (format!("--glob={}", pattern("refs/stash")), cloned.map(|when| format!("--since={when}")));
+    /// those that are in one of these commits. And each stash, as one.
+    pub fn commits(&self, kept: &[&str], but: &[&str]) -> Result<Vec<(String, String)>> {
+        let stash = format!("--glob={}", pattern("refs/stash"));
         let kept: Vec<String> = kept.iter().map(|names| format!("--glob={names}")).collect();
-        let but: Vec<&str> = ["--not"].into_iter().chain(kept.iter().map(String::as_str)).chain(but.iter().copied()).collect();
-        let asks: [&[&str]; 4] = [
+        let but = kept.iter().map(String::as_str).chain(but.iter().copied());
+        let asks: [Vec<&str>; 3] = [
             // Only the last stash has a name, and the others are in its log, if it has one.
-            &["--walk-reflogs", &stash],
-            &["--no-walk", &stash],
-            &[&["--exclude=refs/stash", "--exclude=refs/tags/*", "--all"], &but[..]].concat(),
-            &[&since.as_deref().into_iter().chain(["--tags"]).collect::<Vec<_>>(), &but[..]].concat(),
+            vec!["--walk-reflogs", &stash],
+            vec!["--no-walk", &stash],
+            ["--exclude=refs/stash", "--all", "--not"].into_iter().chain(but).collect(),
         ];
         let (mut all, mut seen) = (vec![], HashSet::new());
         for ask in asks {
-            // "commit <name>", and below it the line that was asked for.
-            for line in self.run(&[&["rev-list", LINE], ask].concat())?.lines().filter(|line| !line.starts_with("commit ")) {
-                let (commit, line) = line.split_once(' ').ok_or_else(|| Failed::new("git rev-list", Why::Odd))?;
-                if seen.insert(commit.to_owned()) {
-                    all.push((commit.to_owned(), line.to_owned()));
-                }
-            }
+            all.extend(self.list("%s", &ask)?.into_iter().filter(|(commit, _)| seen.insert(commit.clone())));
         }
         Ok(all)
     }
 
-    /// The commits that it began with: those without one before them, as far as it has them.
-    pub fn first_commits(&self) -> Result<Vec<String>> {
-        Ok(self.run(&["rev-list", "--max-parents=0", "--all"])?.lines().map(str::to_owned).collect())
+    /// Each of those commits, and what was asked about it.
+    fn list(&self, about: &str, which: &[&str]) -> Result<Vec<(String, String)>> {
+        let all = self.run(&[&["rev-list", &format!("--pretty=tformat:%H {about}")], which].concat())?;
+        // "commit <name>", and below it the line that was asked for.
+        let lines = all.lines().filter(|line| !line.starts_with("commit "));
+        let both = lines.map(|line| line.split_once(' ').map(|(commit, its)| (commit.to_owned(), its.to_owned())));
+        both.collect::<Option<_>>().ok_or_else(|| Failed::new("git rev-list", Why::Odd))
+    }
+
+    /// The commits that it began with, and when each was made: those without one before them, as far as it has them.
+    pub fn first_commits(&self) -> Result<Vec<(String, i64)>> {
+        let all = self.list("%ct", &["--max-parents=0", "--all"])?;
+        Ok(all.into_iter().map(|(commit, when)| (commit, when.parse().unwrap_or_default())).collect())
+    }
+
+    /// The commits with a tag that were made before that second.
+    pub fn tagged_before(&self, when: i64) -> Result<Vec<String>> {
+        let all = self.list("", &["--no-walk", "--tags", &format!("--until={}", when - 1)])?;
+        Ok(all.into_iter().map(|(commit, _)| commit).collect())
     }
 
     /// All commits that something in it leads to, also only a log, and those that this one leads to, if it still has it.
     pub fn all_commits(&self, and: Option<&str>) -> Result<HashSet<String>> {
-        self.led_to(&[&["--all", "--reflog"], and.as_slice()].concat())
-    }
-
-    /// The same of these names, and of these commits, as far as it has them.
-    pub fn commits_under(&self, names: &[&str], commits: &[&str]) -> Result<HashSet<String>> {
-        let names: Vec<String> = names.iter().map(|names| format!("--glob={names}")).collect();
-        let all: Vec<&str> = names.iter().map(String::as_str).chain(commits.iter().copied()).collect();
-        if all.is_empty() {
-            Ok(HashSet::new())
-        } else {
-            self.led_to(&all)
-        }
-    }
-
-    fn led_to(&self, by: &[&str]) -> Result<HashSet<String>> {
-        Ok(self.run(&[&["rev-list", "--ignore-missing"], by].concat())?.lines().map(str::to_owned).collect())
+        let all = self.run(&[&["rev-list", "--ignore-missing", "--all", "--reflog"], and.as_slice()].concat())?;
+        Ok(all.lines().map(str::to_owned).collect())
     }
 
     /// What isn't committed in that worktree of it, each file by itself. Not that one is gone: there is nothing to lose.
@@ -601,16 +605,32 @@ impl Stray<'_> {
         let ask = |args: &[&str]| self.ask(None, &["--work-tree", worktree], args);
         let all = ask(&["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])?;
         let is_gone = |line: &str| line.bytes().take(2).all(|c| c == b' ' || c == b'D');
-        let change = |line: &str| Some(Change { line: line.to_owned(), name: line.get(3..)?.to_owned() });
-        let all = all.split_terminator('\0').filter(|line| !is_gone(line));
-        let mut all =
-            all.map(|line| change(line).ok_or_else(|| Failed::new("git status", Why::Odd))).collect::<Result<Vec<_>>>()?;
+        let all: Vec<&str> = all.split_terminator('\0').filter(|line| !is_gone(line)).collect();
+        // By the first letter something was added, and by the second one that isn't what the file has now.
+        let is_added = |line: &str| !line.starts_with([' ', '?']) && line.as_bytes().get(1) != Some(&b' ');
+        let index = if all.iter().any(|line| is_added(line)) { ask(&["ls-files", "-s", "-z"])? } else { String::new() };
+        let mut added: HashMap<&str, Vec<String>> = HashMap::new();
+        for line in index.split_terminator('\0') {
+            // "<mode> <its name> <number>", a tab, and the file. A commit is that of a repository in there.
+            let (about, name) = line.split_once('\t').ok_or_else(|| Failed::new("git ls-files", Why::Odd))?;
+            if let Some(its) = about.split(' ').nth(1).filter(|_| !about.starts_with("160000")) {
+                added.entry(name).or_default().push(its.to_owned());
+            }
+        }
+        let change = |line: &str| {
+            let name = line.get(3..)?;
+            let added = added.get(name).filter(|_| is_added(line)).cloned().unwrap_or_default();
+            Some(Change { line: line.to_owned(), name: name.to_owned(), added })
+        };
+        let mut all = all
+            .into_iter()
+            .map(|line| change(line).ok_or_else(|| Failed::new("git status", Why::Odd)))
+            .collect::<Result<Vec<_>>>()?;
         // Somebody can have told git not to look at some of them: as S those, or with a small letter.
         let marked = ask(&["ls-files", "-v", "-z"])?;
         let marked = marked.split_terminator('\0').filter(|line| line.starts_with(|c: char| c == 'S' || c.is_ascii_lowercase()));
-        let there = |name: &&str| std::fs::symlink_metadata(Path::new(worktree).join(name)).is_ok();
-        let marked = marked.filter_map(|line| line.get(2..)).filter(there);
-        all.extend(marked.map(|name| Change { line: name.to_owned(), name: name.to_owned() }));
+        let marked = marked.filter_map(|line| line.get(2..));
+        all.extend(marked.map(|name| Change { line: name.to_owned(), name: name.to_owned(), added: vec![] }));
         Ok(all)
     }
 }

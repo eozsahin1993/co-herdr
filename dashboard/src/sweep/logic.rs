@@ -324,6 +324,10 @@ pub enum Stays {
     Runs,
     /// A process has it as its folder, or has a file there open.
     Open,
+    /// Something was written there while it was looked through.
+    Written,
+    /// Something in that other one came from it, and that one stays.
+    Needed(String),
     /// The user hasn't agreed to lose that.
     Only(Vec<Only>),
     /// Nobody can tell whether it can go, or it can't.

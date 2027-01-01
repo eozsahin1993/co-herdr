@@ -236,6 +236,8 @@ pub fn stay(label: &str, cleared: &Cleared) -> Vec<String> {
     let why = |why: &Stays| match why {
         Stays::Runs => "its session still runs".to_owned(),
         Stays::Open => "a process uses it".to_owned(),
+        Stays::Written => "something was written there just now".to_owned(),
+        Stays::Needed(other) => format!("{} has something from it, and stays", clean(other)),
         Stays::Only(all) => only(all),
         Stays::Unsure(why) => clean(why),
     };

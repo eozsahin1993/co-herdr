@@ -236,9 +236,8 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
 /// Deletes the temporary folders of the sessions of all topics that are gone, as far as they may go by now. It says how much that freed,
 /// and which ones stay, but not again and again. Only after all topics that go now: their sessions need a moment to end.
 fn clear(place: &Place, say: Say) -> Result<()> {
-    let all = place.left_over()?;
-    for mut left in all.clone() {
-        let cleared = place.clear(&left, &all);
+    for mut left in place.left_over()? {
+        let cleared = place.clear(&left);
         let label = left.label.clone().unwrap_or_default();
         if let Some(bytes) = cleared.freed {
             say(&view::freed(&label, bytes));
