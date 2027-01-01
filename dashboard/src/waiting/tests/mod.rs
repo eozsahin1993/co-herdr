@@ -1,5 +1,5 @@
-//! What waiting.sh goes by, and how it says it. What it finds in a repository, and what it keeps there, is in tests/test-waiting.sh, with
-//! the real git.
+//! What waiting.sh goes by, and how it says it. What it finds in a repository, and what it keeps there, is in
+//! dashboard/tests/real/waiting.rs, with the real git.
 
 use super::logic::{call, name_now, said, Call, Merge, Said, Stands, Wait};
 use super::view::{fact, line, USAGE};

@@ -214,6 +214,10 @@ impl Check {
         self.set.borrow_mut().insert(name.to_owned(), value.into());
     }
 
+    pub fn unset(&self, name: &str) {
+        self.set.borrow_mut().remove(name);
+    }
+
     /// What is set for the commands, or "".
     pub fn is_set(&self, name: &str) -> String {
         self.set.borrow().get(name).cloned().unwrap_or_default()
@@ -238,6 +242,10 @@ impl Check {
     pub fn adds(&self, name: &str, line: &str) {
         let mut file = File::options().append(true).create(true).open(self.t.join(name)).expect("can't write");
         writeln!(file, "{line}").expect("can't write");
+    }
+
+    pub fn remove(&self, name: &str) {
+        fs::remove_file(self.t.join(name)).expect("it was there");
     }
 
     /// What is in a file, or nothing.
@@ -296,6 +304,11 @@ impl Check {
     #[track_caller]
     pub fn exits(&self, wanted: i32, words: impl Words) {
         self.ends_with(wanted, "", words);
+    }
+
+    /// It may fail, as git does where there is nothing to say.
+    pub fn exits_any(&self, words: impl Words) {
+        self.starts(words).ends();
     }
 
     #[track_caller]

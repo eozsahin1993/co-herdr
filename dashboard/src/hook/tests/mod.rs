@@ -1,5 +1,6 @@
 //! hook.sh in a made-up world, with a real file for the turns. With the real git, handover.sh and wait-agent.sh it's in
-//! tests/test-turns.sh, and what agents/claude-starts.rs starts and herdr is told in tests/test-restart.sh.
+//! tests/test-turns.sh, and what agents/claude-starts.rs starts and herdr is told in
+//! dashboard/tests/real/restart.rs.
 
 mod orders;
 mod restart;
