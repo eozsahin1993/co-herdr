@@ -129,7 +129,7 @@ pub fn is_in_use(config: &Config) -> bool {
 }
 
 fn runs_our_bar(line: &str) -> bool {
-    line.split('#').next().is_some_and(|line| line.contains("/heel bar\""))
+    line.split('#').next().is_some_and(|line| line.contains("heel bar\"") || line.contains("heel bar'"))
 }
 
 /// Whether some of our look is in it, maybe changed: a line that only Heel has.
@@ -141,13 +141,16 @@ fn is_only_ours(line: &str) -> bool {
     line.starts_with(BEGINS) || runs_our_bar(line) || !is_comment(line) && TOKENS.iter().any(|token| line.contains(token))
 }
 
-/// All lines that are as in our look, or that only Heel has. Some of them anyone may have, such as the width. Without the names of
-/// the tables and the brackets, which do nothing by themselves.
-pub fn left(config: &Config) -> Vec<&str> {
+/// All lines that are as in our look, or that only Heel has. Some of them anyone may have, such as the width: those are the user's
+/// if they were there `before` already, when Heel first changed it. Without the names of the tables and the brackets, which do nothing
+/// by themselves.
+pub fn left<'a>(config: &'a Config, before: &Config) -> Vec<&'a str> {
     let lines = lines();
     let does_something = |line: &&str| !matches!(*line, "" | "rows = [" | "]") && !is_table(line);
     let ours: Vec<&str> = lines.lines().chain([OLD_NAMES, OLD_WIDTH]).map(str::trim).filter(does_something).collect();
-    config.lines().map(str::trim).filter(|line| ours.contains(line) || is_only_ours(line)).collect()
+    let theirs: Vec<&str> = if is_there(before) { vec![] } else { before.lines().map(str::trim).collect() };
+    let is_ours = |line: &&str| is_only_ours(line) || ours.contains(line) && !theirs.contains(line);
+    config.lines().map(str::trim).filter(is_ours).collect()
 }
 
 pub fn plan(config: &Config, only_ours: bool) -> Plan {

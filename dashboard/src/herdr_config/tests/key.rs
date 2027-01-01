@@ -161,6 +161,19 @@ fn one_that_the_user_changed_is_not_taken_out() {
     }
 }
 
+#[test]
+fn one_in_a_comment_is_none() {
+    let (_w, config) = with("");
+    for (text, is_there) in [
+        ("# command = \"heel.open\"\n", false),
+        ("command = \"lazygit\" # was \"heel.open\"\n", false),
+        ("command = [{ key = \"prefix+#\", command = 'heel.open' }] # mine\n", true),
+    ] {
+        is_now(&config, text);
+        assert_eq!(key(&[]).contains("There is a key for it already"), is_there, "{text}");
+    }
+}
+
 /// As they're written in the config, whatever is around them.
 #[test]
 fn the_users_own_key_is_the_one_it_names() {

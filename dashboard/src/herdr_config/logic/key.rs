@@ -68,7 +68,8 @@ description = \"open the coordinator\""
 pub fn is_there(config: &Config, plugin: &str) -> bool {
     // All keys can also be in one line: command = [{ key = "f5", command = "heel.open" }]
     let named = ['"', '\''].map(|quote| format!("{quote}{plugin}.open{quote}"));
-    config.lines().any(|line| !line.trim_start().starts_with('#') && named.iter().any(|one| line.contains(one)))
+    let set = |line: &str| line.trim_start().split(" #").next().filter(|line| !line.starts_with('#')).map(str::to_owned);
+    config.lines().filter_map(set).any(|line| named.iter().any(|one| line.contains(one)))
 }
 
 fn opens(line: &str, plugin: &str) -> bool {

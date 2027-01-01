@@ -21,6 +21,7 @@ use data::Trial;
 use logic::key::{No, Wrong, KEY};
 use logic::sidebar::{Plan, BEGINS};
 use logic::{Cant, Config};
+use std::path::Path;
 use std::process::exit;
 
 /// What it says at its end, if anything.
@@ -104,9 +105,10 @@ pub struct Look {
     pub has_bar: bool,
 }
 
-pub fn look() -> Look {
-    let config = data::look();
-    let lines = logic::sidebar::left(&config).into_iter().map(str::to_owned).collect();
+/// `before`: the config as it was when Heel first changed it.
+pub fn look(before: &Path) -> Look {
+    let (config, before) = (data::look(), data::look_at(before));
+    let lines = logic::sidebar::left(&config, &before).into_iter().map(str::to_owned).collect();
     Look { lines, has_bar: logic::sidebar::is_in_use(&config) }
 }
 

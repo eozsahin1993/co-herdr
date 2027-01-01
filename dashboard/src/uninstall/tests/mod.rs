@@ -609,6 +609,7 @@ fn each_part_of_the_look_that_stays_is_named() {
             false,
         ),
         (without(&["names only", "working", "gap", "width", "panel"]), vec!["  tab_bar_right = [{ command"], true),
+        ("tab_bar_right = [{ command = 'heel bar' }]\n".to_owned(), vec!["  tab_bar_right = [{ command"], true),
         (without(&["names only", "working", "gap", "heel bar", "panel"]), vec!["your own:\n  sidebar_width = 32\n"], false),
     ] {
         let said = uninstalls(&text);
@@ -621,7 +622,16 @@ fn each_part_of_the_look_that_stays_is_named() {
         let said = uninstalls(text);
         assert!(said.contains("You can delete them") && !said.contains("look"), "{text}: {said}");
     }
-    // Where Heel has changed nothing, so is one that is the same.
+    // So is one that was there when Heel came, as with someone who only has its key.
+    let own = "[ui]\nsidebar_width = 32\n";
+    fs::write(&copy, own).unwrap();
+    for text in [own.to_owned(), format!("{own}\n{}\n", look.lines().next_back().unwrap())] {
+        let said = uninstalls(&text);
+        assert!(!said.contains("  sidebar_width"), "{text}: {said}");
+        assert_eq!(said.contains("You can delete them"), text == own, "{text}: {said}");
+        assert_eq!(said.contains("your own:\n  panel_bg = \"reset\"\n"), text != own, "{text}: {said}");
+    }
+    // And where Heel has changed nothing.
     fs::remove_file(&copy).unwrap();
     assert!(!uninstalls("[ui]\nsidebar_width = 32\n").contains("look"));
 }
