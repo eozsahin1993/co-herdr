@@ -90,7 +90,7 @@ impl Clone {
         let (command, words) = command.split_first().unwrap();
         let mut run = Command::new(command);
         run.args(words).current_dir(self.0.join(folder)).env("HOME", &self.0).env("HEEL_FETCH_PAUSE", "0");
-        run.env("HEEL_PANES_URL", format!("file://{}/published", self.0.display())).env_remove("CDPATH");
+        run.env("HEEL_PANES_URL", format!("file://{}/published", self.0.display()));
         let mut run = run.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let _ = run.stdin.take().unwrap().write_all(given.as_bytes()); // one that fails first reads nothing
         run.wait_with_output().unwrap()
@@ -161,6 +161,7 @@ fn it_hands_on_all_that_it_was_given() {
         ("skills/heel-watch", &["./topic.sh"]),
         ("skills/heel-watch", &["bash", "topic.sh"]),
         ("published/linked", &["bash", "../../skills/heel-watch/topic.sh"]),
+        ("", &["env", "CDPATH=.", "skills/heel-watch/topic.sh"]), // then cd says where it went
         ("", &["env", &in_path, "topic.sh"]),
         ("", &["env", &in_path, "bash", "topic.sh"]),
     ] {

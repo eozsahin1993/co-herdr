@@ -43,5 +43,5 @@ elif [[ -L $data/state ]]; then
   unset state_place
 fi
 settings_sh="$HOME/.claude/skills/heel-settings/settings.sh"
-[[ -x $settings_sh ]] || settings_sh="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/heel-settings/settings.sh"
+[[ -x $settings_sh ]] || settings_sh="$(CDPATH='' cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../skills/heel-settings/settings.sh"
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then printf '%s\n' "$data"; fi

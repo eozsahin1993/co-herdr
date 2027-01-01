@@ -20,7 +20,7 @@ set -euo pipefail
 for word in "$@"; do
   case $word in --dry-run|--main) ;; *) echo "usage: ./install.sh [--dry-run] [--main]" >&2; exit 2 ;; esac
 done
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 # shellcheck source=dashboard/binary.sh
 source "$here/dashboard/binary.sh"
 

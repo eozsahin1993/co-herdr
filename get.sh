@@ -109,7 +109,7 @@ main() {
   command -v curl >/dev/null || stop "curl is missing, and everything here is downloaded with it. Nothing was changed." "Install it, then run this again."
   # herdr keeps what a plugin's install prints to itself, unless it fails. Without a terminal, it only does what needs no yes.
   for word in "$@"; do if [[ $word == --plugin ]] && has_terminal; then exec </dev/tty >/dev/tty 2>&1; fi; done
-  if [[ -f ${BASH_SOURCE[0]:-} ]]; then mine=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd); fi
+  if [[ -f ${BASH_SOURCE[0]:-} ]]; then mine=$(CDPATH='' cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd); fi
   [[ -r $mine/dashboard/binary.sh ]] || mine=""
 
   # The program takes that folder away at the end, by this name.

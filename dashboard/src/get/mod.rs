@@ -719,7 +719,7 @@ impl<'a> Get<'a> {
             let gh = if self.on_path || !self.to.bin.join("gh").exists() {
                 "gh".to_owned()
             } else {
-                self.to.short(&self.to.bin.join("gh"))
+                format!("{}/gh", self.to.short(&self.to.bin))
             };
             self.says(&format!("\n{}", view::logged_out(&gh)));
         }

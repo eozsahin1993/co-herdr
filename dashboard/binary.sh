@@ -8,7 +8,7 @@
 # it, whatever commit it's at, and after a `git pull` that changed the sources it gets the new one. Only Claude Code's hooks, which can't
 # wait for that, go on with the one from before until then: see bin/before.sh.
 
-program_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+program_dir=$(CDPATH='' cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # rust_in <folder>: sets $rust to the Rust files in it and in all folders below, however deep, the nearest first. Not those in a
 # folder called tests, as a change of those alone needs no new program. With bash alone, as it runs every few seconds for
 # herdr's bar.
