@@ -293,6 +293,8 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
         ("--session", "default") | ("plugin", "pane") => Said::nothing(),
         ("--skill", "") => Said::text("skill\n"),
         ("session", "list") if files.has("no-sessions") => Said::fails(2, "error: unrecognized subcommand 'session'"),
+        // `sessions`: that, in place of one that runs and one that doesn't.
+        ("session", "list") if files.has("sessions") => Said::text(&files.text("sessions").unwrap_or_default()),
         ("session", "list") => {
             Said::json(&json!({"sessions": [{"name": "default", "running": true}, {"name": "old", "running": false}]}))
         }

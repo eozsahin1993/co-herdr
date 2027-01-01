@@ -17,7 +17,8 @@ pub fn still_run(names: &[String]) -> String {
 
 pub fn cant_ask(why: &impl Display) -> String {
     format!(
-        "heel: couldn't ask herdr whether a coordinator runs, so nothing was changed: {why}. Run this again once herdr answers"
+        "heel: couldn't ask herdr whether a coordinator runs, so nothing was changed: {why}. Run this again once herdr answers, or is off \
+         your PATH if you don't use it any more"
     )
 }
 
@@ -32,6 +33,7 @@ pub fn is_another(clone: &str, other: &str, command: &str) -> String {
 fn why(theirs: &Theirs) -> String {
     match theirs {
         Theirs::MadeByThem => "you made it yourself".to_owned(),
+        Theirs::NoGit(why) => format!("git doesn't say what is in it: {why}"),
         Theirs::Files(None) => "it may have files of yours in it".to_owned(),
         Theirs::Files(Some(file)) => format!("it may have files of yours in it, such as {file}"),
         Theirs::Worktree => "there may be another worktree of it".to_owned(),
@@ -45,6 +47,8 @@ pub struct There {
     pub plugin: bool,
     pub key: bool,
     pub look: bool,
+    /// Ours, and not another one by that name.
+    pub command: bool,
 }
 
 /// `clone`: where it is, and why it stays if it does.
@@ -57,7 +61,8 @@ pub fn takes_away(there: &There, clone: &str, stays: Option<&Theirs>) -> String 
         &its(there.plugin, "the plugin in herdr"),
         &its(there.key, "the key in herdr's config"),
         &its(there.look, "Heel's look in herdr's config"),
-        "  - the command heel, its skills for Claude Code, and its other links\n",
+        if there.command { "  - the command heel, its skills" } else { "  - Heel's skills" },
+        " for Claude Code, and its other links\n",
         &itself,
         &stays,
         "Your settings stay, and so do your projects, with every branch and worktree in them.",
@@ -91,6 +96,15 @@ pub fn cant_remove(file: &str, why: &impl Display) -> String {
 
 pub fn cant_look_into(folder: &str, why: &impl Display) -> String {
     format!("heel: couldn't look into {folder} for links to Heel: {why}")
+}
+
+pub fn cant_look_at_config(file: &str, why: &str) -> String {
+    format!("heel: couldn't look into {file} for Heel's key and look: {why}")
+}
+
+/// Its last words if it's stopped on the way. A line of its own, behind the ^C of the terminal.
+pub fn stopped(command: &str) -> String {
+    format!("\nheel: stopped halfway, so a part of Heel may be gone. This finishes it: {command}\n")
 }
 
 // --- What is left in herdr ---
@@ -128,11 +142,13 @@ pub struct Left<'a> {
     pub in_herdr: &'a [String],
     /// What an install moved out of its way.
     pub kept: &'a [String],
+    /// Links as Heel makes them that lead nowhere.
+    pub lost: &'a [String],
 }
 
 /// `finishes`: the command that goes on with it, if something couldn't be taken away.
 pub fn done(left: &Left, finishes: Option<&str>) -> String {
-    let Left { settings, clone, itself, in_herdr, kept } = left;
+    let Left { settings, clone, itself, in_herdr, kept, lost } = left;
     let begins = match (finishes, itself) {
         (_, Itself::Rest(_)) => "Heel is uninstalled, but a rest of it couldn't be taken away. ".to_owned(),
         (None, _) => "Heel is uninstalled. ".to_owned(),
@@ -151,11 +167,12 @@ pub fn done(left: &Left, finishes: Option<&str>) -> String {
         Itself::Rest(folder) => format!("  - a rest of Heel itself, which you can delete: {folder}\n"),
     };
     let in_herdr: String = in_herdr.iter().map(|one| format!("  - {one}\n")).collect();
-    let mut yours = String::new();
-    if !kept.is_empty() {
-        yours += "  - yours, moved out of the way when it was installed. You can give them their names back:\n";
-        yours.extend(kept.iter().map(|file| format!("      {file}\n")));
-    }
+    let named = |files: &[String], what: &str| match files {
+        [] => String::new(),
+        files => format!("  - {what}:\n      {}\n", files.join("\n      ")),
+    };
+    let yours = named(kept, "yours, moved out of the way when it was installed. You can give them their names back")
+        + &named(lost, "links to a Heel that isn't there any more, as one that was moved. You can delete them");
     format!(
         "{begins}Still there:\n  - your settings, rules and lists: {settings}\n{itself}{in_herdr}{yours}  - herdr, Claude Code and \
          the other tools, herdr's hook and skill in Claude Code, and ~/.local/bin on your PATH"

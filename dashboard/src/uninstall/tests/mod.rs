@@ -235,14 +235,36 @@ fn a_herdr_that_doesnt_say_who_runs_holds_it_up() {
         ("agent list\n0\n{\"result\":{}}\n".to_owned(), "its answer can't be read"),
         // Only the other session of herdr that runs.
         (format!("--session default agent list\n1\n{mismatch}\n"), "the server is older"),
+        // Or nobody knows which sessions there are.
+        ("session list --json\n1\nherdr: Permission denied\n".to_owned(), "Permission denied"),
+        ("session list --json\n0\noh\n".to_owned(), "its answer can't be read"),
+        (format!("session list --json\n0\n{mismatch}\n"), "its answer can't be read"),
     ] {
         let (w, clone, to) = installed();
         w.says("herdr-says", &says);
         let (ended, said) = takes_away(&clone, &to, &["--yes"]);
         let Err(Stop(stop, 1)) = ended else { panic!("{says}: it went on: {said}") };
-        assert!(stop.contains("so nothing was changed: ") && stop.contains(why), "{stop}");
+        assert!(stop.contains("so nothing was changed: ") && stop.contains(why), "{says}: {stop}");
         assert!(w.folder().join(".local/bin/heel").is_symlink() && said.is_empty());
     }
+}
+
+/// On a socket of its own, it isn't one of those sessions.
+#[test]
+fn a_herdr_that_answers_with_an_error_runs_though_it_knows_of_none() {
+    let (w, clone, to) = installed();
+    w.says("sessions", r#"{"sessions": [{"name": "default", "running": false}]}"#);
+    w.says("herdr-says", "agent list\n1\nError: Custom { kind: Other, error: \"protocol_mismatch\" }\n");
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_err() && w.folder().join(".local/bin/heel").is_symlink(), "{said}");
+}
+
+#[test]
+fn a_herdr_from_before_it_had_sessions_has_only_one() {
+    let (w, clone, to) = installed();
+    w.says("no-sessions", "");
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok() && !w.folder().join(".local/bin/heel").is_symlink(), "{said}");
 }
 
 #[test]
@@ -262,6 +284,10 @@ fn a_herdr_that_doesnt_say_whether_it_has_the_plugin_is_named() {
     assert!(!said.contains("  - the plugin in herdr\n"), "{said}");
     assert!(said.contains("couldn't ask herdr whether it has the plugin: herdr plugin list: herdr: no\n"), "{said}");
     assert!(said.contains("\n  - maybe the plugin in herdr. To take it away: herdr plugin uninstall heel\n"), "{said}");
+    let (w, clone, to) = installed();
+    w.says("herdr-says", "plugin list --json\n0\n{\"error\": {\"code\": \"odd\"}}\n");
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok() && said.contains("\n  - maybe the plugin in herdr."), "{said}");
     // And one that keeps it.
     let (w, clone, to) = installed();
     w.says("herdr-says", "plugin uninstall heel\n1\nherdr: no\n");
@@ -288,11 +314,13 @@ fn from_another_clone_nothing_is_taken_away() {
 #[test]
 fn a_folder_it_cant_look_into_isnt_done_yet() {
     use std::os::unix::fs::PermissionsExt;
-    for folder in [".claude/skills", ".claude/themes", ".local/bin", ".config/heel"] {
+    let folders = [".claude/skills", ".claude/themes", ".local/bin", ".config/heel"];
+    // With 444, as after a chmod -R 644, it only says which names there are.
+    for (folder, mode) in folders.iter().flat_map(|folder| [(folder, 0o000), (folder, 0o444)]) {
         let (w, clone, to) = installed();
         let path = w.folder().join(folder);
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-        let is_root = fs::read_dir(&path).is_ok(); // who may do anything
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        let is_root = fs::read_dir(path.join(".")).is_ok(); // who may do anything
         let (ended, said) = takes_away(&clone, &to, &["--yes"]);
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
         if is_root {
@@ -306,6 +334,93 @@ fn a_folder_it_cant_look_into_isnt_done_yet() {
     }
 }
 
+/// As on a disk that isn't there now. Its links would lead nowhere once it's back.
+#[test]
+fn a_folder_that_is_elsewhere_now_isnt_done_yet() {
+    for folder in [".claude/skills", ".claude", ".local/bin", ".config/heel"] {
+        let (w, clone, to) = installed();
+        let (path, away) = (w.folder().join(folder), w.folder().join("away"));
+        fs::rename(&path, &away).unwrap();
+        symlink(w.folder().join("disk"), &path).unwrap();
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        assert!(ended.is_err(), "{said}");
+        let why = format!("couldn't look into ~/{folder} for links to Heel: it leads to a folder that isn't there now\n");
+        assert!(said.contains(&why) && said.contains("Heel isn't uninstalled yet"), "{said}");
+        fs::rename(&away, w.folder().join("disk")).unwrap();
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        assert!(ended.is_ok() && !path.join("heel").is_symlink(), "{said}");
+    }
+}
+
+/// herdr goes on calling what is in there.
+#[test]
+fn a_config_it_cant_look_into_isnt_done_yet() {
+    use std::os::unix::fs::PermissionsExt;
+    let (w, clone, to) = installed();
+    let config = crate::ask::herdr::config_path();
+    assert!(config.starts_with(w.folder()), "{}", config.display());
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "onboarding = false\n").unwrap();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read(&config).is_ok() {
+        return; // as root, who may do anything
+    }
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_err() && said.contains("Heel isn't uninstalled yet"), "{said}");
+    assert!(said.contains("/config.toml for Heel's key and look: Permission denied"), "{said}");
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok(), "{said}");
+}
+
+#[test]
+fn only_our_own_command_goes() {
+    let (w, clone, to) = installed();
+    let heel = w.folder().join(".local/bin/heel");
+    fs::remove_file(&heel).unwrap();
+    symlink("../../code/heel/bin/heel", &heel).unwrap();
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok() && said.contains("  - the command heel, its skills for Claude Code,"), "{said}");
+    assert!(!heel.is_symlink(), "it leads nowhere now");
+    let (w, clone, to) = installed();
+    let heel = w.folder().join(".local/bin/heel");
+    fs::remove_file(&heel).unwrap();
+    fs::write(&heel, "theirs").unwrap();
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok() && said.contains("  - Heel's skills for Claude Code,") && !said.contains("the command heel"), "{said}");
+    assert!(heel.exists());
+}
+
+#[test]
+fn links_to_a_heel_that_was_moved_are_named() {
+    let (w, clone, to) = installed();
+    symlink("/nowhere/skills/mine", w.folder().join(".claude/skills/heel-mine")).unwrap();
+    let moved = w.folder().join("code/moved");
+    fs::rename(&clone, &moved).unwrap();
+    let (ended, said) = takes_away(&moved, &to, &["--yes"]);
+    assert!(ended.is_ok(), "{said}");
+    let all = "  - links to a Heel that isn't there any more, as one that was moved. You can delete them:\n      \
+               ~/.claude/skills/heel\n      ~/.claude/skills/heel-watch\n      ~/.local/bin/heel\n      \
+               ~/.config/heel/coordinator.md\n      ~/.config/heel/dashboard\n  - herdr";
+    assert!(said.contains(all), "{said}");
+}
+
+#[test]
+fn only_what_git_makes_is_gits() {
+    for its in ["HEAD", "index", "packed-refs", "fsmonitor--daemon.ipc", "sharedindex.0123"] {
+        assert!(logic::is_gits(its), "{its}");
+    }
+    for theirs in ["modules", "lfs", "MERGE_HEAD", "rebase-merge", "index.lock", "notes", "config.worktree", "lost-found"] {
+        assert!(!logic::is_gits(theirs), "{theirs}");
+    }
+    assert!(logic::is_untouched("# git ls-files --others\n\n") && !logic::is_untouched("# one\nnotes/\n"));
+    let of_a_clone = "core.bare\nremote.origin.url\nremote.origin.fetch\nbranch.main.remote\nbranch.main.merge\n";
+    assert!(logic::is_of_a_clone(of_a_clone));
+    for theirs in ["remote.mine.url", "alias.st", "branch.idea.remote", "include.path"] {
+        assert!(!logic::is_of_a_clone(&format!("{of_a_clone}{theirs}\n")), "{theirs}");
+    }
+}
+
 #[test]
 fn what_failed_with_herdrs_config_is_a_sentence_of_its_own() {
     let why = "couldn't write /c: No space left. It's as it was before, and there is a copy of that in /c.before-heel";
@@ -313,7 +428,7 @@ fn what_failed_with_herdrs_config_is_a_sentence_of_its_own() {
 }
 
 fn left<'a>(itself: &'a Itself<'a>, in_herdr: &'a [String]) -> view::Left<'a> {
-    view::Left { settings: "~/.config/heel", clone: "~/heel", itself, in_herdr, kept: &[] }
+    view::Left { settings: "~/.config/heel", clone: "~/heel", itself, in_herdr, kept: &[], lost: &[] }
 }
 
 #[test]
@@ -331,7 +446,7 @@ fn what_is_left_is_named() {
 
 #[test]
 fn it_says_why_the_clone_stays() {
-    let there = view::There { plugin: true, key: true, look: false };
+    let there = view::There { plugin: true, key: true, look: false, command: true };
     let said = view::takes_away(&there, "~/heel", None);
     let all =
         "This takes away:\n  - the plugin in herdr\n  - the key in herdr's config\n  - the command heel, its skills for Claude \

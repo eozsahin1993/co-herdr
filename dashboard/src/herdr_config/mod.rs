@@ -48,12 +48,15 @@ pub struct Ours {
     plugin: String,
     pub has_key: bool,
     pub has_look: bool,
+    /// Why neither is known, if it's there and can't be read.
+    pub hidden: Option<String>,
 }
 
 pub fn ours() -> Ours {
     let (config, plugin) = (data::look(), logic::key::plugin(&data::manifest()).to_owned());
     let (has_key, has_look) = (logic::key::is_there(&config, &plugin), logic::sidebar::is_in_use(&config));
-    Ours { path: config.path, plugin, has_key, has_look }
+    let hidden = if config.text.is_none() { data::cant_read(&config.path) } else { None };
+    Ours { path: config.path, plugin, has_key, has_look, hidden }
 }
 
 impl Ours {
