@@ -129,21 +129,28 @@ pub fn in_place(to: &Places) -> There {
     }
 }
 
-/// What the clone says of its version.
+/// What the clone says of its version. Without its program its command would fetch that first, and nothing is changed before the user
+/// has said yes: then this one tells it.
 pub fn heels_version(clone: &str) -> Option<String> {
-    let said = ask::run_to_its_end(&format!("{clone}/bin/heel"), &["--version"]).ok()?;
+    let said = if has_program(clone) {
+        ask::run_to_its_end(&format!("{clone}/bin/heel"), &["--version"]).ok()?
+    } else {
+        crate::version::of(clone)
+    };
     Some(said.trim_end().to_owned()).filter(|said| !said.is_empty())
 }
 
+/// Whether the program of that clone is there, or it's from before there was one.
+fn has_program(clone: &str) -> bool {
+    let names = format!("{clone}/dashboard/binary.sh");
+    !Path::new(&names).exists() || ask::run("bash", &["-c", "source \"$0\" && [ -x \"$program\" ]", &names]).is_ok()
+}
+
 /// Whether its install.sh has nothing left to do. That may need herdr, for herdr's own skill. Not without its program, which even a dry
-/// run of that would fetch: nothing is changed before the user has said yes.
+/// run of that would fetch.
 pub fn is_linked(clone: &str) -> bool {
-    let has_program = || {
-        let looks = "[ ! -r \"$0\" ] || { source \"$0\" && [ -x \"$program\" ]; }";
-        ask::run("bash", &["-c", looks, &format!("{clone}/dashboard/binary.sh")]).is_ok()
-    };
     let left = || ask::run_to_its_end(&format!("{clone}/install.sh"), &["--dry-run"]);
-    herdr::is_installed() && has_program() && left().is_ok_and(|left| !left.lines().any(|line| line.starts_with("would")))
+    herdr::is_installed() && has_program(clone) && left().is_ok_and(|left| !left.lines().any(|line| line.starts_with("would")))
 }
 
 /// Whether herdr has Heel as a plugin from nowhere yet, and can have one. An old Heel has no manifest, and an old herdr no plugins.
