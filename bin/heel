@@ -137,10 +137,18 @@ if [[ ${1:-} == --version || ${1:-} == update || ${1:-} == uninstall ]]; then
       fetch) told=$(HEEL_RAN=$HEEL_RAN "$program_dir/fetch.sh" 2>&1) || true ;;
       newest) "$program_dir/fetch.sh" --newest >/dev/null 2>&1 || true ;;
     esac
-    for one in "$program" "$program_dir"/bin/heel-*; do
+    # Of those from before, the newest first.
+    all=("$program")
+    for one in "$program_dir"/bin/heel-*; do
+      i=${#all[@]}
+      while [[ $i -gt 1 && $one -nt ${all[i - 1]} ]]; do all[i]=${all[i - 1]}; i=$((i - 1)); done
+      all[i]=$one
+    done
+    for one in "${all[@]}"; do
       if [[ -x $one ]] && "$one" "${1#--}" </dev/null >/dev/null 2>&1; then exec "$one" "${1#--}" "${program_dir%/dashboard}" "${@:2}"; fi
     done
   done
+  if [[ -x $program ]]; then printf -v told %q "$program"; told="heel: Heel's program doesn't run on this computer. To get it anew: rm $told, then run this again: $HEEL_RAN"; fi
   printf '%s\n' "$told" >&2
   exit 1
 fi

@@ -19,7 +19,8 @@ machine() {
   local tool home=${home:-machine}
   [[ -n $T && -d $T && ! -e $T/machine ]] || fail "no temp folder, or a second machine in one check"
   export HOME="$T/$home" XDG_CONFIG_HOME="$T/$home/.config" HERDR_CONFIG_PATH="$T/$home/.config/herdr/config.toml"
-  mkdir "$HOME" "$T/bin" "$T/web" "$T/got"
+  export TMPDIR="$T/tmp"
+  mkdir "$HOME" "$T/bin" "$T/web" "$T/got" "$TMPDIR"
   for tool in $system_tools; do
     if [[ -n $(type -P "$tool") && $tool != xc* ]]; then ln -s "$(type -P "$tool")" "$T/bin/$tool"; fi
   done
@@ -87,8 +88,9 @@ web() {
 #!/bin/bash
 url=\${*: -1}
 echo "curl \$url" >>"$FAKE/calls"
-[[ ! -e $FAKE/slow ]] || sleep 1
-[[ \$url != */panes-newest/key || ! -e $FAKE/pointer-moves ]] || { rm "$FAKE/pointer-moves"; exit 22; }
+[[ ! -e $FAKE/slow || \$url != *\$(cat "$FAKE/slow" 2>/dev/null) ]] || sleep 3
+[[ \$url != */panes-newest/key || ! -e $FAKE/pointer-moves ]] || { rm "$FAKE/pointer-moves"; printf 404; exit 22; }
+[[ \$url != */panes-* || ! -e $FAKE/refuses ]] || { cat "$FAKE/refuses"; exit 22; }
 [[ ! -e $FAKE/offline ]] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 case \$url in
   file://*) exec "$real_curl" "\$@" ;;
@@ -139,7 +141,8 @@ heel_repo() {
 copy_checkout() { mkdir -p "$1"; (cd "$root" && "$real_git" ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null) | tar xf - -C "$1"; }
 
 snapshot() { find "$HOME" -path '*/.git/*' -prune -o -print | sort | while IFS= read -r p; do if [[ -L $p ]]; then echo "$p -> $(readlink "$p")"; elif [[ -f $p ]]; then echo "$p $(cksum <"$p")"; else echo "$p"; fi; done; }
-unchanged() { equals "$(snapshot)" "$before"; }
+unchanged() { equals "$(snapshot)" "$before"; nothing_temporary; }
+nothing_temporary() { equals "$(ls -A "$TMPDIR"; find "$HOME" -maxdepth 1 -name ".heel-get*")" ""; }
 
 # piped [<option>...]: as someone types it, in a terminal. Their answers are in the array $answers: a text, and what they type then.
 answers=()
@@ -157,6 +160,7 @@ all_there() {
   [[ -r $HOME/.claude/skills/heel/SKILL.md && -r $HOME/.claude/skills/herdr/SKILL.md ]] || fail "the skills aren't linked"
   [[ -e $HOME/.claude/hooks/herdr ]] || fail "herdr's hook isn't there"
   equals "$(cat "$HOME/.config/herdr/config.toml")" "onboarding = false"
+  nothing_temporary
 }
 # again_nothing: another run has nothing to do, and does nothing.
 again_nothing() {
@@ -279,13 +283,35 @@ only_a_whole_program_that_knows_the_word_is_run() {
   # The pointer to it is gone for a moment while CI puts a new one there.
   publishes "$program"; touch "$FAKE/pointer-moves"; passes without_terminal --yes; has "linked in"
 }
+what_is_published_wrong_is_said_so() {
+  machine git jq herdr gh claude; local before key="$T/panes/panes-newest/key"; before=$(snapshot)
+  # One that the system ends, as a Mac does with what it doesn't trust.
+  printf '#!/bin/sh\nkill -9 $$\n' >"$T/killed"; publishes "$T/killed"
+  exits 1 without_terminal --yes; has "Heel's program doesn't run on this system, so nothing was changed"; unchanged
+  # Nothing, or a page to log in to this network.
+  : >"$key"; exits 1 without_terminal --yes; has "Can't reach GitHub"; unchanged
+  echo "<html>Welcome to our hotel</html>" >"$key"; exits 1 without_terminal --yes; has "Can't reach GitHub"; unchanged
+  rm "$key"; exits 1 without_terminal --yes; has "Heel's installer is being renewed right now"; lacks "Can't reach"; unchanged
+  # As by a proxy. That one doesn't go away in ten minutes.
+  printf 403 >"$FAKE/refuses"; exits 1 without_terminal --yes; has "as the server answered with the error 403"; lacks "renewed"; unchanged
+}
 
 # As where /tmp is mounted so: a stand-in for chmod that lets no file there run.
 where_nothing_runs_in_the_temporary_folder_it_goes_on() {
   machine git jq herdr gh claude; local real before; real=$(readlink "$T/bin/chmod"); rm "$T/bin/chmod"
   printf '#!/bin/sh\ncase $2 in "%s"/*) exec "%s" "$@" ;; esac\n' "$HOME" "$real" >"$T/bin/chmod"; "$real" 755 "$T/bin/chmod"
   before=$(snapshot); passes without_terminal --dry-run; has "Only a look: nothing was changed"; unchanged
-  printf '#!/bin/sh\n' >"$T/bin/chmod"; exits 1 without_terminal --yes; has "Heel's program doesn't run on this system, so nothing was changed"; unchanged
+  printf '#!/bin/sh\n' >"$T/none"; cp "$T/bin/chmod" "$T/some"; cat "$T/none" >"$T/bin/chmod"
+  exits 1 without_terminal --yes; has "Heel's program doesn't run on this system, so nothing was changed"; unchanged
+  cat "$T/some" >"$T/bin/chmod"
+  if [[ $(id -u) != 0 ]]; then
+    "$real" 500 "$HOME"; exits 1 without_terminal --yes; "$real" 700 "$HOME"; has "runs in none of the folders for it"; unchanged
+  fi
+  passes without_terminal --yes; all_there
+}
+a_folder_for_temporary_files_without_its_whole_path_is_emptied_too() {
+  machine git jq herdr gh claude; mkdir "$HOME/tmp"
+  TMPDIR=tmp passes without_terminal --dry-run; has "Only a look"; equals "$(ls -A "$HOME/tmp")" ""
 }
 
 it_goes_on_where_it_was_stopped() {
@@ -314,6 +340,54 @@ stopped_while_cloning_nothing_half_is_left() {
   mv "$(bin)/heel" "$T/old-heel"; mv "$HOME/.claude/skills" "$T/old-skills"; : >"$FAKE/calls"; yes
   passes piped; has "link Heel 0.1.0 in"; not_called "git clone"; all_there
 }
+
+stopped_while_it_looks_it_says_only_that() {
+  machine git jq herdr gh claude; local before; before=$(snapshot); echo /herdr-heel/releases/latest >"$FAKE/slow"
+  answers=("looking at" '\x03'); exits 130 piped; has "Stopped. Nothing was changed."; lacks "Can't reach"; lacks "Go ahead?"; unchanged
+  rm "$FAKE/slow"; yes_to_all; passes piped
+  # And it asks nothing after that, as Enter would be a yes to it.
+  before=$(snapshot); echo /herdr-heel/releases/latest >"$FAKE/slow"
+  answers=("looking for a newer version" '\x03'); exits 130 piped; has "Stopped. Nothing was changed."; lacks "A key for it"; unchanged
+}
+# By Ctrl-\ too. And with its window closed, where nobody can be told any more.
+stopped_in_any_way_it_leaves_nothing_temporary() {
+  machine git jq herdr gh claude; local before; before=$(snapshot); echo /panes-newest/key >"$FAKE/slow"
+  answers=("getting Heel's installer" '\x1c'); is_cut_off; unchanged
+  answers=("getting Heel's installer" close); is_cut_off; unchanged
+  echo /herdr-heel/releases/latest >"$FAKE/slow"
+  answers=("looking at" close); is_cut_off; unchanged
+  sed 's|^exec|case "$1" in clone) sleep 30 ;; esac\nexec|' "$T/bin/git" >"$T/slow" && cat "$T/slow" >"$T/bin/git"
+  answers=("Go ahead?" '\r' " Heel ·" close); is_cut_off; equals "$(ls -A "$HOME/.local/share")" ""
+}
+# is_cut_off: it ends, and soon nothing temporary is left: a closed window doesn't wait for what ran in it.
+is_cut_off() {
+  local n by=piped; "$by" >/dev/null 2>&1; [[ $? -ne 124 ]] || fail "it went on"
+  for ((n = 0; n < 100; n++)); do [[ -n $(ls -A "$TMPDIR") ]] || return 0; sleep 0.1; done; nothing_temporary
+}
+stopped_while_it_updates_it_asks_nothing_more() {
+  machine git jq herdr gh claude; used_before; answers=("A key for it" 'n\r'); passes installed_plugin
+  "$real_git" -C "$HEEL_REPO" tag v0.2.0; echo v0.2.0 >"$T/latest"; local config; config=$(cat "$HERDR_CONFIG_PATH")
+  sed 's|^exec|case "$*" in *fetch*) sleep 30 ;; esac\nexec|' "$T/bin/git" >"$T/slow" && cat "$T/slow" >"$T/bin/git"
+  answers=("Update it? [Y/n]" '\r' " Heel 0.2.0 ·" '\x03'); exits 130 installed_plugin
+  has "Stopped. Run the same command again"; lacks "A key for it"; lacks "The update didn't work"
+  equals "$(cat "$HERDR_CONFIG_PATH")" "$config"; nothing_temporary
+}
+# In another window, or as the whole session ends: not only what runs at that moment ends, but get.sh too.
+killed_it_ends_with_all_it_started() {
+  machine git jq herdr gh claude; local signal pid n
+  sed 's|^exec|case "$1" in clone) echo $$ >"'"$T"'/clones"; exec sleep 30 ;; esac\nexec|' "$T/bin/git" >"$T/slow" && cat "$T/slow" >"$T/bin/git"
+  for signal in TERM HUP; do
+    setsid_bash "$root/get.sh" --yes </dev/null >"$T/log" 2>&1 & pid=$!
+    for ((n = 0; n < 300; n++)); do [[ ! -s $T/clones ]] || break; sleep 0.1; done
+    [[ -s $T/clones ]] || fail "it never cloned: $(cat "$T/log")"
+    kill "-$signal" "$pid"; wait "$pid"; equals "$?" 130
+    grep -q "Stopped. Run the same command again" "$T/log" || fail "it doesn't say so: $(cat "$T/log")"
+    ! kill -0 "$(cat "$T/clones")" 2>/dev/null || fail "the clone goes on after $signal"
+    equals "$(ls -A "$HOME/.local/share")" ""; nothing_temporary; rm "$T/clones"
+  done
+}
+# In a group of its own, where HUP isn't ignored, as for a command in the background.
+setsid_bash() { exec perl -e '$SIG{HUP} = $SIG{INT} = "DEFAULT"; setpgrp; exec "bash", @ARGV' "$@"; }
 
 # clone_at <folder>: Heel installed by hand there, from its main.
 clone_at() { "$real_git" clone -q "$HEEL_REPO" "$1"; GH_TELEMETRY=0 "$1/install.sh" --main >/dev/null 2>&1; }
@@ -379,7 +453,12 @@ git_that_only_the_system_can_install_is_named() {
   printf '#!/bin/sh\n' >"$T/bin/apt-get"; chmod +x "$T/bin/apt-get"
   local before; before=$(snapshot)
   exits 1 piped; has "git is missing, and only your system can install it"; has "sudo apt-get install -y git"; unchanged
+  # From a folder with Heel in it too, whose program can't be known without git.
+  copy_checkout "$T/plugins/heel"
+  exits 1 without_terminal_at "$T/plugins/heel" --here --yes; has "git is missing"; lacks "command not found"; unchanged
 }
+# without_terminal_at <folder> [<option>...]: the get.sh in there.
+without_terminal_at() { python3 -I "$root/tests/terminal.py" --none -- "$1/get.sh" "${@:2}"; }
 
 git_on_a_mac_comes_from_apple() {
   machine jq herdr gh claude
@@ -393,6 +472,13 @@ git_on_a_mac_comes_from_apple() {
   yes_to_all; passes piped
   has "get git, with Apple's own installer"; has "Apple asks in a window of its own"
   called "xcode-select --install"; all_there
+}
+# The git that a Mac has without Apple's tools only opens their window. So the one that looks for this folder's program isn't asked.
+without_apples_tools_its_git_is_never_asked() {
+  machine jq; copy_checkout "$T/plugins/heel"
+  rm "$T/bin/uname"; printf '#!/bin/sh\n[ "$1" = -m ] && echo arm64 || echo Darwin\n' >"$T/bin/uname"
+  printf '#!/bin/sh\nexit 2\n' >"$T/bin/xcode-select"; chmod +x "$T/bin/uname" "$T/bin/xcode-select"
+  PATH="$T/bin:/usr/bin" without_terminal_at "$T/plugins/heel" --here --dry-run >/dev/null 2>&1; called "panes-newest/key"
 }
 
 with_sudo_it_stops() {
@@ -433,7 +519,23 @@ each_shell_gets_the_line_in_its_own_file() {
   # A new .bash_profile would hide this one.
   touch "$HOME/.profile"; path_line bash Darwin .profile
   path_line fish Linux .config/fish/conf.d/heel.fish
-  SHELL=/bin/tcsh passes piped --dry-run; lacks "on your PATH, with"
+  SHELL=/bin/tcsh passes piped --dry-run; lacks "on your PATH, with"; has "the PATH of your shell, tcsh"
+}
+# In a container nobody has set SHELL. Then it's the one that the system has for this user.
+without_a_shell_in_the_environment_it_finds_it() {
+  machine git jq herdr gh claude; unset SHELL
+  passes piped --dry-run; lacks "your shell, ."
+  case $(perl -e 'print((getpwuid($<))[8])') in */zsh | */bash) has "on your PATH, with a line in ~/." ;; esac
+}
+without_a_home_it_stops() {
+  machine git jq herdr gh claude; local before; before=$(snapshot)
+  exits 1 env -u HOME bash "$root/get.sh" --yes; has "HOME isn't set to a folder"; unchanged; [[ ! -s $FAKE/calls ]] || fail "it ran something"
+  HOME="$T/none" exits 1 bash "$root/get.sh" --yes; has "HOME isn't set to a folder"; unchanged
+}
+what_is_in_no_encoding_stays_as_it_is() {
+  machine git jq herdr gh claude; yes_to_all; local odd=$'# caf\xe9'
+  printf '%s\n' "$odd" >"$HOME/.zshrc"; export PATH="$PATH:$T/caf"$'\xe9'
+  passes piped; all_there; equals "$(head -1 "$HOME/.zshrc" | cksum)" "$(printf '%s\n' "$odd" | cksum)"; again_nothing
 }
 
 the_line_is_added_once_and_to_the_file_itself() {
@@ -534,9 +636,7 @@ a_newer_version_is_mentioned() {
   "$real_git" -C "$HEEL_REPO" tag v0.2.0; echo v0.2.0 >"$T/latest"; local before; before=$(snapshot)
   passes without_terminal; has "Heel 0.1.0 is here, in ~/.local/share/heel, and 0.2.0 is out. To update it: heel update"; unchanged
   answers=(); passes piped --yes; has "0.2.0 is out. To update it"; unchanged
-  answers=("Update it? [Y/n]" 'n\r'); passes piped; has "It stays at its version"; unchanged
-  answers=("Update it? [Y/n]" '\r'); passes piped; has "✓ Heel 0.2.0"
-  equals "$("$(bin)/heel" --version)" "Heel 0.2.0"; answers=(); passes piped; lacks "is out"
+  answers=(); passes piped; has "0.2.0 is out. To update it"; lacks "Update it?"; has "heel init"
 }
 
 as_a_plugin_it_updates_nothing_without_a_yes() {
@@ -605,6 +705,8 @@ from_the_folder_it_is_in() {
   machine git jq herdr gh claude; copy_checkout "$T/plugins/heel"
   local get="$T/plugins/heel/get.sh" before; before=$(snapshot)
   exits 1 python3 -I "$root/tests/terminal.py" --none -- "$get" --here; unchanged
+  passes without_terminal_at "$T/plugins/heel" --here --dry-run; has "Only a look"; unchanged
+  [[ ! -e $T/plugins/heel/dashboard/bin ]] || fail "a look got the program into that folder"
   passes python3 -I "$root/tests/terminal.py" --none -- "$get" --here --yes
   equals "$(readlink "$(bin)/heel")" "$T/plugins/heel/bin/heel"
   [[ -e $HOME/.claude/hooks/herdr ]] || fail "herdr's hook isn't there"
@@ -636,19 +738,29 @@ check without_a_network_nothing_changes
 check a_download_that_breaks_off_runs_nothing
 check a_wrong_checksum_is_not_installed
 check only_a_whole_program_that_knows_the_word_is_run
+check what_is_published_wrong_is_said_so
 check where_nothing_runs_in_the_temporary_folder_it_goes_on
+check a_folder_for_temporary_files_without_its_whole_path_is_emptied_too
 check it_goes_on_where_it_was_stopped
 check stopped_while_cloning_nothing_half_is_left
+check stopped_while_it_looks_it_says_only_that
+check stopped_in_any_way_it_leaves_nothing_temporary
+check stopped_while_it_updates_it_asks_nothing_more
+check killed_it_ends_with_all_it_started
 check an_install_that_is_there_stays_as_it_is
 check one_in_use_from_another_home_keeps_its_version
 check one_from_before_0_4_0_is_said_to_need_an_update
 check something_else_in_its_place_is_left_alone
 check git_that_only_the_system_can_install_is_named
 check git_on_a_mac_comes_from_apple
+check without_apples_tools_its_git_is_never_asked
 check with_sudo_it_stops
 check a_home_outside_the_tests_is_refused
 check piped_into_another_shell_it_says_so
 check each_shell_gets_the_line_in_its_own_file
+check without_a_shell_in_the_environment_it_finds_it
+check without_a_home_it_stops
+check what_is_in_no_encoding_stays_as_it_is
 check the_line_is_added_once_and_to_the_file_itself
 check herdrs_own_config_is_left_alone
 check files_that_were_moved_out_of_the_way_are_named

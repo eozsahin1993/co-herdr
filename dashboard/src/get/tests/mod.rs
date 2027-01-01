@@ -3,8 +3,11 @@
 mod plan;
 mod update;
 
+use super::data::{self, Places};
 use super::logic::{self, Call, How, Machine, ShellFile, Tool};
 use super::view;
+use crate::world::World;
+use std::fs;
 use std::path::Path;
 
 #[test]
@@ -79,12 +82,22 @@ fn each_shell_has_its_own_file() {
 
 #[test]
 fn a_line_that_puts_it_on_the_path_is_known() {
-    for does in ["export PATH=\"$HOME/.local/bin:$PATH\"", "x\nfish_add_path ~/.local/bin # mine", "path+=(~/.local/bin) PATH=1"]
-    {
+    for does in [
+        "export PATH=\"$HOME/.local/bin:$PATH\"",
+        "x\nfish_add_path ~/.local/bin # mine",
+        "path+=(~/.local/bin) PATH=1",
+        "export PATH=~/a#b:~/.local/bin:$PATH # x",
+    ] {
         assert!(logic::puts_on_path(does), "{does}");
     }
-    for not in ["", "# export PATH=\"$HOME/.local/bin:$PATH\"", "export PATH=/usr/bin", "ls ~/.local/bin", "PATH=x # .local/bin"]
-    {
+    for not in [
+        "",
+        "# export PATH=\"$HOME/.local/bin:$PATH\"",
+        "export PATH=/usr/bin",
+        "ls ~/.local/bin",
+        "PATH=x # .local/bin",
+        "  # PATH=~/.local/bin",
+    ] {
         assert!(!logic::puts_on_path(not), "{not}");
     }
     for file in ["/h/.config/fish/conf.d/heel.fish", "/h/.zshrc", "/h/.profile"] {
@@ -122,4 +135,34 @@ fn a_step_that_failed_shows_the_end_of_what_it_said() {
 fn the_plugins_id_is_that_of_the_manifest() {
     assert_eq!(logic::plugins_id("name = \"Heel\"\nid = \"heel\"\n"), Some("heel"));
     assert_eq!(logic::plugins_id("# id = \"heel\"\n[[x]]\nother_id = \"y\"\n"), None);
+}
+
+/// It's a word that anyone can type.
+#[test]
+fn only_a_folder_that_get_sh_made_is_taken_away() {
+    let w = World::new();
+    let all = ["heel-get.a1", ".heel-get.a1", "mine", "my-heel-get.a1"].map(|name| w.folder().join(name));
+    all.iter().for_each(|folder| fs::create_dir_all(folder.join("log")).unwrap());
+    let link = w.folder().join("heel-get.link");
+    std::os::unix::fs::symlink(&all[2], &link).unwrap();
+    all.iter().chain([&link, &w.folder().join("heel-get.none")]).for_each(|folder| drop(data::Made(folder)));
+    drop(data::Made(Path::new("")));
+    assert_eq!(all.map(|folder| folder.join("log").exists()), [false, false, true, true]);
+    assert!(link.exists());
+}
+
+/// As in a container, where the process of each run has the same number.
+#[test]
+fn a_clone_gets_a_folder_that_nobody_has() {
+    let w = World::new();
+    let home = w.folder().clone();
+    let to = Places { bin: home.join(".local/bin"), heel: home.join(".local/share/heel"), home };
+    let (one, other) = (data::makes_half(&to).unwrap(), data::makes_half(&to).unwrap());
+    assert!(one != other && one.is_dir() && other.is_dir());
+}
+
+#[test]
+fn a_shell_without_a_name_is_not_named() {
+    assert_eq!(view::unknown_shell("~/.local/bin", ""), "For heel alone to work, put ~/.local/bin on the PATH of your shell.");
+    assert!(view::unknown_shell("~/.local/bin", "tcsh").ends_with("of your shell, tcsh."));
 }
