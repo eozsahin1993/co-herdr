@@ -33,6 +33,14 @@ pub fn run_key(words: &[&str]) -> ! {
     end(key(words, &mut ask::user))
 }
 
+/// For an install: puts only the lines of an earlier Heel right. What there is to say, "" if there are none, or what went wrong.
+pub fn updates_sidebar(dry: bool) -> Result<String, String> {
+    match sidebar(if dry { &["--update", "--dry-run"] } else { &["--update"] }) {
+        Ok(said) | Err(Stop::Said(said)) => Ok(said),
+        Err(Stop::Wrong(why, _)) => Err(why),
+    }
+}
+
 fn end(done: Done) -> ! {
     let status = match &done {
         Ok(_) => 0,

@@ -3,6 +3,7 @@
 use super::logic::{Cant, Config, Left, Unwritten};
 use crate::ask::{herdr, says};
 use crate::settings::logic::lines::{bytes, text};
+use crate::system::place_to_keep;
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, File};
 use std::io;
@@ -52,7 +53,7 @@ pub fn write_by(writes: Writes, config: &Config, new: &str) -> Result<Option<Str
     let before = |error: io::Error| Unwritten { why: error.to_string(), left: Left::AsItWas };
     fs::create_dir_all(folder_of(path)).map_err(before)?;
     let Some(old) = &config.text else { return writes(path, &bytes(new)).map(|()| None).map_err(before) };
-    let kept = free_name(&format!("{}.before-heel", config.path));
+    let kept = place_to_keep(path).to_string_lossy().into_owned();
     fs::copy(path, &kept).inspect_err(|_| drop(fs::remove_file(&kept))).map_err(before)?;
     if let Ok(changed) = fs::metadata(path).and_then(|file| file.modified()) {
         let _ = File::options().append(true).open(&kept).and_then(|file| file.set_modified(changed));
@@ -64,14 +65,6 @@ pub fn write_by(writes: Writes, config: &Config, new: &str) -> Result<Option<Str
             Err(Unwritten { why: error.to_string(), left })
         }
     }
-}
-
-/// Never that of an earlier one.
-fn free_name(name: &str) -> String {
-    let is_free = |name: &String| Path::new(name).symlink_metadata().is_err();
-    let dated = format!("{name}.{}", crate::time::in_a_name(crate::time::now()));
-    let more = (2..).map(|n| format!("{dated}-{n}"));
-    [name.to_owned(), dated.clone()].into_iter().chain(more).find(is_free).unwrap_or(dated)
 }
 
 /// A new config, in a folder of its own until it's asked about.

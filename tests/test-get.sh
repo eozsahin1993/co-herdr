@@ -199,6 +199,15 @@ only_what_is_missing_is_got() {
   equals "$(grep -c '^brew install' "$FAKE/calls")" 1
 }
 
+# As after a `git pull`: the look says that it would link it in, and leaves the download to after the yes.
+a_look_gets_no_program() {
+  local before bin; machine git; yes_to_all; passes piped
+  bin="$HOME/.local/share/heel/dashboard/bin"; rm -r "$bin"; before=$(snapshot)
+  answers=(); passes piped --dry-run; has "link Heel 0.1.0 in, from ~/.local/share/heel"; has "Only a look"; unchanged
+  answers=("Go ahead?" 'n\r'); exits 1 piped; has "Nothing was changed."; unchanged; [[ ! -e $bin ]] || fail "it got the program"
+  yes; passes piped; all_there
+}
+
 no_changes_nothing() {
   machine git; local before; before=$(snapshot)
   answers=("Go ahead?" 'n\r'); exits 1 piped; has "Nothing was changed."; unchanged
@@ -297,7 +306,9 @@ an_install_that_is_there_stays_as_it_is() {
 # it left a clone in use alone: it would move this one to the release.
 one_in_use_from_another_home_keeps_its_version() {
   machine git jq herdr gh claude
-  sed 's/^  if \[\[ ! -e \$used \]\]; then to_latest$/  if true; then to_latest/' "$HEEL_REPO/install.sh" >"$T/older"
+  # An older install.sh goes to the latest release each time, unless it's told not to.
+  awk '{ print } /^here=/ { print "[[ \" $* \" == *\" --main \"* || \" $* \" == *\" --dry-run \"* ]] || git -C \"$here\" checkout --quiet --detach v0.1.0" }' \
+    "$HEEL_REPO/install.sh" >"$T/older"
   ! cmp -s "$T/older" "$HEEL_REPO/install.sh" || fail "install.sh has changed, so this no longer makes an older one"
   cat "$T/older" >"$HEEL_REPO/install.sh"; "$real_git" -C "$HEEL_REPO" commit -q -am older
   clone_at "$T/mine/heel"
@@ -315,7 +326,13 @@ one_in_use_from_another_home_keeps_its_version() {
 one_from_before_0_4_0_is_said_to_need_an_update() {
   machine git jq herdr gh claude
   local at="$T/then"; "$real_git" clone -q "$HEEL_REPO" "$at"
-  sed 's/^if from_before; then to_0_4_0; fi$/$dry || echo "note     0.4.0 was here"/' "$root/install.sh" >"$at/install.sh"
+  # It has no program, and doesn't look for an install from before it: it brings that over.
+  cat >"$at/install.sh" <<'END'
+#!/usr/bin/env bash
+[[ " $* " != *" --dry-run "* ]] || exit 0
+echo "note     0.4.0 was here"
+mkdir -p "$HOME/.local/bin" && ln -s "$(cd "$(dirname "$0")" && pwd)/bin/heel" "$HOME/.local/bin/heel"
+END
   "$real_git" -C "$at" commit -q -am "Heel 0.4.0"; "$real_git" -C "$HEEL_REPO" fetch -q "$at" HEAD:refs/tags/v0.4.0
   mkdir -p "$HOME/.claude/co-herdr"; ln -s "$T/co-herdr/roles/coordinator.md" "$HOME/.claude/co-herdr/coordinator.md"
   yes_to_all; passes piped; has "version  v0.4.0 for now"; has "then run: heel update"; has "note     0.4.0 was here"; lacks "command not found"
@@ -573,6 +590,7 @@ if [[ $# -gt 0 ]]; then for name in "$@"; do check "$name"; done; finish; fi
 check from_nothing_with_homebrew
 check from_nothing_without_homebrew
 check only_what_is_missing_is_got
+check a_look_gets_no_program
 check no_changes_nothing
 check what_was_typed_before_the_question_is_no_answer
 check without_a_terminal_it_needs_yes

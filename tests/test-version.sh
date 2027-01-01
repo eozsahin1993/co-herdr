@@ -58,6 +58,30 @@ a_first_install_takes_the_latest_release() {
   at "Heel 0.1.0"
 }
 
+# CI publishes main's program some minutes after a change of it. The release that a fresh clone goes to has had its own for long.
+a_first_install_doesnt_wait_for_mains_program() {
+  heel_repo; release v0.1.0; merged one; export HEEL_FETCH_PAUSE=0
+  git -C "$clone" pull -q
+  exits 1 "$clone/install.sh" --main; has "isn't published yet"; equals "$(branch)" main
+  # Only where nothing of the user's is in the clone, and only if waiting is all that would help.
+  stays() { exits 1 "$clone/install.sh"; equals "$(branch)" "$1"; lacks "version  "; [[ ! -e $HOME/.local/bin/heel ]] || fail "it installed something"; }
+  git -C "$clone" commit -q --allow-empty -m mine; stays main; git -C "$clone" reset -q --hard origin/main
+  echo "# mine" >>"$clone/get.sh"; stays main; equals "$(tail -n 1 "$clone/get.sh")" "# mine"; git -C "$clone" checkout -q get.sh
+  git -C "$clone" checkout -q -b mine; stays mine; git -C "$clone" checkout -q main
+  mv "$FAKE/latest" "$T/latest"; stays main; mv "$T/latest" "$FAKE/latest"; touch "$FAKE/offline"; stays main; rm "$FAKE/offline"
+  HEEL_PANES_URL="http://127.0.0.1:1" stays main
+  passes "$clone/install.sh"; has "version  v0.1.0, the latest release (to go to main instead: heel update --main)"
+  at "Heel 0.1.0"; equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
+  # One that is in use from another home stays.
+  git -C "$clone" checkout -q main; new_home "$T/another home"
+  exits 1 "$clone/install.sh"; equals "$(branch)" main
+  # A machine that never gets a ready-made one has nothing to wait for on main.
+  git clone -q "$source_repo" "$T/second"; new_home "$T/home2"; mkdir "$T/plan9"
+  printf '#!/bin/sh\necho Plan9\n' >"$T/plan9/uname"; chmod +x "$T/plan9/uname"
+  PATH="$T/plan9:$PATH" exits 1 "$T/second/install.sh"; has "version  v0.1.0, the latest release"; has "https://rustup.rs"
+  equals "$(git -C "$T/second" describe --tags --exact-match)" v0.1.0
+}
+
 # A clone can be in use from a home that this one knows nothing of, as when someone tries Heel in a
 # throwaway home: a move would change the version under everything that runs from there.
 new_home() { [[ -n $1 ]] || fail "no name for the new home"; export HOME=$1 XDG_CONFIG_HOME="$1/.config"; mkdir -p "$HOME/.claude/skills/herdr"; echo skill >"$HOME/.claude/skills/herdr/SKILL.md"; }
@@ -72,18 +96,27 @@ a_clone_in_use_from_another_home_is_not_moved() {
   has "was installed from before, so it stays on main"; lacks "version  "
   equals "$(branch) $(git -C "$clone" rev-parse HEAD)" "main $was"
   equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
-  # Also if that install has no panes' program, as without a network.
+  # Also once somebody has cleared what git ignores there, and something else than an install got the program again.
+  rm -r "$clone/dashboard/bin"; passes "$clone/dashboard/fetch.sh"; new_home "$T/home1"
+  passes "$clone/install.sh"; has "was installed from before, so it stays on main"; equals "$(branch)" main
+  # And if one from the home that uses it couldn't get the program then.
+  new_home "$T/another home"; rm -r "$clone/dashboard/bin"; HEEL_PANES_URL="file://$T/none" HEEL_FETCH_PAUSE=0 exits 1 "$clone/install.sh"
+  new_home "$T/home4"; passes "$clone/install.sh"; has "was installed from before, so it stays on main"; equals "$(branch)" main
+  # Not from an install that couldn't get the program, as without a network: that has installed nothing.
   git clone -q "$source_repo" "$T/second"; new_home "$T/home2"
-  HEEL_PANES_URL="file://$T/none" passes "$T/second/install.sh" --main; has "your settings can't be read"
-  equals "$(ls "$T/second/dashboard/bin")" failed
-  new_home "$T/home3"; passes "$T/second/install.sh"
-  equals "$(git -C "$T/second" symbolic-ref --short HEAD)" main
+  HEEL_PANES_URL="file://$T/none" exits 1 "$T/second/install.sh" --main; has "nothing was installed"
+  [[ ! -e $HOME/.local/bin/heel && ! -e $HOME/.config ]] || fail "it installed something"
+  new_home "$T/home3"; passes "$T/second/install.sh"; has "version  v0.1.0"
+  equals "$(git -C "$T/second" describe --tags --exact-match)" v0.1.0
 }
 
 a_clone_that_cant_be_written_to_is_linked_all_the_same() {
-  heel_repo; rm -rf "$clone/dashboard/bin"; chmod a-w "$clone/dashboard"
-  passes "$clone/install.sh" --main; chmod u+w "$clone/dashboard"
+  heel_repo; passes "$clone/dashboard/fetch.sh"; chmod a-w "$clone/dashboard" "$clone/dashboard/bin"
+  passes "$clone/install.sh" --main; chmod u+w "$clone/dashboard" "$clone/dashboard/bin"
   equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
+  # But the program has to be there.
+  rm -r "$clone/dashboard/bin"; new_home "$T/home2"; chmod a-w "$clone/dashboard"
+  exits 1 "$clone/install.sh" --main; chmod u+w "$clone/dashboard"; has "nothing can be written to $clone/dashboard/bin"; has "nothing was installed"
 }
 
 a_first_install_can_stay_on_main() {
@@ -296,10 +329,11 @@ an_update_never_goes_back() {
   local newest pulled mine
   heel_repo; release v0.1.0; passes "$clone/install.sh" --main
   merged pulled; pulled=$newest; git -C "$clone" pull -q
-  passes "$clone/install.sh" --main; equals "$(head_of) $(branch)" "$pulled main"
-  passes heel update; has "up to date"; equals "$(head_of) $(branch)" "$pulled main"
+  # It has no program yet, so there is nothing to install. An update says that too, and where it stands.
+  exits 1 "$clone/install.sh" --main; has "isn't published yet"; equals "$(head_of) $(branch)" "$pulled main"
+  exits 1 heel update; has "up to date"; has "isn't published yet"; equals "$(head_of) $(branch)" "$pulled main"
   merged newer
-  passes heel update; has "still at"; equals "$(head_of) $(branch)" "$pulled main"
+  exits 1 heel update; has "still at"; equals "$(head_of) $(branch)" "$pulled main"
   # From a release, main is still where it was left. None of its commits is built, so there is nothing to go to.
   git -C "$clone" checkout -q v0.1.0
   exits 1 heel update --main; has "nothing was changed"; equals "$(branch)" ""
@@ -337,6 +371,7 @@ check an_update_finds_a_program_from_long_ago
 check an_update_never_goes_back
 check an_update_doesnt_fail_by_the_end_of_an_archive
 check a_first_install_takes_the_latest_release
+check a_first_install_doesnt_wait_for_mains_program
 check a_clone_in_use_from_another_home_is_not_moved
 check a_clone_that_cant_be_written_to_is_linked_all_the_same
 check a_first_install_can_stay_on_main

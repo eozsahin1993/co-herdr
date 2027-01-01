@@ -28,6 +28,7 @@ links_into() { find "$HOME" -type l -lname "$1/*"; }
 all_of_it_goes_and_the_settings_stay() {
   installed
   : >"$clone/dashboard/bin/heel-panes-0123456789ab"  # the program's name until December 2026
+  : >"$clone/dashboard/bin/failed"; : >"$clone/dashboard/bin/unused"  # notes of dashboard/fetch.sh and install.sh
   "$heel" key --write >/dev/null; "$heel" sidebar --write >/dev/null
   mkdir -p "$HOME/.claude/skills/mine"; echo mine >"$HOME/.claude/skills/mine/SKILL.md"; ln -s "$T/source/skills/heel" "$HOME/.claude/skills/other"
   passes "$heel" uninstall --yes

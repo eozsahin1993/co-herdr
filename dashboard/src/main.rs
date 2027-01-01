@@ -40,6 +40,7 @@
 //!     heel sweep-loop.sh <words>...             the same every hour, for skills/heel-cleanup/sweep-loop.sh
 //!     heel cleanup <words>...                   what /heel cleanup says and does, for skills/heel/cleanup.sh
 //!     heel status-line                          Claude Code's status line, for dashboard/status-line.sh
+//!     heel install <clone> <words>...           links that clone of Heel into place, for install.sh
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
@@ -64,6 +65,7 @@ mod herdr_config;
 mod hook;
 mod hourly;
 mod init;
+mod install;
 mod installed;
 mod layout;
 mod lead;
@@ -93,6 +95,7 @@ mod time;
 mod topic;
 mod ui;
 mod usage;
+mod version;
 mod wait_agent;
 mod waiting;
 mod watch_ci;
@@ -191,6 +194,7 @@ fn main() {
         ["open", ref words @ ..] => open::run(words),
         ["start-coordinator", ref words @ ..] => open::skill(words),
         ["init", ref words @ ..] => init::run(By::Init, words),
+        ["install", here, ref words @ ..] => install::run(here, words),
         ["coordinator", ref words @ ..] => init::run(By::Name, words),
         ["sidebar", ref words @ ..] => herdr_config::run_sidebar(words),
         ["key", ref words @ ..] => herdr_config::run_key(words),

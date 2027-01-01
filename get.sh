@@ -137,8 +137,11 @@ find_clone() {
     || stop "$(short "$place") is where $name goes, but something else is there. Nothing was changed." "Move it away, then run this again."
 }
 # is_linked: whether install.sh has nothing left to do. It may need herdr, for herdr's own skill.
+# Not without its program, which even a dry run of that would fetch: nothing is changed before the user has said yes.
 is_linked() {
   local left
+  # shellcheck source=dashboard/binary.sh
+  [[ ! -r $clone/dashboard/binary.sh ]] || (source "$clone/dashboard/binary.sh" && [[ -x $program ]]) || return 1
   has herdr && left=$("$clone/install.sh" --dry-run 2>/dev/null) && ! grep '^would' <<<"$left" >/dev/null
 }
 
@@ -294,7 +297,7 @@ offer_update() {
   [[ -n $temp ]] || temp=$(mktemp -d) || return 0
   busy "$name ${newest#v}"
   if "$clone/bin/$cmd" update </dev/null >"$temp/log" 2>&1; then calm; ok "$("$clone/bin/$cmd" --version 2>/dev/null)"
-  else warn "It stays at its version: $(tail -n 1 "$temp/log" | sed "s/^$cmd: //")"; fi
+  else warn "The update didn't work: $(tail -n 1 "$temp/log" | sed "s/^$cmd: //; s/: see above//")"; fi
 }
 # offer_key: a key in herdr's config, which a plugin can't bring. Only in a terminal, and only after a yes.
 offer_key() {
