@@ -35,6 +35,7 @@
 //!     heel start-worker <words>...              a lead's worker, for skills/heel-kickoff/start-worker.sh
 //!     heel review <words>...                    what a reviewer reads, and its verdict, for skills/heel-review/review.sh
 //!     heel review-hook                          ends a review in Claude Code, for skills/heel-review/hook.sh
+//!     heel reviewing [<word>]                   says that nobody has to call that any more, for reviewing.sh there
 //!     heel sweep <words>...                     which topics are finished, and their removal, for
 //!                                               skills/heel-cleanup/sweep.sh
 //!     heel sweep-loop.sh <words>...             the same every hour, for skills/heel-cleanup/sweep-loop.sh

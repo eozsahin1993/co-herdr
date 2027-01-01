@@ -6,6 +6,7 @@ use crate::check::{until, Check, Started};
 use crate::lead::{Lead, HOOK};
 use serde_json::{json, Value};
 use std::fs::{self, File};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -66,7 +67,7 @@ impl<'a> Gone<'a> {
 
     /// Somebody has just tried in vain to get it, in the background.
     fn couldnt_be_had(&self) {
-        let fails = r#"cd "$program_dir/bin"; : >tried; echo "$program_key" >failed; fetch_failed && echo yes"#;
+        let fails = r#"cd "$program_dir/bin"; echo "$program_key" | tee tried >failed; fetch_failed && echo yes"#;
         assert_eq!(self.in_shell(fails), "yes");
     }
 
@@ -88,10 +89,15 @@ impl<'a> Gone<'a> {
     /// Its file is as it was kept, and nobody has asked for the program yet.
     fn again(&self) {
         self.forgets_marks();
+        self.forgets_tries();
+        self.c.write(&self.lead.file, &self.kept);
+    }
+
+    /// Nobody has asked for it yet.
+    fn forgets_tries(&self) {
         for note in ["tried", "failed"] {
             let _ = fs::remove_file(self.c.at(&format!("heel/dashboard/bin/{note}")));
         }
-        self.c.write(&self.lead.file, &self.kept);
     }
 
     /// The hook gets that, and ends with that status.
@@ -201,7 +207,28 @@ fn nobody_knows_who_wrote() {
     gone.again();
     c.remove(&gone.lead.file);
     gone.hook(1, WROTE, &[]);
-    gone.nobody_knows("without a file");
+    assert_eq!((gone.lead.marks().len(), c.text(&gone.lead.file).as_str()), (1, ""));
+    // Its folder can be gone too. Only the user can read what is made.
+    gone.forgets_marks();
+    fs::remove_dir_all(gone.lead.turns()).unwrap();
+    gone.forgets_tries();
+    gone.hook(1, WROTE, &[]);
+    for made in [gone.lead.turns(), Path::new(&gone.lead.file), &gone.lead.marks()[0]] {
+        assert_eq!(made.metadata().unwrap().permissions().mode() & 0o077, 0, "{}", made.display());
+    }
+    // Where no mark can be made, as on a full disk, what is there is no longer so.
+    gone.again();
+    c.script("mktemp", "#!/bin/sh\nexit 1\n");
+    gone.hook(1, WROTE, &[]);
+    assert_eq!((gone.lead.marks().len(), c.text(&gone.lead.file).as_str()), (0, ""));
+    c.remove("bin/mktemp");
+    // A coordinator has no turns: nothing is made where it works.
+    gone.again();
+    let here = || fs::read_dir(&gone.lead.tree).unwrap().count();
+    let before = here();
+    gone.hook(1, WROTE, &["TURN_FILE=", "HEEL_ONLY_IN="]);
+    assert_eq!(here(), before);
+    gone.is_as_kept("a coordinator's");
     gone.again();
     gone.hook(1, WROTE, &["HEEL_ONLY_IN=/nowhere"]);
     gone.is_known();
@@ -244,6 +271,12 @@ fn it_goes_on_with_the_one_that_it_got() {
     // The coordinator's next word ends that, as ever.
     gone.lead.is_asked();
     assert_eq!(gone.lead.talks(), "");
+    // Nor does anything stay of what the program has no use for.
+    gone.is_gone();
+    gone.again();
+    gone.hook(0, r#"{"hook_event_name": "Another"}"#, &[]);
+    gone.is_known();
+    gone.is_as_kept("another event");
 }
 
 /// It's the one that the session has had until now. So nothing is lost, and nobody waits.
@@ -259,7 +292,7 @@ fn the_one_from_before_goes_on() {
     gone.hook(0, WROTE, &[]);
     gone.is_known();
     assert!(gone.lead.talks().contains("the user wrote to it at"), "{}", gone.lead.talks());
-    assert!(began.elapsed() < Duration::from_secs(8), "it waited for the download");
+    assert!(began.elapsed() < Duration::from_secs(20), "it waited for the download");
     // It was asked for all the same, once.
     until("the download begins", || c.has_file("hangs"));
     gone.is_given_up();
@@ -294,7 +327,8 @@ fn it_asks_only_now_and_then() {
     let said = gone.hook(1, STOP, &[]);
     assert!(said.starts_with("Heel: its program is missing") && said.contains(&c.at("heel/dashboard/fetch.sh")), "{said}");
     assert_eq!(asked(), 1);
-    // What it can't write down leaves its mark as ever, above all a word of the user.
+    // What it can't write down leaves its mark as ever, above all a word of the user. Nor does it wait for what has failed.
+    let began = Instant::now();
     for event in [STOP, WROTE, r#"{"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion"}"#, ""] {
         gone.forgets_marks();
         gone.is_known();
@@ -304,6 +338,7 @@ fn it_asks_only_now_and_then() {
     gone.forgets_marks();
     assert_eq!(gone.hook(0, r#"{"hook_event_name": "Stop", "agent_id": "a"}"#, &[]), "");
     gone.is_known();
+    assert!(began.elapsed() < Duration::from_secs(25), "it waited each time");
     assert_eq!(asked(), 1);
     // Two minutes later it asks again. Nor does it wait until a clock that was set back has caught up.
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
@@ -320,17 +355,64 @@ fn it_asks_only_now_and_then() {
     let source = c.text("heel/dashboard/src/main.rs");
     c.write("heel/dashboard/src/main.rs", "// new");
     assert_eq!(failed_by_now(), "");
-    c.write("heel/dashboard/src/main.rs", source);
+    c.write("heel/dashboard/src/main.rs", &source);
     for (at, is_so) in [(now - 130, ""), (now + 1_000_000, ""), (now, "failed")] {
         is_dated(&failed, at);
         assert_eq!(failed_by_now(), is_so);
     }
+    // So does that somebody asked for it.
+    c.write("heel/dashboard/src/main.rs", "// new");
+    gone.hook(1, STOP, &[]);
+    assert_eq!(asked(), 4);
+    c.write("heel/dashboard/src/main.rs", source);
     // While it's fetched, it hasn't failed yet: then the hook waits for it.
     is_dated(&tried, now - 130);
     gone.forgets_marks();
     gone.publishes();
     assert!(gone.hook(0, STOP, &[]).contains(r#""hookEventName":"Stop""#), "{}", c.out());
     assert_eq!(failed_by_now(), "");
+}
+
+/// Herdr's bar and the status line ask for it too, and say nothing. Nor is there anything to wait for if nobody can get it.
+#[test]
+fn it_says_so_whoever_asked_for_it() {
+    let c = Check::new();
+    let gone = Gone::new(&c);
+    gone.couldnt_be_had();
+    assert!(gone.hook(1, STOP, &[]).contains("its program is missing"), "{}", c.out());
+    assert_eq!(gone.hook(0, STOP, &[]), "");
+    // Nothing can be written down in its folder.
+    fs::rename(c.at("heel/dashboard/bin"), c.at("heel/dashboard/away")).unwrap();
+    c.write("heel/dashboard/bin", "");
+    gone.forgets_marks();
+    gone.download_hangs();
+    c.script("sleep", &format!("#!/bin/sh\n: >'{}'\nPATH=${{PATH#*:}}; exec sleep \"$@\"\n", c.at("waited")));
+    assert!(gone.hook(1, STOP, &[]).contains("its program is missing"), "{}", c.out());
+    gone.nobody_knows("nobody can get it");
+    assert!(!c.has_file("hangs"), "it's fetched, and nobody knows that");
+    assert!(!c.has_file("waited"), "it waits, and nobody gets it");
+}
+
+/// What has come can be of no use, or end in the middle. Then there is still the mark.
+#[test]
+fn one_that_writes_nothing_down_leaves_the_mark() {
+    let c = Check::new();
+    let gone = Gone::new(&c);
+    let gets = |script: &str| {
+        c.write("other", script);
+        c.passes(["chmod", "+x", &c.at("other")]);
+        let puts = "#!/usr/bin/env bash\nsource \"${0%/*}/binary.sh\"; cp \"${0%/*}/../../other\" \"$program\"\n";
+        c.script("../heel/dashboard/fetch.sh", puts);
+    };
+    for script in ["#!/nowhere/bash\n", "#!/bin/sh\nkill -KILL $$\n"] {
+        gone.again();
+        gets(script);
+        gone.lead.starts(WROTE, &[HOOK]).ends();
+        assert!(gone.program().exists());
+        gone.nobody_knows(script);
+        gone.is_as_kept(script);
+        gone.is_gone();
+    }
 }
 
 /// The session ends, or Claude Code's time for a hook is over, while the program is still on its way.
@@ -360,7 +442,7 @@ fn it_is_ended_while_it_waits_for_the_program() {
     }
     assert!(hook.is_running(), "it's over already");
     assert!(gone.ends(1, hook, "TERM").contains("its program is missing"), "{}", c.out());
-    assert!(began.elapsed() < Duration::from_secs(16), "it waited for the download");
+    assert!(began.elapsed() < Duration::from_secs(25), "it waited for the download");
     gone.nobody_knows("TERM");
     gone.is_given_up();
 }
@@ -374,9 +456,18 @@ fn it_is_ended_once_the_program_is_there() {
     let lock = gone.lead.is_locked();
     // The program runs by then, and has yet to write.
     gone.asks_whether_its_held("");
-    let mut hook = gone.lead.starts(STOP, &[HOOK]);
-    until("the program runs", || c.has_file("asks") || !hook.is_running());
-    assert!(hook.is_running(), "it's over already");
+    let runs = || {
+        let mut hook = gone.lead.starts(STOP, &[HOOK]);
+        until("the program runs", || c.has_file("asks") || !hook.is_running());
+        assert!(hook.is_running(), "it's over already");
+        c.remove("asks");
+        hook
+    };
+    runs().kill();
+    gone.nobody_knows("KILL");
+    gone.is_gone();
+    gone.again();
+    let hook = runs();
     hook.is_ended(false);
     thread::sleep(Duration::from_millis(200));
     drop(lock);
@@ -434,7 +525,7 @@ fn a_review_ends_too() {
     }
     // A worker's stays open, and the end of its turn is marked.
     let kept = c.text(&file);
-    gone.hook(0, &stop, &[worker]);
+    gone.hook(1, &stop, &[worker]);
     gone.nobody_knows("a worker that has reviewed it");
     assert_eq!(c.text(&file), kept);
     // So it counts once the worker says it again, and until then the worker is asked for it.
@@ -460,7 +551,7 @@ fn what_comes_only_once_asks_for_it_at_once() {
     gone.again();
     gone.publishes();
     gone.couldnt_be_had();
-    gone.hook(0, STOP, &[]);
+    gone.hook(1, STOP, &[]);
     gone.nobody_knows("the end of a turn, which doesn't ask for it");
     gone.again();
     gone.couldnt_be_had();

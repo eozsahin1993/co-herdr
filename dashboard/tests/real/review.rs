@@ -528,9 +528,16 @@ fn without_the_program_an_earlier_ok_does_not_count_any_more() {
         assert_eq!(said.as_object().unwrap().len(), 1, "{said}");
         text.contains("An earlier ok still counts")
     };
+    // Another subagent is no reviewer.
+    c.write("lead/subagents/agent-b.jsonl", "hello");
+    assert_eq!(t.ends(LEAD, "b", "verdict: ok"), "");
+    assert!(!c.has_file("heel/dashboard/bin/tried"), "it waits for the program, for nothing");
     // The lead's reviewer has nothing to take back. It's as if it had said nothing yet.
     let kept = c.text(t.file(&of_lead));
+    let lets_through = format!("home/.config/heel/state/may-merge/{head}");
+    c.write(&lets_through, "");
     assert!(!counts_not(&t.ends(LEAD, "a", "verdict: ok")));
+    assert!(c.has_file(&lets_through));
     assert_eq!((t.marks(), c.text(t.file(&of_lead))), (["", &head, ""].map(str::to_owned), kept));
     // What is looked at right before a merge.
     let is_let_through = || {
@@ -540,16 +547,19 @@ fn without_the_program_an_earlier_ok_does_not_count_any_more() {
     };
     assert!(is_let_through());
     // One that has passed it, and answers once more. Or another one, whatever it says.
+    let second = t.reads(COORDINATOR, "d", "check");
     assert!(!counts_not(&t.ends(COORDINATOR, "c", "well")));
-    assert_eq!(t.kept(&first)["said"], "fix");
+    assert!(!c.has_file(&lets_through), "the merge of a moment ago would still get through");
+    assert_eq!((&t.kept(&first)["said"], &t.kept(&second)["said"]), (&json!("fix"), &Value::Null));
     assert!(!is_let_through());
     let passes = || c.passes(format!("git config branch.feat/x.coordChecked {head}").as_str());
     passes();
-    let second = t.reads(COORDINATOR, "d", "check");
     // Nor does an ok that git couldn't take yet.
     let mut waits = t.kept(&second);
     waits["said"] = json!("ok");
     c.write(t.file("1-1"), waits.to_string());
+    // That one was begun later, but this is from now.
+    t.changes(&second, |review| review["at"] = json!(review["at"].as_f64().unwrap() - 5000.0));
     assert!(!counts_not(&t.ends(COORDINATOR, "d", "verdict: ok")));
     assert!(!is_let_through());
     assert!(!is_let_through(), "the ok that waited came after it");
@@ -597,11 +607,10 @@ fn the_program_can_come_while_the_hook_waits() {
     is_gone(&c);
     let comes = "#!/usr/bin/env bash\nsource \"${0%/*}/binary.sh\"; sleep 0.5; mv \"${0%/*}/../program\" \"$program\"\n";
     c.with(comes, ["sh", "-c", r#"cat >"$0""#, &c.at("heel/dashboard/fetch.sh")]);
-    c.write("heel/dashboard/bin/tried", "");
     c.passes([
         "bash",
         "-c",
-        r#"source "$0/binary.sh"; echo "$program_key" >"$program_dir/bin/failed"; fetch_failed"#,
+        r#"source "$0/binary.sh"; cd "$program_dir/bin"; echo "$program_key" | tee tried >failed; fetch_failed"#,
         &c.at("heel/dashboard"),
     ]);
     assert!(t.ends(COORDINATOR, "c", "well").contains(r#""decision":"block""#), "{}", c.out());

@@ -25,7 +25,7 @@
 #
 # The program does it: dashboard/src/hook/. While it isn't there, as after a `git pull` that changed it, the one from before does. If none
 # can, this leaves a mark wherever something should have been written down: nobody knows, and no merge goes by what was there before. The
-# program goes on from there as if the user had just written. And this fails, which the user sees, once in two minutes.
+# program goes on from there as if the user had just written. And this fails, so that the user sees why, once for each try to get it.
 set -euo pipefail
 # Nothing ends it halfway, as when the session ends. The program sees to that itself as soon as it runs.
 [[ ${1:-} == begun ]] || trap '' HUP INT TERM
@@ -38,30 +38,31 @@ if [[ -x $program || ${1:-} == begun ]]; then run_program hook "$@"; fi
 input=$(cat)
 # shellcheck source=bin/before.sh
 source "$here/../../bin/before.sh"
-says=yes; if is_recent "$program_dir/bin/tried"; then says=""; fi
 fetches() { if [[ $input == *'"SessionStart"'* ]]; then fetch_again; else fetch_later; fi; }
 # shellcheck disable=SC2329  # from_before calls it
 does() { "$1" hook <<<"$input" 2>/dev/null; }
 if from_before does; then fetches; exit 0; fi
 
 # unknown: leaves the mark, as in dashboard/src/ask/turns.rs: a file beside it, for which it needs no lock. If that can't be either, as on a
-# full disk, it's emptied. Fails if there was nothing to write down.
+# full disk, it's emptied. Fails if there is nothing to write down.
 unknown() {
   [[ -n ${TURN_FILE:-} && ( -z ${HEEL_ONLY_IN:-} || $TURN_FILE == "$HEEL_ONLY_IN"/* ) ]] || return 1
   [[ $(jq '(.agent_id or .hook_event_name == "SubagentStop" or (.hook_event_name == "PostToolUse" and .tool_name != "AskUserQuestion")
     or (.hook_event_name == "SessionEnd" and .reason != "prompt_input_exit"))' <<<"$input" 2>/dev/null) != true ]] || return 1
-  mark=$({ umask 077; mkdir -p "${TURN_FILE%/*}" || true; mktemp "$TURN_FILE.unknown.XXXXXX" && : >>"$TURN_FILE"; } 2>/dev/null) \
+  TURN_MARK=$({ umask 077; mkdir -p "${TURN_FILE%/*}" || true; mktemp "$TURN_FILE.unknown.XXXXXX" && : >>"$TURN_FILE"; } 2>/dev/null) \
     || { : >"$TURN_FILE"; } 2>/dev/null || true
 }
-# First of all the mark, as anything can end this while it waits.
-mark="" writes=""; if unknown; then writes=yes; fi
-fetches
-said=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || said=""
-if [[ -n $said ]]; then printf '%s\n' "$said"; exit 0; fi
-if [[ -n $writes ]] && comes; then
-  [[ -z $mark ]] || rm -f "$mark"
-  run_program hook <<<"$input"  # in place of this, so that it hears itself when it's ended
+# First of all the mark, as anything can end this from here on. The program takes it away once it has written that down.
+if unknown; then
+  fetches
+  if comes; then export TURN_MARK; run_program hook <<<"$input"; fi
+else
+  # Only a review can have ended.
+  fetches
+  said=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || said=""
+  if [[ -n $said ]]; then printf '%s\n' "$said"; exit 0; fi
 fi
-[[ -n $says && ! -x $program ]] || exit 0
+if [[ -x $program ]] || grep -qx said "$program_dir/bin/tried" 2>/dev/null; then exit 0; fi
+{ echo said >>"$program_dir/bin/tried"; } 2>/dev/null || true
 echo "Heel: its program is missing, so nobody knows what happens in this session. This gets it, or says why it can't: $program_dir/fetch.sh" >&2
 exit 1

@@ -23,6 +23,7 @@ pub fn run(words: &[&str]) -> ! {
         hook.is_lost(begun);
         Then::Nothing
     });
+    hook.is_through();
     match then {
         Then::Nothing => {}
         Then::Say(answer) => print(&answer.to_string()),

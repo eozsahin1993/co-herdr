@@ -135,6 +135,11 @@ impl Hook {
         }
     }
 
+    /// What it couldn't write down has a mark of its own by now.
+    pub fn is_through(&self) {
+        self.file.as_deref().into_iter().for_each(turns::drop_own);
+    }
+
     /// Beside a session that has just begun: herdr is told how to start it again, and one that a restart has cut off goes on.
     fn begun(&self, input: &Value) -> Then {
         thread::sleep(self.pause);

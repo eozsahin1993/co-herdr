@@ -63,10 +63,24 @@ fn load(file: &Path) -> Option<Value> {
 /// The marks beside it, that a hook had to write something down there and couldn't: `unknown` leaves them, and hook.sh. As long as one
 /// is there, nobody knows what is so. To be asked for before the file is read: who changes it takes them away after that.
 fn marks(file: &Path) -> Vec<PathBuf> {
+    all_marks(file).filter(|mark| !is_own(mark)).collect()
+}
+
+/// The one that hook.sh has left for the very event that this program is there to write down now, as it had to wait for it: $TURN_MARK.
+fn is_own(mark: &Path) -> bool {
+    env::var_os("TURN_MARK").is_some_and(|own| Path::new(&own) == mark)
+}
+
+/// That one goes as soon as the event is written down, or nothing has to be.
+pub fn drop_own(file: &Path) {
+    all_marks(file).filter(|mark| is_own(mark)).for_each(|mark| drop(fs::remove_file(mark)));
+}
+
+fn all_marks(file: &Path) -> impl Iterator<Item = PathBuf> {
     let mut start = file.file_name().unwrap_or_default().to_owned();
     start.push(".unknown.");
     let there = file.parent().and_then(|folder| fs::read_dir(folder).ok()).into_iter().flatten().flatten();
-    there.filter(|one| one.file_name().as_bytes().starts_with(start.as_bytes())).map(|one| one.path()).collect()
+    there.filter(move |one| one.file_name().as_bytes().starts_with(start.as_bytes())).map(|one| one.path())
 }
 
 pub fn notes(file: &Path) -> Notes {
@@ -308,6 +322,7 @@ pub fn change(file: &Path, change: impl FnOnce(&mut Record)) -> Result<()> {
     for mark in marks {
         let _ = fs::remove_file(mark);
     }
+    drop_own(file);
     Ok(())
 }
 

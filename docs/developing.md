@@ -203,12 +203,12 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
    command that is called as the link is, and hands on all that it was given. Its words, its exit status and what it prints stay as
    they were. What stood at the top of the script goes to the top of its `mod.rs`. Starting the program that way costs about 20 ms
    more than by itself, most of it for finding it. If the program isn't there, as after a `git pull`, the starter fetches it, which
-   takes a while and can fail. So a hook of Claude Code still has a script of its own, as it can neither wait nor fail. What all three share is in
-   `bin/before.sh`: the program from before goes on, and the new one is fetched beside it. Only if none from before knows the command, the script
-   does something itself, and that is as little as can be: it says that nobody knows. `heel-watch/hook.sh` leaves a mark for a turn, and
-   `heel-review/hook.sh` has a verdict count as a no. So a command that a hook runs keeps its name, and takes from Claude Code what it took before.
-   Both look for the program that belongs to the commit first. `bin/guard.sh` doesn't as long as there is only one: Claude waits for it
-   before each tool.
+   takes a while and can fail. So a hook of Claude Code still has a script of its own, as it has only some seconds and must lose nothing.
+   What all three share is in `bin/before.sh`: the program from before goes on, and the new one is fetched beside it. Only if none from
+   before knows the command, the script does something itself, and that is as little as can be: it says that nobody knows.
+   `heel-watch/hook.sh` leaves a mark for a turn, and `heel-review/hook.sh` has the verdict of a final check count as a no. So a command
+   that a hook runs keeps its name, and takes from Claude Code what it took before. Both look for the program that belongs to the commit
+   first. `bin/guard.sh` doesn't as long as there is only one: Claude waits for it before each tool.
 4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
    and into the check in `report/tests/report.rs` that compares it with the real one. What needs the real git, a hook or real processes
    goes to `dashboard/tests/real/quiet.rs`.
