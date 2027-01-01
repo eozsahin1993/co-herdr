@@ -9,6 +9,7 @@ use super::view;
 use crate::world::World;
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 #[test]
 fn it_knows_its_words() {
@@ -159,6 +160,58 @@ fn a_clone_gets_a_folder_that_nobody_has() {
     let to = Places { bin: home.join(".local/bin"), heel: home.join(".local/share/heel"), home };
     let (one, other) = (data::makes_half(&to).unwrap(), data::makes_half(&to).unwrap());
     assert!(one != other && one.is_dir() && other.is_dir());
+}
+
+/// Of runs that were killed. One that is a day old is of no run any more, and what only looks a bit like one of ours is the user's.
+#[test]
+fn what_killed_runs_left_is_taken_away() {
+    let w = World::new();
+    let home = w.folder().join("home");
+    let to = Places { bin: home.join(".local/bin"), heel: home.join(".local/share/heel"), home: home.clone() };
+    let temp = w.folder().join("tmp/heel-get.zzzzzz");
+    fs::create_dir_all(&temp).unwrap();
+    let ours = ["home/.local/share/heel.new.12-0", "home/.heel-get.a1B2c3", "tmp/heel-get.a1B2c3"];
+    let users = [
+        "home/.local/share/heel.new.mine",
+        "home/.local/share/heel.new.12-",
+        "home/heel-get.a1B2c3",
+        "home/.heel-get.mine",
+        "tmp/heel-get.a1B2c3.d",
+        "tmp/.heel-get.a1B2c3",
+    ];
+    let makes = |name: &str, hours: u64| {
+        let folder = w.folder().join(name);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("file"), "").unwrap();
+        fs::File::open(&folder).unwrap().set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
+    };
+    let there = |names: &[&str]| names.iter().filter(|name| w.folder().join(name).join("file").exists()).count();
+    ours.iter().chain(&users).for_each(|name| makes(name, 23));
+    data::clears_halves(&to, &temp);
+    assert_eq!((there(&ours), there(&users)), (3, 6));
+    ours.iter().chain(&users).for_each(|name| makes(name, 25));
+    let link = w.folder().join("tmp/heel-get.linked");
+    std::os::unix::fs::symlink(w.folder().join("home/.heel-get.mine"), link).unwrap();
+    // A folder that get.sh hasn't made is a word that someone typed, and next to it nothing is ours.
+    data::clears_halves(&to, &w.folder().join("tmp/other"));
+    assert!(there(&ours[2..]) == 1 && there(&ours) == 1);
+    data::clears_halves(&to, &temp);
+    assert_eq!((there(&ours), there(&users)), (0, 6));
+    assert!(temp.exists());
+}
+
+/// Two runs side by side have both looked before either has written.
+#[test]
+fn the_line_for_the_path_is_added_only_once() {
+    let w = World::new();
+    let file = w.folder().join("home/.zshrc");
+    data::adds_to_path(&file).unwrap();
+    let once = fs::read_to_string(&file).unwrap();
+    data::adds_to_path(&file).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), once);
+    fs::write(&file, b"# \xff").unwrap();
+    data::adds_to_path(&file).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), [b"# \xff\n", once.as_bytes()].concat());
 }
 
 #[test]

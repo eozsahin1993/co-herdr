@@ -95,10 +95,14 @@ without_program() {
 }
 
 if [[ ! -x $program ]]; then
+  # bash can know a folder for it even if nobody has set it.
+  [[ $(declare -p HOME 2>/dev/null) == "declare -x"* && -n $HOME ]] \
+    || { echo "Heel: HOME isn't set, so nobody can tell where Heel's files are" >&2; exit 1; }
   # Each install leaves this folder in its clone, and the first one from a clone moves that to the latest release. So where nobody has
-  # installed yet, a note in there says so. With the command there, someone has: then only the folder was cleared.
+  # installed yet, a note in there says so: from the start, or one that was stopped in between would leave the folder without it. With the
+  # command there, someone has: then only the folder was cleared.
   if [[ ! -d $program_dir/bin && ! -L $HOME/.local/bin/heel ]]; then
-    { mkdir "$program_dir/bin" && : >"$program_dir/bin/unused"; } 2>/dev/null || true
+    { mkdir -p "$program_dir/bin.new" && : >"$program_dir/bin.new/unused" && mv "$program_dir/bin.new" "$program_dir/bin"; } 2>/dev/null || true
   fi
   status=0; HEEL_RAN="$here/install.sh${*:+ $*}" "$here/dashboard/fetch.sh" || status=$?
   if [[ $status -ne 0 ]]; then

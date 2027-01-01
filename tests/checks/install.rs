@@ -645,6 +645,14 @@ fn nor_does_the_program_leave_it() {
     c.passes([&in_only, "XDG_CONFIG_HOME=", &only_in, program(), "theme"]);
     c.exits(1, ["HOME=", program(), "theme"]);
     c.has("HOME isn't set");
+    // Also by install.sh, before it has the program that says so.
+    let clone = c.copies("heel");
+    let install = format!("{clone}/install.sh");
+    for words in [&["HOME=", &install][..], &["env", "-u", "HOME", &install]] {
+        c.exits(1, words);
+        assert_eq!(c.out(), "Heel: HOME isn't set, so nobody can tell where Heel's files are");
+        c.is_gone(format!("{clone}/dashboard/bin"));
+    }
 }
 
 /// As in a repo with all of ~/.config, where that link should have been left out.

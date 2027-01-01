@@ -229,7 +229,6 @@ pub fn put(from: &Path, tool: Tool, to: &Places) -> Result<(), String> {
 pub fn makes_half(to: &Places) -> io::Result<PathBuf> {
     let beside = to.heel.parent().unwrap_or(&to.home);
     fs::create_dir_all(beside)?;
-    clears_halves(beside);
     // In a container, each run can have the same number.
     let make = |n: u32| {
         let half = beside.join(format!("heel.new.{}-{n}", std::process::id()));
@@ -241,16 +240,33 @@ pub fn makes_half(to: &Places) -> io::Result<PathBuf> {
     Ok(half)
 }
 
-/// Those of runs that were killed: an hour old, and this user's.
-fn clears_halves(beside: &Path) {
-    for half in fs::read_dir(beside).into_iter().flatten().flatten() {
+/// What runs that were killed have left: the folders that `makes_half` and get.sh make. Those two are only this user's to read or in a
+/// folder of theirs, have a name that nothing else has, and are a day old, as one may still wait for its yes or a slow network.
+pub fn clears_halves(to: &Places, temp: &Path) {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
+    let is_half = |name: &str| {
+        let numbers = name.strip_prefix("heel.new.").and_then(|rest| rest.split_once('-'));
+        numbers.is_some_and(|(process, n)| is_number(process) && is_number(n))
+    };
+    let is_made = |begins: &str, name: &str| {
+        name.strip_prefix(begins).is_some_and(|rest| rest.len() == 6 && rest.bytes().all(|c| c.is_ascii_alphanumeric()))
+    };
+    clears_old(to.heel.parent(), is_half);
+    clears_old(Some(&to.home), |name| is_made(".heel-get.", name));
+    clears_old(temp.parent().filter(|_| is_made_by_get(temp)), |name| is_made("heel-get.", name));
+}
+
+fn clears_old(folder: Option<&Path>, is_ours: impl Fn(&str) -> bool) {
+    const DAY: Duration = Duration::from_secs(24 * 3600);
+    for one in folder.and_then(|folder| fs::read_dir(folder).ok()).into_iter().flatten().flatten() {
+        // Of a link, this is the link itself.
         let is_old = |file: &fs::Metadata| {
             file.is_dir()
                 && file.uid() == unsafe { libc::getuid() } // SAFETY: it only answers
-                && file.modified().is_ok_and(|at| at.elapsed().is_ok_and(|age| age > Duration::from_secs(3600)))
+                && file.modified().is_ok_and(|at| at.elapsed().is_ok_and(|age| age > DAY))
         };
-        if half.file_name().to_string_lossy().starts_with("heel.new.") && half.metadata().is_ok_and(|file| is_old(&file)) {
-            let _ = fs::remove_dir_all(half.path());
+        if one.file_name().to_str().is_some_and(&is_ours) && one.metadata().is_ok_and(|file| is_old(&file)) {
+            removes(&one.path());
         }
     }
 }
@@ -270,12 +286,16 @@ pub struct Made<'a>(pub &'a Path);
 impl Drop for Made<'_> {
     fn drop(&mut self) {
         let Made(temp) = self;
-        let name = temp.file_name().unwrap_or_default().to_string_lossy();
-        let is_folder = temp.symlink_metadata().is_ok_and(|temp| temp.is_dir());
-        if temp.is_absolute() && is_folder && name.trim_start_matches('.').starts_with("heel-get.") {
+        if is_made_by_get(temp) {
             removes(temp);
         }
     }
+}
+
+fn is_made_by_get(temp: &Path) -> bool {
+    let name = temp.file_name().unwrap_or_default().to_string_lossy();
+    let is_folder = temp.symlink_metadata().is_ok_and(|temp| temp.is_dir());
+    temp.is_absolute() && is_folder && name.trim_start_matches('.').starts_with("heel-get.")
 }
 
 pub fn removes(folder: &Path) {
@@ -291,11 +311,16 @@ pub fn skips_welcome(config: &Path) -> Result<(), String> {
     writes().map_err(|error| format!("{}: {error}", config.display()))
 }
 
-/// The line that puts ~/.local/bin on the PATH, at the end of the shell's own file. Not behind a last line without an end.
+/// The line that puts ~/.local/bin on the PATH, at the end of the shell's own file. Not behind a last line without an end, and not if it's
+/// there by now, as from another run beside this one.
 pub fn adds_to_path(file: &Path) -> Result<(), String> {
     let adds = || {
         fs::create_dir_all(file.parent().unwrap_or(Path::new("/")))?;
-        let is_open = fs::read(file).unwrap_or_default().last().is_some_and(|last| *last != b'\n');
+        let is = text(file);
+        if logic::puts_on_path(&is) {
+            return Ok(());
+        }
+        let is_open = !is.is_empty() && !is.ends_with('\n');
         let line = logic::path_line(file);
         let text = format!("{}\n# Where Heel puts heel\n{line}\n", if is_open { "\n" } else { "" });
         OpenOptions::new().append(true).create(true).open(file)?.write_all(text.as_bytes())

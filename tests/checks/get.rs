@@ -389,6 +389,30 @@ fn only_what_is_missing_is_got() {
     assert_eq!(m.calls("brew install").len(), 1);
 }
 
+/// `heel init` has them log in, but not everyone begins with that.
+#[test]
+fn a_gh_without_a_login_is_said_so() {
+    let m = machine(&["git", "jq", "herdr", "claude"]);
+    m.write("fake/logged-out", "");
+    m.piped(0, YES_TO_ALL, "");
+    // Its folder isn't on the PATH of this window yet.
+    m.has("gh isn't logged in yet, and pull requests and CI go through it. To log in: ~/.local/bin/gh auth login");
+    let before = m.now();
+    m.piped(0, NOTHING, "");
+    m.has_all(&["Everything is there", "gh isn't logged in yet"]);
+    m.unchanged(&before);
+    // On the PATH its name alone does.
+    m.set("PATH", format!("{}:{}", m.in_home(".local/bin"), m.var("PATH")));
+    m.piped(0, NOTHING, "");
+    m.has("To log in: gh auth login");
+    fs::remove_file(m.at("fake/logged-out")).unwrap();
+    // Only GitHub could say whether it takes the login. That isn't asked, as it can take long without a network.
+    m.write("fake/offline", "");
+    m.piped(0, NOTHING, "");
+    m.has("Everything is there");
+    m.lacks("logged in");
+}
+
 #[test]
 fn main_instead_of_the_release() {
     let m = machine(TOOLS);
@@ -573,6 +597,10 @@ fn what_is_published_wrong_is_said_so() {
     // As by a proxy. That one doesn't go away in ten minutes.
     m.write("fake/refuses", "403");
     fails("as the server answered with the error 403", "renewed");
+    fs::remove_file(m.at("fake/refuses")).unwrap();
+    m.write("fake/disk-full", "");
+    fails(&format!("can't be put into {}", m.at("tmp")), "online");
+    m.has("Is there room on the disk?");
 }
 
 /// As where /tmp is mounted so: a stand-in for chmod that lets no file there run.
@@ -655,6 +683,40 @@ fn stopped_while_cloning_nothing_half_is_left() {
     m.all_there();
 }
 
+/// And not before, as another run may still be at it. One that is in use has a name like that, if it was whole and somebody installed it.
+#[test]
+fn what_a_killed_clone_left_goes_a_day_later() {
+    let m = machine(TOOLS);
+    let share = m.in_home(".local/share");
+    let (long_ago, in_use) = ("202001010000", m.clones_to(&m.in_home(".local/share/heel.new.12-0")));
+    m.write(format!("{in_use}/notes.txt"), "mine\n");
+    m.passes(["touch", "-t", long_ago, &in_use]);
+    m.piped(0, YES_TO_ALL, "");
+    m.has("~/.local/share/heel.new.12-0)");
+    // What is left of git, if that is killed while it waits for GitHub.
+    let killed = |name: &str| {
+        let folder = format!("{share}/{name}");
+        let clone = m.starts([&m.git, "clone", "-q", "-u", "sleep 3; false", &m.at("source"), &folder]);
+        until("it has begun", || m.has_file(format!("{folder}/.git/refs")));
+        clone.gets("KILL");
+        assert_ne!(clone.ends(), 0);
+        assert_eq!(names(&folder), [".git"]);
+        folder
+    };
+    let old = killed("heel.new.12-1");
+    killed("heel.new.12-2");
+    m.passes(["touch", "-t", long_ago, &old]);
+    let before = m.now();
+    m.piped(0, NOTHING, "--dry-run");
+    m.has("Everything is there");
+    m.unchanged(&before);
+    m.piped(0, NOTHING, "");
+    m.has("Everything is there");
+    assert_eq!(names(&share), ["heel.new.12-0", "heel.new.12-2"]);
+    assert_eq!(m.text(format!("{in_use}/notes.txt")), "mine\n");
+    assert!(m.version().starts_with("Heel "));
+}
+
 #[test]
 fn stopped_while_it_looks_it_says_only_that() {
     let m = machine(TOOLS);
@@ -689,7 +751,8 @@ fn stopped_in_any_way_it_leaves_nothing_temporary() {
     m.write("fake/slow", "/herdr-heel/releases/latest\n");
     m.is_cut_off(&["looking at", "close"]);
     m.unchanged(&before);
-    m.tool("git", &m.git_that("case \"$1\" in clone) sleep 30 ;; esac"));
+    // For longer than this waits for what has to be gone.
+    m.tool("git", &m.git_that("case \"$1\" in clone) sleep 100 ;; esac"));
     m.is_cut_off(&[YES, &[" Heel ·", "close"]].concat());
     until("nothing half is left", || names(m.in_home(".local/share")).is_empty());
 }
@@ -994,13 +1057,18 @@ fn what_is_in_no_encoding_stays_as_it_is() {
     let m = machine(TOOLS);
     let odd: &[u8] = b"# caf\xe9\n";
     m.write(m.in_home(".zshrc"), odd);
-    let words = m.as_piped(YES_TO_ALL, "");
-    let in_path = r#"export PATH="$PATH:/caf"$'\xe9'; exec "$@""#;
-    let words: Vec<&str> = ["bash", "-c", in_path, "_"].into_iter().chain(words.iter().map(String::as_str)).collect();
-    m.passes(&words[..]);
+    let passes = |words: &[String]| {
+        let in_path = r#"export PATH="$PATH:/caf"$'\xe9'; exec "$@""#;
+        let words: Vec<&str> = ["bash", "-c", in_path, "_"].into_iter().chain(words.iter().map(String::as_str)).collect();
+        m.passes(&words[..]);
+    };
+    passes(&m.as_piped(YES_TO_ALL, ""));
     m.all_there();
     assert!(fs::read(m.in_home(".zshrc")).unwrap().starts_with(odd));
-    m.again_nothing();
+    let before = m.now();
+    passes(&m.as_piped(NOTHING, ""));
+    m.has("Everything is there: ");
+    m.unchanged(&before);
 }
 
 #[test]
@@ -1137,8 +1205,11 @@ fn as_a_plugin_it_updates_nothing_without_a_yes() {
     assert_eq!(m.version(), "Heel 0.1.0");
     m.as_a_plugin(0, &["--none"]);
     assert_eq!(m.version(), "Heel 0.1.0");
+    // Git ends well if it can't replace a file, and says so.
+    let warns = "case \"$*\" in *checkout*) echo \"warning: unable to unlink 'docs/a.md'\" >&2 ;; esac";
+    m.tool("git", &m.git_that(warns));
     m.as_a_plugin(0, &["Update it? [Y/n]", r"\r"]);
-    m.has_all(&["Heel 0.2.0", "Ready."]);
+    m.has_all(&["Heel 0.2.0", "warning: unable to unlink 'docs/a.md'", "Ready."]);
     assert_eq!(m.version(), "Heel 0.2.0");
     // Nor one with something of the user's in it, or on main.
     m.releases("v0.3.0");
@@ -1256,6 +1327,8 @@ esac
 
 const GH: &str = r#"#!/bin/sh
 [ "$GH_TELEMETRY" = 0 ] || echo "gh $*, with telemetry" >>"$FAKE/unknown"
+[ "$1" != auth ] || [ ! -e "$FAKE/logged-out" ] || exit 1
+[ "$1 $2" != "auth status" ] || [ ! -e "$FAKE/offline" ] || exit 1
 echo "gh version 1.2.3"
 "#;
 
@@ -1277,6 +1350,7 @@ echo "curl $url" >>"$FAKE/calls"
 [[ ! -e $FAKE/slow || $url != *$(cat "$FAKE/slow" 2>/dev/null) ]] || sleep 3
 [[ $url != */panes-newest/key || ! -e $FAKE/pointer-moves ]] || { rm "$FAKE/pointer-moves"; printf 404; exit 22; }
 [[ $url != */panes-* || ! -e $FAKE/refuses ]] || { cat "$FAKE/refuses"; exit 22; }
+[[ $url != */panes-* || ! -e $FAKE/disk-full ]] || exit 23
 [[ ! -e $FAKE/offline ]] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 case $url in
   file://*) exec "$REAL" "$@" ;;

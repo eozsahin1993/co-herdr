@@ -99,7 +99,9 @@ pub fn is_of_a_clone(settings: &str) -> bool {
 
 /// What the scripts and the program make in the clone.
 fn is_made_by_heel(file: &str) -> bool {
-    let Some(name) = file.strip_prefix("dashboard/bin/") else { return false };
+    let Some(name) = file.strip_prefix("dashboard/bin/") else {
+        return file == "dashboard/bin.new/unused"; // of an install.sh that was stopped
+    };
     let is_key = |key: &str| key.len() == 12 && key.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
     let is_program =
         |name: &str| ["heel-", "heel-panes-", "settings-"].iter().any(|kind| name.strip_prefix(kind).is_some_and(is_key));

@@ -82,6 +82,10 @@ pub fn uses(here: &str) {
     let bin = Path::new(here).join("dashboard/bin");
     let _ = fs::create_dir_all(&bin);
     let _ = fs::remove_file(bin.join("unused"));
+    // An install.sh that was stopped left it, before it had its name.
+    let new = Path::new(here).join("dashboard/bin.new");
+    let _ = fs::remove_file(new.join("unused"));
+    let _ = fs::remove_dir(new);
 }
 
 /// Checks that release out. Its own install.sh and `heel uninstall` can be from before that note, and before a program was called as this

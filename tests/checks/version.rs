@@ -312,6 +312,22 @@ fn a_first_install_doesnt_wait_for_mains_program() {
     assert_eq!(h.git("second", "describe --tags --exact-match"), "v0.1.0");
 }
 
+/// At the first thing that it does: the next one is still the first.
+#[test]
+fn a_first_install_that_was_stopped_is_none() {
+    let h = heel();
+    h.releases("v0.1.0");
+    h.changes();
+    h.in_git("pull -q");
+    h.tool("mkdir", &format!("#!/bin/sh\n'{}' \"$@\"\nkill -9 $PPID\n", h.real("mkdir")));
+    let install = h.at("heel/install.sh");
+    h.exits(137, [&h.with_bin(), &install]);
+    h.passes([&install]);
+    h.has("version  v0.1.0, the latest release");
+    h.is_at("Heel 0.1.0");
+    h.is_gone(h.at("heel/dashboard/bin.new"));
+}
+
 /// A clone can be in use from a home that this one knows nothing of, as when someone tries Heel in a throwaway home: a move would change
 /// the version under everything that runs from there.
 #[test]

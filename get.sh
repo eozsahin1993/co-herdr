@@ -72,7 +72,10 @@ download() {
 }
 # newest: that of main. panes-newest says which one that is. For a moment it isn't there, while CI puts a new one in its place.
 newest() {
-  get panes-newest/key key || { [[ $? -eq 22 ]] && sleep 3 && get panes-newest/key key; } || return
+  local status=0
+  get panes-newest/key key || status=$?
+  if [[ $status -eq 22 ]]; then sleep 3; status=0; get panes-newest/key key || status=$?; fi
+  [[ $status -eq 0 ]] || return "$status"
   download "$(cat "$temp/key")"
 }
 # installed: that of the Heel that is here already. With everything there, nothing of this needs a network.
@@ -88,6 +91,7 @@ finds() {
   if program_of "$mine" && download "$program_key"; then return 0; fi
   newest || { why=$?; installed; } && return
   if [[ $why -eq 22 ]]; then is_renewed; fi
+  [[ $why -ne 23 ]] || stop "Heel's installer can't be put into $temp, so nothing was changed. Is there room on the disk?" "Then run the same command again."
   [[ -z $refused ]] || stop "Heel's installer can't be had now, as the server answered with the error $refused. Nothing was changed." "Run the same command again later."
   stop "Can't reach GitHub, so nothing was changed. Are you online?" "Then run the same command again."
 }

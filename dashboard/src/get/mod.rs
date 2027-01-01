@@ -197,6 +197,9 @@ impl<'a> Get<'a> {
 
     /// Once nothing is left of what was asked for.
     fn ends(&mut self) -> Result<(), End> {
+        if !self.call.dry {
+            data::clears_halves(&self.to, self.temp);
+        }
         self.offers_update()?;
         self.goes_on()?;
         self.offers_key();
