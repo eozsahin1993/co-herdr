@@ -2,12 +2,13 @@
 //! another one, or whose disk is full. What it writes and who is sent back is in dashboard/src/hook/tests/turns.rs, and the file itself
 //! in dashboard/src/ask/turns.rs.
 
-use crate::check::Check;
+use crate::check::{Check, Started};
 use crate::lead::{told, Lead, HOOK};
 use serde_json::{json, Value};
 use std::fs::{self, File};
 use std::os::unix::fs::{symlink, PermissionsExt as _};
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// A command of that name that says so in a file, and then never answers.
@@ -162,16 +163,24 @@ fn nothing_ends_it_halfway() {
     hangs(&c, "herdr");
     c.set("HERDR_PANE_ID", "w1");
     let stop = json!({"hook_event_name": "Stop", "last_assistant_message": "Done.", "background_tasks": []});
+    // Twice in a row: the second time as it waits for its turn to write, or right away.
+    let twice = |pause: u64| {
+        move |hook: &Started| {
+            hook.is_ended(true);
+            thread::sleep(Duration::from_millis(pause));
+            hook.is_ended(true);
+        }
+    };
     let lock = lead.is_locked();
     lead.a_review("", "w1");
-    lead.is_ended_at("hangs", &stop, &["TURN_LOCK=2"], |hook| hook.is_ended(true));
+    lead.is_ended_at("hangs", &stop, &["TURN_LOCK=2"], twice(700));
     c.remove("hangs");
     assert!(!lead.is_known());
     drop(lock);
     lead.is_told("hello");
     assert!(lead.is_known());
     lead.a_review("", "w1");
-    lead.is_ended_at("hangs", &stop, &[], |hook| hook.is_ended(true));
+    lead.is_ended_at("hangs", &stop, &[], twice(0));
     c.remove("hangs");
     assert!(lead.is_known() && how(&lead) == "done", "{}", lead.notes());
     let mut left: Vec<PathBuf> = fs::read_dir(lead.turns()).unwrap().map(|file| file.unwrap().path()).collect();

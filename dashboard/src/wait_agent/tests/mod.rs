@@ -287,6 +287,28 @@ fn what_cant_be_read_is_said() {
     is_lost(&w, &[], "feat-x gone: herdr has no agent of that name now, but its process goes on");
 }
 
+/// As one that a newer Heel wrote: none of its words are told.
+#[test]
+fn a_file_of_another_version_isnt_read() {
+    let w = lead("idle");
+    notes(&w, &over(json!({"said": "It is blue."})), json!({"version": 2}));
+    let lines = first(&w, &[], "feat-x settled");
+    assert!(!lines.iter().any(|line| line.contains("blue")), "{lines:?}");
+}
+
+/// In its pane. It goes on with what the coordinator asked for, and the coordinator is told their words.
+#[test]
+fn what_the_user_answered_is_told() {
+    let w = lead("idle");
+    let answers = json!([{"at": BEGIN - 50.0, "question": "Which color?", "answer": "green, and wait for me · a light one"}]);
+    notes(&w, &over(json!({})), json!({"ordered": BEGIN - 60.0, "answers": answers}));
+    for words in [&[][..], &["--now"]] {
+        let lines = first(&w, words, "feat-x settled");
+        let said = r#" the user answered its question "Which color?" with "green, and wait for me · a light one""#;
+        assert!(lines.iter().any(|line| line.ends_with(said)), "{lines:?}");
+    }
+}
+
 /// While it waits, its hook couldn't write something down.
 #[test]
 fn a_mark_that_comes_later_ends_the_wait() {

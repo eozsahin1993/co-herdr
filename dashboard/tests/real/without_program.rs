@@ -120,6 +120,13 @@ impl<'a> Gone<'a> {
         assert_eq!(self.c.text(&self.lead.file), self.kept, "it changed: {after}");
     }
 
+    /// Once the program asks git that, there is the file `asks`, and git does that first.
+    fn asks_whether_its_held(&self, first: &str) {
+        let git = self.c.asks("sh -c 'command -v git'");
+        let asks = format!("case \"$*\" in *coordHold*) : >'{}'; {first}\n;; esac", self.c.at("asks"));
+        self.c.script("git", &format!("#!/bin/sh\n{asks}\nexec '{git}' \"$@\"\n"));
+    }
+
     /// The download never ends. Its number is in the file `hangs`.
     fn download_hangs(&self) {
         self.hangs("curl");
@@ -203,6 +210,7 @@ fn one_that_was_cut_off_stays_as_it_is_until_then() {
     cut["cut"] = json!(5);
     c.write(&gone.lead.file, cut.to_string());
     gone.begun(1, &[]);
+    gone.is_known();
     assert_eq!(c.text(&gone.lead.file), cut.to_string());
     gone.hook(0, WROTE, &[]);
     gone.publishes();
@@ -313,10 +321,12 @@ fn it_is_ended_once_the_program_is_there() {
     let c = Check::new();
     let gone = Gone::new(&c);
     gone.publishes();
-    let (program, lock) = (gone.program(), gone.lead.is_locked());
+    let lock = gone.lead.is_locked();
+    // The program runs by then, and has yet to write.
+    gone.asks_whether_its_held("");
     let mut hook = gone.lead.starts(STOP, &[HOOK]);
-    until("it got the program", || program.exists() || !hook.is_running());
-    thread::sleep(Duration::from_millis(700));
+    until("the program runs", || c.has_file("asks") || !hook.is_running());
+    assert!(hook.is_running(), "it's over already");
     hook.is_ended(false);
     thread::sleep(Duration::from_millis(200));
     drop(lock);
@@ -333,9 +343,7 @@ fn one_that_got_the_program_is_ended_as_ever() {
     gone.publishes();
     // On hold, a lead isn't sent back. The hook alone is ended while the program asks git for that.
     c.passes("git config branch.feat/x.coordHold true");
-    let git = c.asks("sh -c 'command -v git'");
-    let asks = format!("case \"$*\" in *coordHold*) : >'{}'; sleep 0.7 ;; esac", c.at("asks"));
-    c.script("git", &format!("#!/bin/sh\n{asks}\nexec '{git}' \"$@\"\n"));
+    gone.asks_whether_its_held("sleep 0.7");
     gone.lead.is_ended_at("asks", &json!({"hook_event_name": "Stop"}), &[], |hook| hook.is_ended(false));
     gone.is_known();
     assert_eq!((&gone.lead.notes()["asked"], &gone.lead.notes()["turn"]["how"]), (&Value::Null, &json!("done")));
@@ -379,7 +387,11 @@ fn a_review_ends_first() {
     let gone = Gone::new(&c);
     c.set("HERDR_PANE_ID", "w2");
     c.set("REVIEW_WAITS", "1");
-    gone.download_hangs();
+    // This one goes on in the background, until the check has enough of it.
+    c.script(
+        "curl",
+        &format!("#!/bin/sh\nuntil [ -e '{0}/enough' ] || [ ! -e '{0}/home' ]; do sleep 0.05; done\nexit 1\n", c.t.display()),
+    );
     let stop = ends_its_review(&c, &gone.lead);
     let worker = "HEEL_WORKER=1";
     let began = Instant::now();
@@ -397,6 +409,10 @@ fn a_review_ends_first() {
     gone.forgets_marks();
     assert!(gone.hook(0, &stop, &[worker]).contains("does not count"), "{}", c.out());
     gone.nobody_knows("a review that ended, without asking for it");
+    // It would make its folder again after the check.
+    c.remove("heel/dashboard/bin/failed");
+    c.write("enough", "");
+    until("the download is given up", || c.has_file("heel/dashboard/bin/failed"));
 }
 
 /// The pane w2 reviews what w1 asked it to. What the hook gets once it says ok.
