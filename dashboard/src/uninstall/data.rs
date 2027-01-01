@@ -50,8 +50,8 @@ pub fn links(to: &Places, clone: &Path) -> Vec<PathBuf> {
     all.extend(themes.iter().filter(|theme| ends(theme, ".json")).cloned());
     all.extend(["coordinator.md", "dashboard"].map(|name| to.data.join(name)));
     all.retain(|link| leads_into(link, clone));
-    // Where the settings are looked for without XDG_CONFIG_HOME.
-    if fs::read_link(&to.at_home).is_ok_and(|leads| leads == to.data) {
+    // Where the settings are looked for without XDG_CONFIG_HOME. While they are away, it's all that says so: see hidden.
+    if fs::read_link(&to.at_home).is_ok_and(|leads| leads == to.data) && !leads_nowhere(&to.at_home) {
         all.push(to.at_home.clone());
     }
     let is_ours = |theme: &&PathBuf| match look(theme).leads_to {
@@ -66,8 +66,8 @@ pub fn links(to: &Places, clone: &Path) -> Vec<PathBuf> {
 /// there now, as one above it can too. What of Heel is in it nobody knows.
 pub fn hidden(to: &Places) -> Vec<(PathBuf, io::Error)> {
     let listed = [".claude/themes", ".claude/skills"].map(|name| to.home.join(name));
-    let files = [command(to), to.data.join("dashboard"), to.at_home.clone()];
-    let folders = files.iter().filter_map(|file| file.parent());
+    let files = [command(to), to.data.join("dashboard")];
+    let folders = files.iter().filter_map(|file| file.parent()).chain([to.at_home.as_path()]);
     let mut lost: Vec<&Path> = listed.iter().map(PathBuf::as_path).chain(folders).filter_map(lost_on_the_way).collect();
     lost.sort();
     lost.dedup();
@@ -236,6 +236,14 @@ fn in_gits_folder(git: &git::At, folder: &Path) -> io::Result<Option<String>> {
         .or(first("rr-cache/", &|_| false)?); // how the user solved a conflict
     if found.is_some() {
         return Ok(found);
+    }
+    // Git passes over a folder that it can't read, as one with the user's tags or the names of their worktrees.
+    for file in fs::read_dir(folder)? {
+        let file = file?;
+        let name = file.file_name().to_string_lossy().into_owned();
+        if name != "objects" && file.file_type()?.is_dir() && !is_readable(&file.path()).unwrap_or(false) {
+            return Ok(Some(name));
+        }
     }
     let exclude = folder.join("info/exclude");
     if exclude.exists() && !logic::is_untouched(&String::from_utf8_lossy(&fs::read(exclude)?)) {
