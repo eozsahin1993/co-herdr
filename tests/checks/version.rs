@@ -512,6 +512,11 @@ rows = [
     let new = h.text(&config);
     let only = |one: &str, other: &str| one.lines().filter(|line| !other.lines().any(|it| it == *line)).count();
     assert_eq!(only(old, &new) + only(&new, old), 3, "{new}");
+    // And the others are each there once, in the same order.
+    let common = |one: &str, other: &str| -> Vec<String> {
+        one.lines().filter(|line| other.lines().any(|it| it == *line)).map(str::to_owned).collect()
+    };
+    assert_eq!(common(&new, old), common(old, &new), "{new}");
     h.changes_and_releases("v0.3.0");
     h.heel(0, "update");
     h.lacks(&config);
