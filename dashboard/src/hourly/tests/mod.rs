@@ -1,4 +1,4 @@
-//! What the hourly cleanup goes by. The loop itself, its lock and its rounds are in tests/test-sweep-loop.sh, with real processes.
+//! What the hourly cleanup goes by. The loop itself, its lock and its rounds are in dashboard/tests/real/sweep_loop.rs, with real processes.
 
 use super::logic::{recent, Holder, Times, Who};
 use std::time::Duration;

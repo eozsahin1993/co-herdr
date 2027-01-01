@@ -14,7 +14,7 @@ use logic::{Call, Did, Judged, Tree, Verdict};
 use std::process::exit;
 
 /// It says each thing as soon as it's so: all of them can take a while, and what was removed is gone, whatever comes after it.
-type Say<'a> = &'a mut dyn FnMut(&str);
+pub type Say<'a> = &'a mut dyn FnMut(&str);
 
 pub fn run(words: &[&str]) -> ! {
     let Err(Stop(why, status)) = asked(words, &mut print) else { exit(0) };
@@ -218,4 +218,4 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;
