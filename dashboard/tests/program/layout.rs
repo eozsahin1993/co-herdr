@@ -1,4 +1,4 @@
-//! `heel layout`, also by its old path, dashboard/open.sh, with the real git and real processes. What it does with which panes is checked in
+//! `heel layout`, and the same by dashboard/open.sh, with the real git and real processes. What it does with which panes is checked in
 //! src/layout/tests/.
 
 use crate::home::{Home, Said};
@@ -90,6 +90,22 @@ fn it_needs_the_dashboard_and_herdr() {
     fails("run Heel's install.sh again");
     home.sets.borrow_mut().insert("HERDR_ENV".into(), "".into());
     fails("in a terminal inside herdr");
+}
+
+/// Sessions from before go on calling it so.
+#[test]
+fn by_its_old_path_it_takes_the_words_of_that() {
+    let home = coordinator();
+    a_shell(&home, "r");
+    closed(&home, &["u"]);
+    home.write("fake/calls", "");
+    let said = home.ends(&mut home.script("dashboard/open.sh", &["--only", "report"]));
+    assert_eq!(said.status, Some(0), "{said:?}");
+    said.has("started the report again").lacks("usage");
+    assert_eq!(changes(&home), ["herdr pane run r ~/.local/bin/heel report"]);
+    let said = home.ends(&mut home.script("dashboard/open.sh", &["--nonsense"]));
+    assert_eq!(said.status, Some(2), "{said:?}");
+    said.has("usage: open.sh ");
 }
 
 /// As from another coordinator: herdr's workspace is that of who runs it, and its panes are all there.
