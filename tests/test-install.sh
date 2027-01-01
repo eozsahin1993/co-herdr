@@ -146,8 +146,7 @@ herdr_has() {
 # fetched <clone>: the only program there is the one that belongs to it.
 fetched() {
   local name; name=heel-$(key_of "$1")
-  equals "$(in_bin "$1")" "$name $(cd "$1/dashboard/bin" && echo settings-*)"
-  equals "$(readlink "$1"/dashboard/bin/settings-*)" "$name"
+  equals "$(in_bin "$1")" "$name"
   "$1/dashboard/bin/$name" theme >/dev/null || fail "it doesn't run"
 }
 
@@ -198,7 +197,6 @@ without_the_program_it_says_what_to_do() {
   exits 2 "$clone/install.sh" --dryrun; equals "$out" "usage: ./install.sh [--dry-run] [--main]"
   exits 1 "$clone/install.sh" --main; has "then run this again: $clone/install.sh --main."
   exits 1 "$clone/dashboard/show.sh" usage --once; has "isn't published yet"
-  passes "$clone/dashboard/sidebar.sh" --update; equals "$out" ""   # install.sh has said it already
   has_no_settings "$clone"
   publish "$clone" 0000
   exits 1 "$clone/install.sh"; has "its checksum is wrong"; equals "$(snapshot)" "$before"
@@ -298,49 +296,34 @@ has_no_settings() {
     # shellcheck disable=SC2086  # its words
     equals "$("$settings" --project app $command 2>/dev/null || echo "failed")" failed
   done
-  exits 1 "$settings" --project app get Merge; has "no setting can be read or changed"
+  exits 1 "$settings" --project app get Merge; has "which $settings needs"
 }
-# What only changes the panes leaves the settings with the program from before.
-the_settings_outlive_a_change_of_the_panes() {
-  local clone="$T/heel"; local settings="$clone/skills/heel-settings/settings.sh"
+# As after a `git pull`. The program from before may have other rules, or know an agent's models otherwise.
+no_setting_is_read_with_the_program_from_before() {
+  local clone="$T/heel" one; local settings="$clone/skills/heel-settings/settings.sh"
   copy "$clone"; publish "$clone"
   # Nobody ran install.sh yet: it gets the program itself.
   passes "$settings" --project app set Merge me; equals "$("$settings" --project app get Merge)" me; fetched "$clone"
-  local one; for one in report/mod.rs settings/view/pane.rs settings/tests/mod.rs ../../agents/claude-logs.rs; do
-    echo "// changed" >>"$clone/dashboard/src/$one"
-  done; rm -r "$T/panes"
-  equals "$("$settings" --project app get Merge)" me
-  # Nor does a fetch take away the link that another one is just making. One that was stopped halfway goes.
-  local key; key=$(basename "$clone"/dashboard/bin/settings-*)
-  publish "$clone"; ln -s x "$clone/dashboard/bin/$key.$$"; ln -s x "$clone/dashboard/bin/$key.999999"
-  passes "$clone/dashboard/fetch.sh"
-  [[ -L $clone/dashboard/bin/$key.$$ && ! -L $clone/dashboard/bin/$key.999999 ]] || fail "$(ls "$clone/dashboard/bin")"
-  rm "$clone/dashboard/bin/$key.$$"; rm -r "$T/panes"
-  # But never one that may have other rules, or know an agent's models otherwise.
-  cp "$clone/agents/claude.rs" "$T/claude.rs"; echo "// changed" >>"$clone/agents/claude.rs"
-  has_no_settings "$clone"
-  cp "$T/claude.rs" "$clone/agents/claude.rs"; equals "$("$settings" --project app get Merge)" me
-  echo "// changed" >>"$clone/dashboard/src/settings/logic/catalog.rs"
-  has_no_settings "$clone"
-  publish "$clone"
-  equals "$("$settings" --project app get Merge 2>/dev/null)" me; fetched "$clone"
+  for one in agents/claude.rs dashboard/src/settings/logic/catalog.rs; do
+    echo "// changed" >>"$clone/$one"; rm -r "$T/panes"; has_no_settings "$clone"
+    publish "$clone"; equals "$("$settings" --project app get Merge 2>/dev/null)" me; fetched "$clone"
+  done
+  # Until January 2027 the settings had a link of their own to it. Those go, also one that was never finished.
+  ln -s "heel-$(key_of "$clone")" "$clone/dashboard/bin/settings-0123456789ab"; ln -s x "$clone/dashboard/bin/settings-0123456789ab.99"
+  passes "$clone/dashboard/fetch.sh"; fetched "$clone"
 }
 # As deep as it is: else a clone would keep the program from before, without a word.
 a_change_in_any_folder_needs_a_new_program() {
   local clone="$T/heel" src="$T/heel/dashboard/src" was now
-  copy "$clone"; was=$(keys_of "$clone"); equals "$(wc -w <<<"$was" | tr -d ' ')" 2
-  mkdir -p "$src"/report/a/b/tests "$src"/settings/a/b/tests
-  # Those of the tests change neither.
-  echo "// new" | tee "$src/report/a/b/tests/c.rs" >"$src/settings/a/b/tests/c.rs"; equals "$(keys_of "$clone")" "$was"
+  copy "$clone"; was=$(key_of "$clone"); equals "${#was}" 12
+  mkdir -p "$src"/report/a/b/tests
+  # Those of the tests don't change it.
+  echo "// new" >"$src/report/a/b/tests/c.rs"; equals "$(key_of "$clone")" "$was"
   local folder; for folder in a a/b; do
-    echo "// new" >"$src/report/$folder/c.rs"; now=$(keys_of "$clone")
-    [[ ${now% *} != "${was% *}" && ${now#* } == "${was#* }" ]] || fail "report/$folder: from $was to $now"; was=$now
-    echo "// new" >"$src/settings/$folder/c.rs"; now=$(keys_of "$clone")
-    [[ ${now% *} != "${was% *}" && ${now#* } != "${was#* }" ]] || fail "settings/$folder: from $was to $now"; was=$now
+    echo "// new" >"$src/report/$folder/c.rs"; now=$(key_of "$clone")
+    [[ ${#now} == 12 && $now != "$was" ]] || fail "report/$folder: from $was to $now"; was=$now
   done
 }
-# keys_of <clone>: the checksum of its program, and the one for the settings.
-keys_of() { bash -c 'source "$1/dashboard/binary.sh"; source "$1/dashboard/settings-program.sh"; echo "$program_key $settings_key"' _ "$1"; }
 in_words() { local text; for text in "$@"; do has "$text"; done; }
 
 # In double quotes, a description is YAML when it's a JSON string: no YAML parser needed.
@@ -701,7 +684,7 @@ check what_the_user_ran_is_named
 check a_download_that_breaks_is_tried_again
 check what_went_wrong_with_a_download_is_said
 check a_file_with_a_wrong_checksum_is_never_kept_or_run
-check the_settings_outlive_a_change_of_the_panes
+check no_setting_is_read_with_the_program_from_before
 check a_change_in_any_folder_needs_a_new_program
 check only_heel_is_in_the_menu
 check gh_stack_is_found_in_a_long_list

@@ -155,7 +155,7 @@ fn a_folder_with_a_space_or_outside_home_works() {
     }
 }
 
-/// As after a `git pull` that changed the program. A session that starts then would go without its status line for as long as it's open.
+/// As after a `git pull` that changed the program.
 #[test]
 fn without_the_program_there_is_no_line_until_it_is_fetched() {
     let home = home();
@@ -167,7 +167,6 @@ fn without_the_program_there_is_no_line_until_it_is_fetched() {
     fs::rename(home.path("bin/fetch"), &fetch).unwrap();
     assert_eq!(shows(&home, &json!({})), "");
     soon("fetched for the next time", || Path::new(&fetched).exists().then_some(()));
-    let settings = given(&home, 0, script(&home, &["--settings", home.path("code/app").to_str().unwrap()]), "");
-    let line = format!("'{}'", home.path("home/.config/heel/dashboard/status-line.sh").display());
-    assert_eq!(settings, format!(r#"{{"statusLine":{{"type":"command","command":"{line}"}}}}"#));
+    // What started sessions in earlier versions took any other answer for the settings.
+    assert_eq!(given(&home, 1, script(&home, &["--settings", "/"]), ""), "");
 }

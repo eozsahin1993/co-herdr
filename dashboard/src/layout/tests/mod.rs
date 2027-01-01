@@ -627,10 +627,12 @@ fn the_screens_are_known_however_they_run() {
         ("bash /x/dashboard/pane.sh report", true),
         ("bash /x/dashboard/show.sh report --no-repo", true),
         ("/x/dashboard/bin/heel-0123456789ab report --no-repo", true),
+        ("/x/dashboard/bin/heel-0123456789ab show report --no-repo", true),
         // Open since before the program was called heel, and before it was one.
         ("/x/dashboard/bin/heel-panes-0123456789ab report", true),
         ("python3 -I dashboard.py report", true),
         ("/x/dashboard/bin/heel-0123456789ab usage", false),
+        ("/x/dashboard/bin/heel-0123456789ab show usage", false),
         ("/x/dashboard/bin/heel- report", false),
         ("/x/dashboard/bin/heel-xyz report", false),
         ("vim report", false),

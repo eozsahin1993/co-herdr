@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 pub struct Said(String);
 
 impl Said {
+    pub fn of(lines: &[String]) -> Self {
+        Said(lines.join("\n"))
+    }
+
     #[track_caller]
     pub fn has(&self, text: &str) -> &Self {
         assert!(self.0.contains(text), "not there: {text}\n{}", self.0);

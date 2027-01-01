@@ -97,6 +97,9 @@ pub fn side_by_side<T: Send>(all: Vec<T>, work: impl Fn(T) + Sync) {
 }
 
 fn starts(command: &mut Command, what: String) -> Result<Beside> {
+    // One of this checkout would go on with the real herdr, also after the test.
+    #[cfg(test)]
+    crate::world::is_in(&command.get_program().to_string_lossy());
     apart(command.stdin(Stdio::null()));
     command.spawn().map(Beside).map_err(|error| Failed::new(what, broken(&error)))
 }

@@ -1,4 +1,5 @@
-//! order.sh in a made-up world. That each kind of start calls it is in tests/test-order.sh.
+//! order.sh in a made-up world. That each kind of start puts them in order is in the tests of init, lead, open and
+//! resume, which use the first functions here, too.
 
 use super::in_order;
 use crate::world::World;
@@ -10,16 +11,16 @@ fn space(w: &World, id: &str, label: &str, common: &str) {
     w.list("workspaces").push(json!({"workspace_id": id, "label": label, "worktree": worktree}));
 }
 
-fn ours(w: &World, id: &str, label: &str) {
+pub fn ours(w: &World, id: &str, label: &str) {
     space(w, id, label, &w.common());
 }
 
-fn other(w: &World, id: &str, label: &str) {
+pub fn other(w: &World, id: &str, label: &str) {
     space(w, id, label, "/code/other/.git");
 }
 
 /// The sidebar, from the top.
-fn sidebar(w: &World) -> String {
+pub fn sidebar(w: &World) -> String {
     let all = w.list("workspaces");
     all.iter().map(|space| space["workspace_id"].as_str().unwrap()).collect::<Vec<_>>().join(" ")
 }

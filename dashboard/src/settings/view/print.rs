@@ -9,6 +9,25 @@ use crate::settings::logic::rows::{Choice, Content, Row};
 use crate::settings::logic::summary::{Runs, Setting, Short, Summary};
 use std::fmt::{self, Display, Formatter};
 
+/// The same as at the top of ../mod.rs.
+pub const USAGE: &str = "  settings.sh show                 all of it: each setting in force, the user's rules and \"Next up\"
+  settings.sh show --chat          only the settings and the rules, in plain words, for the user to read in the chat
+  settings.sh show --terminal      the same as an aligned table: what `heel settings` prints
+  settings.sh line [--rules]       what decides about reviews and merges, in one line, with the rules below it: other scripts print that
+  settings.sh get <Key>            a setting's value in force
+  settings.sh set <Key> <value>    set it for this project alone
+  settings.sh remove <Key>         take this project's own one out: the shared one counts again
+  settings.sh add '<line>'         add a rule of the user's own, for this project. Not an idea or a question, unless: add --rule '<line>'
+  settings.sh remove '<line>'      take a rule out again
+  settings.sh --shared set|remove|add ...    the same, for all projects
+  settings.sh next                 this project's \"Next up\" list: ideas and open questions, numbered
+  settings.sh next add '<item>'    put one on it
+  settings.sh next remove <n>      take number n off it
+  settings.sh files                where the settings are: the shared file, then this project's
+  settings.sh tidy [--dry-run]     move an older file's rules and \"Next up\" to where they are now
+  settings.sh check <Key> <value>  whether it can be set to that: what is wrong with it, or what to know about it
+  settings.sh carry [--dry-run]    in all files: write down for leads what an older Worker model says for them too";
+
 /// What a command has to say, in words. In a terminal, headings can be bold.
 pub fn text(told: &Told, bold: bool) -> String {
     match told {

@@ -754,7 +754,7 @@ fn a_review_ends_too() {
     assert_eq!(c.text(&file), kept);
     // So it counts once the worker says it again, and until then the worker is asked for it.
     fs::rename(c.at("heel/program"), gone.program()).unwrap();
-    c.set("HEEL", gone.program().to_string_lossy());
+    c.set("HEEL", gone.program());
     let asks = gone.hook(0, &of(json!({"hook_event_name": "Stop", "last_assistant_message": "I'm done."})), &[worker]);
     assert!(asks.contains(r#""decision":"block""#), "{asks}");
     assert_eq!(gone.hook(0, &stop, &[worker]), "");

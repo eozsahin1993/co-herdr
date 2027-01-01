@@ -1,5 +1,4 @@
-//! `heel settings.sh <folder> …`, as skills/heel-settings/settings.sh calls it: what its process, its folder and its output have to do
-//! with it. All else about settings is in src/settings/tests/.
+//! `heel settings.sh …`, as skills/heel-settings/settings.sh calls it: what its process, its folder and its output have to do with it. All else about settings is in src/settings/tests/.
 
 use crate::home::{runs, soon, Home, Said};
 use std::fs;
@@ -9,8 +8,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 pub fn settings(home: &Home, words: &[&str]) -> Command {
-    let data = home.path("home/.config/heel");
-    home.heel(&[&["settings.sh", data.to_str().unwrap()], words].concat())
+    home.heel(&[&["settings.sh"], words].concat())
 }
 
 #[track_caller]
@@ -25,6 +23,22 @@ fn fails(home: &Home, status: i32, words: &[&str]) -> Said {
     let said = home.ends(&mut settings(home, words));
     assert_eq!(said.status, Some(status), "{words:?}: {said:?}");
     said
+}
+
+/// A Mac has no such names.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_whose_name_is_no_utf_8_has_settings_too() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let home = Home::new();
+    let config = home.path("").join(OsStr::from_bytes(b"caf\xe9"));
+    fs::create_dir_all(config.join("heel/projects")).unwrap();
+    fs::write(config.join("heel/projects/app.md"), "# app\n\n- Merge: me\n").unwrap();
+    let said = home.ends(settings(&home, &["get", "Merge"]).env("XDG_CONFIG_HOME", &config));
+    assert_eq!((said.out.as_str(), said.status), ("me", Some(0)), "{said:?}");
+    let said = home.ends(settings(&home, &["set", "Merge", "you"]).env("XDG_CONFIG_HOME", &config));
+    assert_eq!(said.status, Some(0), "{said:?}");
+    assert!(fs::read_to_string(config.join("heel/projects/app.md")).unwrap().contains("- Merge: you\n"));
 }
 
 const OWN: &str = "home/.config/heel/projects/app.md";
@@ -116,7 +130,6 @@ fn a_worktree_shares_its_repos_settings() {
 #[test]
 fn wrong_calls_print_the_usage() {
     let home = Home::new();
-    home.clones_heel(); // it's at the top of that script
     for call in [&[][..], &["get"], &["set", "Review"], &["set", "Bad:Key", "x"], &["remove"], &["--shared", "next"]] {
         fails(&home, 2, call);
     }

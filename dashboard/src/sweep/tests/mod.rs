@@ -2,7 +2,7 @@
 //! the real git.
 
 mod beside;
-mod git;
+pub mod git;
 mod goes;
 mod temp;
 mod verdicts;

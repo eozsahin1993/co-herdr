@@ -2,7 +2,7 @@
 
 use super::logic::{Row, Todo, Why};
 
-/// As at the top of queue.sh.
+/// As at the top of mod.rs.
 pub const USAGE: &str = "  queue.sh                   each of them: whether it can start now, or what it waits for
   queue.sh --next            only those that can start now
   queue.sh brief <branch>    its brief

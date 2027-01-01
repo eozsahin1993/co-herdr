@@ -4,6 +4,7 @@
 use super::{brief, drop, first, list, view};
 use crate::ask::{lock, queue};
 use crate::repo::Repo;
+use crate::starter::is_at_the_top;
 use crate::world::{World, BEGIN};
 use serde_json::{json, Value};
 use std::fs;
@@ -259,9 +260,6 @@ fn what_cant_be_read_is_said() {
 }
 
 #[test]
-fn the_usage_is_at_the_top_of_the_script() {
-    let script = fs::read_to_string(crate::clone().join("skills/heel-kickoff/queue.sh")).unwrap();
-    let there: Vec<&str> =
-        script.lines().filter_map(|line| line.strip_prefix("# ")).filter(|line| line.starts_with("  queue.sh")).collect();
-    assert_eq!(there.join("\n"), view::USAGE);
+fn the_usage_is_at_the_top() {
+    assert!(is_at_the_top(view::USAGE, include_str!("../mod.rs")));
 }

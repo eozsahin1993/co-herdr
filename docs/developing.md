@@ -44,7 +44,8 @@ do that in it, and `w.git("merge -q feat/a")` runs anything else. All that the c
 closes. `Home::new()` is a home folder of its own, with such a clone and the commands of `tests/fakes/`, and `home.heel(&["bar"])` is
 the program there. `Terminal::open(&home, &["usage"])` is that in a real terminal of 113 columns: `draws("…")` and `shows("…")` wait for
 what it's to draw, `types("…")` and `clicks("…")` are the user's, and `ends_by(signal)` says how it leaves the terminal. Where the program goes on with a script of Heel, call
-`home.clones_heel()` first: that one is then in the test's folder too, with cargo's program in it. `home.is_installed()` also has the
+`home.clones_heel()` first: that one is then in the test's folder too, with cargo's program in it. What a test has of its own, its folder, the
+clones and the environment, is made in `dashboard/tests/throwaway/`, also for those below. `home.is_installed()` also has the
 dashboard where `heel` looks for it, and `home.script("bin/heel", &["layout"])` is one of its scripts. All else belongs beside the code: that
 is where a look at it costs nothing.
 
@@ -63,12 +64,12 @@ lists and marks with names: `agents` and `pulls` say what there is, and `gh-down
 | something goes wrong | `w.with("gh-down")` | `touch "$FAKE/gh-down"` |
 | what was asked | `w.called("gh pr list")` | `called "gh pr list …"` |
 
-**What needs the real thing for the scripts of `heel-watch` and `heel-review`, and for Heel's hooks, is in `dashboard/tests/real/`**, also
-in Rust: the program as a process of its own, those hooks, and the real git, locks and signals. Each `Check::new()` there has a throwaway
-home, a repo `app` with a local origin, and a clone of Heel with the program that cargo has just built. `c.passes("heel topic feat/x hold")`
-runs it, and `c.lead("idle")` has a lead with its hook. They go by the same lists and marks, as files in `fake/`. `cargo test --test real
-<name>`, in `dashboard/`, runs a few of them. A new test of such a thing belongs there, and what a command says of what there is in the
-made-up world, where it takes no time.
+**What needs the real thing for the scripts of the skills, and for Heel's hooks, is in `dashboard/tests/real/`**, also in Rust: the program
+as a process of its own, those hooks, and the real git, locks and signals. Each `Check::new()` there has the same as a `Home`, always with
+a clone of Heel, but for `curl` and `python3`, which fail only in a `Home`. `c.passes("heel topic feat/x hold")` runs it, and
+`c.lead("idle")` has a lead with its hook. They go by the same lists and marks, as files in `fake/`. `cargo test --test real <name>`, in
+`dashboard/`, runs a few of them. A new test of such a thing belongs there, and what a command says of what there is in the made-up world,
+where it takes no time.
 
 All of those and the shell tests run the made-up ones as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and
 `listening` in `tests/lib.sh` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or

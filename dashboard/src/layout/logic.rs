@@ -85,7 +85,7 @@ pub fn twice(panes: &[Pane]) -> Vec<&str> {
 pub fn is_screen(command: &str, screen: Screen) -> bool {
     let called = format!(" {}", screen.name());
     command.match_indices(&called).any(|(at, _)| {
-        let program = &command[..at];
+        let program = command[..at].strip_suffix(" show").unwrap_or(&command[..at]);
         let build = program.trim_end_matches(|c: char| c.is_ascii_digit() || ('a'..='f').contains(&c));
         let build = build.strip_suffix('-').filter(|_| build.len() < program.len());
         ["dashboard.py", "pane.sh", "show.sh", "/heel"].iter().any(|name| program.ends_with(name))

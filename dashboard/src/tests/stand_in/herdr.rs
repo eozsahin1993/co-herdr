@@ -356,8 +356,11 @@ fn listed(files: &Files, what: &str) -> Said {
     Said::json(&json!({"result": {what: files.list(what)}}))
 }
 
-/// The git folder of the one that is there, if it's one of git.
+/// The git folder of the one that is there, if it's one of git. In the made-up world a new workspace that isn't a worktree is in none.
 fn common(files: &Files, path: &str) -> Option<String> {
+    if files.is_made_up() {
+        return None;
+    }
     git(files, &["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]).ok()
 }
 
