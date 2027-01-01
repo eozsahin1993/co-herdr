@@ -37,17 +37,20 @@ from=${HEEL_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/downl
 # stop <why, and what to do>...: a line each.
 stop() { printf '\n' >&2; printf '%s\n' "$@" >&2; exit 1; }
 has_terminal() { { : </dev/tty; } 2>/dev/null; }
-# get <file there> <name here>. It ends with 22 if there is no such file, as curl does, which says 37 for one in a folder.
+# get <file there> <name here>. It ends with 22 if there is no such file: 37 is what curl says of one in a folder. For any other
+# error of the server's, that is in $refused.
 get() {
   local status=0
-  curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 -o "$temp/$2" "$from/$1" 2>/dev/null || status=$?
+  refused=$(curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 -w '%{http_code}' -o "$temp/$2" "$from/$1" 2>/dev/null) || status=$?
+  [[ $status -ne 22 || $refused == 404 ]] || return 1
+  refused=""
   [[ $status -ne 37 ]] || status=22
   return "$status"
 }
 # has_git: a Mac has a stand-in for it, which opens a window of Apple's.
 has_git() {
-  local git; git=$(command -v git) || return 1
-  [[ $system != macos || $git != /usr/bin/git || -x $(xcode-select -p 2>/dev/null)/usr/bin/git ]]
+  local git tools; git=$(command -v git) || return 1
+  [[ $system != macos || $git != /usr/bin/git ]] || { tools=$(xcode-select -p 2>/dev/null) && [[ -n $tools && -x $tools/usr/bin/git ]]; }
 }
 
 # program_of <folder>: which program belongs to the Heel in there, in $program_key and $program. It may not be there.
@@ -85,13 +88,14 @@ finds() {
   if program_of "$mine" && download "$program_key"; then return 0; fi
   newest || { why=$?; installed; } && return
   if [[ $why -eq 22 ]]; then is_renewed; fi
+  [[ -z $refused ]] || stop "Heel's installer can't be had now, as the server answered with the error $refused. Nothing was changed." "Run the same command again later."
   stop "Can't reach GitHub, so nothing was changed. Are you online?" "Then run the same command again."
 }
 is_renewed() { stop "Heel's installer is being renewed right now, so nothing was changed." "Run the same command again in ten minutes."; }
 
 main() {
-  local mine="" program="" program_key="" system machine word knows
-  temp=""
+  local mine="" program="" program_key="" refused="" system machine word knows
+  temp="" other=""
   system=$(uname -s) machine=$(uname -m)
   case $system in Darwin) system=macos ;; Linux) system=linux ;; *) stop "Heel runs on a Mac or Linux, not on $system. On Windows, use WSL." ;; esac
   case $machine in arm64|aarch64) machine=arm64 ;; x86_64|amd64) machine=x86_64 ;; *) stop "Heel runs on ARM and x86-64, not on $machine." ;; esac
@@ -105,16 +109,19 @@ main() {
   [[ -r $mine/dashboard/binary.sh ]] || mine=""
 
   # The program takes that folder away at the end, by this name.
+  trap 'rm -rf "$temp" "$other"' EXIT
+  trap 'printf "\nStopped. Nothing was changed.\n" >&2; exit 130' INT TERM HUP QUIT
   temp=$(mktemp -d "${TMPDIR:-/tmp}/heel-get.XXXXXX") || stop "Couldn't make a temporary folder, so nothing was changed."
-  trap 'rm -rf "$temp"' EXIT
-  trap 'printf "\nStopped. Nothing was changed.\n" >&2; exit 130' INT TERM HUP
+  [[ $temp == /* ]] || temp=$PWD/$temp
   finds
   "$program" get >/dev/null 2>&1; knows=$?
   # Some systems run nothing in the folder for temporary files.
   if [[ $knows -eq 126 && $program == "$temp/heel" ]]; then
-    word=$(mktemp -d "$HOME/.heel-get.XXXXXX") || stop "Couldn't make a temporary folder in $HOME, so nothing was changed."
-    mv "$program" "$word/" && chmod 755 "$word/heel" && rm -rf "$temp"
-    temp=$word program=$word/heel
+    if ! { other=$(mktemp -d "$HOME/.heel-get.XXXXXX") && mv "$program" "$other/" && chmod 755 "$other/heel"; } 2>/dev/null; then
+      stop "Heel's program runs in none of the folders for it: not in $temp, and $HOME can't be written to. Nothing was changed."
+    fi
+    rm -rf "$temp"
+    temp=$other program=$other/heel
     "$program" get >/dev/null 2>&1; knows=$?
   fi
   # 126 and 127: it can't be started. More: the system ended it.

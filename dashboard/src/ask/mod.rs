@@ -351,7 +351,7 @@ pub fn user(question: &str) -> Option<String> {
     if let Some(answer) = crate::world::types(question) {
         return answer;
     }
-    print!("{question}");
+    let _ = write!(io::stdout(), "{question}");
     io::stdout().flush().ok()?;
     let mut answer = String::new();
     io::stdin().lock().read_line(&mut answer).ok()?;

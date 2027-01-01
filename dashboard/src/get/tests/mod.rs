@@ -145,8 +145,8 @@ fn only_a_folder_that_get_sh_made_is_taken_away() {
     all.iter().for_each(|folder| fs::create_dir_all(folder.join("log")).unwrap());
     let link = w.folder().join("heel-get.link");
     std::os::unix::fs::symlink(&all[2], &link).unwrap();
-    all.iter().chain([&link, &w.folder().join("heel-get.none")]).for_each(|folder| data::clears(folder));
-    data::clears(Path::new(""));
+    all.iter().chain([&link, &w.folder().join("heel-get.none")]).for_each(|folder| drop(data::Made(folder)));
+    drop(data::Made(Path::new("")));
     assert_eq!(all.map(|folder| folder.join("log").exists()), [false, false, true, true]);
     assert!(link.exists());
 }

@@ -88,8 +88,9 @@ web() {
 #!/bin/bash
 url=\${*: -1}
 echo "curl \$url" >>"$FAKE/calls"
-[[ ! -e $FAKE/slow ]] || sleep 1
-[[ \$url != */panes-newest/key || ! -e $FAKE/pointer-moves ]] || { rm "$FAKE/pointer-moves"; exit 22; }
+[[ ! -e $FAKE/slow || \$url != *\$(cat "$FAKE/slow" 2>/dev/null) ]] || sleep 3
+[[ \$url != */panes-newest/key || ! -e $FAKE/pointer-moves ]] || { rm "$FAKE/pointer-moves"; printf 404; exit 22; }
+[[ \$url != */panes-* || ! -e $FAKE/refuses ]] || { cat "$FAKE/refuses"; exit 22; }
 [[ ! -e $FAKE/offline ]] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
 case \$url in
   file://*) exec "$real_curl" "\$@" ;;
@@ -291,6 +292,8 @@ what_is_published_wrong_is_said_so() {
   : >"$key"; exits 1 without_terminal --yes; has "Can't reach GitHub"; unchanged
   echo "<html>Welcome to our hotel</html>" >"$key"; exits 1 without_terminal --yes; has "Can't reach GitHub"; unchanged
   rm "$key"; exits 1 without_terminal --yes; has "Heel's installer is being renewed right now"; lacks "Can't reach"; unchanged
+  # As by a proxy. That one doesn't go away in ten minutes.
+  printf 403 >"$FAKE/refuses"; exits 1 without_terminal --yes; has "as the server answered with the error 403"; lacks "renewed"; unchanged
 }
 
 # As where /tmp is mounted so: a stand-in for chmod that lets no file there run.
@@ -300,7 +303,15 @@ where_nothing_runs_in_the_temporary_folder_it_goes_on() {
   before=$(snapshot); passes without_terminal --dry-run; has "Only a look: nothing was changed"; unchanged
   printf '#!/bin/sh\n' >"$T/none"; cp "$T/bin/chmod" "$T/some"; cat "$T/none" >"$T/bin/chmod"
   exits 1 without_terminal --yes; has "Heel's program doesn't run on this system, so nothing was changed"; unchanged
-  cat "$T/some" >"$T/bin/chmod"; passes without_terminal --yes; all_there
+  cat "$T/some" >"$T/bin/chmod"
+  if [[ $(id -u) != 0 ]]; then
+    "$real" 500 "$HOME"; exits 1 without_terminal --yes; "$real" 700 "$HOME"; has "runs in none of the folders for it"; unchanged
+  fi
+  passes without_terminal --yes; all_there
+}
+a_folder_for_temporary_files_without_its_whole_path_is_emptied_too() {
+  machine git jq herdr gh claude; mkdir "$HOME/tmp"
+  TMPDIR=tmp passes without_terminal --dry-run; has "Only a look"; equals "$(ls -A "$HOME/tmp")" ""
 }
 
 it_goes_on_where_it_was_stopped() {
@@ -331,12 +342,27 @@ stopped_while_cloning_nothing_half_is_left() {
 }
 
 stopped_while_it_looks_it_says_only_that() {
-  machine git jq herdr gh claude; local before; before=$(snapshot); touch "$FAKE/slow"
+  machine git jq herdr gh claude; local before; before=$(snapshot); echo /herdr-heel/releases/latest >"$FAKE/slow"
   answers=("looking at" '\x03'); exits 130 piped; has "Stopped. Nothing was changed."; lacks "Can't reach"; lacks "Go ahead?"; unchanged
   rm "$FAKE/slow"; yes_to_all; passes piped
   # And it asks nothing after that, as Enter would be a yes to it.
-  before=$(snapshot); touch "$FAKE/slow"
+  before=$(snapshot); echo /herdr-heel/releases/latest >"$FAKE/slow"
   answers=("looking for a newer version" '\x03'); exits 130 piped; has "Stopped. Nothing was changed."; lacks "A key for it"; unchanged
+}
+# By Ctrl-\ too. And with its window closed, where nobody can be told any more.
+stopped_in_any_way_it_leaves_nothing_temporary() {
+  machine git jq herdr gh claude; local before; before=$(snapshot); echo /panes-newest/key >"$FAKE/slow"
+  answers=("getting Heel's installer" '\x1c'); is_cut_off; unchanged
+  answers=("getting Heel's installer" close); is_cut_off; unchanged
+  echo /herdr-heel/releases/latest >"$FAKE/slow"
+  answers=("looking at" close); is_cut_off; unchanged
+  sed 's|^exec|case "$1" in clone) sleep 30 ;; esac\nexec|' "$T/bin/git" >"$T/slow" && cat "$T/slow" >"$T/bin/git"
+  answers=("Go ahead?" '\r' " Heel ·" close); is_cut_off; equals "$(ls -A "$HOME/.local/share")" ""
+}
+# is_cut_off: it ends, and soon nothing temporary is left: a closed window doesn't wait for what ran in it.
+is_cut_off() {
+  local n by=piped; "$by" >/dev/null 2>&1; [[ $? -ne 124 ]] || fail "it went on"
+  for ((n = 0; n < 100; n++)); do [[ -n $(ls -A "$TMPDIR") ]] || return 0; sleep 0.1; done; nothing_temporary
 }
 stopped_while_it_updates_it_asks_nothing_more() {
   machine git jq herdr gh claude; used_before; answers=("A key for it" 'n\r'); passes installed_plugin
@@ -446,6 +472,13 @@ git_on_a_mac_comes_from_apple() {
   yes_to_all; passes piped
   has "get git, with Apple's own installer"; has "Apple asks in a window of its own"
   called "xcode-select --install"; all_there
+}
+# The git that a Mac has without Apple's tools only opens their window. So the one that looks for this folder's program isn't asked.
+without_apples_tools_its_git_is_never_asked() {
+  machine jq; copy_checkout "$T/plugins/heel"
+  rm "$T/bin/uname"; printf '#!/bin/sh\n[ "$1" = -m ] && echo arm64 || echo Darwin\n' >"$T/bin/uname"
+  printf '#!/bin/sh\nexit 2\n' >"$T/bin/xcode-select"; chmod +x "$T/bin/uname" "$T/bin/xcode-select"
+  PATH="$T/bin:/usr/bin" without_terminal_at "$T/plugins/heel" --here --dry-run >/dev/null 2>&1; called "panes-newest/key"
 }
 
 with_sudo_it_stops() {
@@ -707,9 +740,11 @@ check a_wrong_checksum_is_not_installed
 check only_a_whole_program_that_knows_the_word_is_run
 check what_is_published_wrong_is_said_so
 check where_nothing_runs_in_the_temporary_folder_it_goes_on
+check a_folder_for_temporary_files_without_its_whole_path_is_emptied_too
 check it_goes_on_where_it_was_stopped
 check stopped_while_cloning_nothing_half_is_left
 check stopped_while_it_looks_it_says_only_that
+check stopped_in_any_way_it_leaves_nothing_temporary
 check stopped_while_it_updates_it_asks_nothing_more
 check killed_it_ends_with_all_it_started
 check an_install_that_is_there_stays_as_it_is
@@ -718,6 +753,7 @@ check one_from_before_0_4_0_is_said_to_need_an_update
 check something_else_in_its_place_is_left_alone
 check git_that_only_the_system_can_install_is_named
 check git_on_a_mac_comes_from_apple
+check without_apples_tools_its_git_is_never_asked
 check with_sudo_it_stops
 check a_home_outside_the_tests_is_refused
 check piped_into_another_shell_it_says_so
