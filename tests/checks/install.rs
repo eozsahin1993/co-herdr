@@ -167,11 +167,9 @@ fn links_to_what_is_gone_are_removed() {
 /// The only one there is the one that belongs to that clone.
 #[track_caller]
 fn is_fetched(c: &Check, clone: &str) {
-    let (name, bin) = (format!("heel-{}", c.key_of(clone)), format!("{clone}/dashboard/bin"));
-    let settings = names(&bin).into_iter().find(|name| name.starts_with("settings-")).expect("settings.sh has no program");
-    assert_eq!(c.in_bin(clone), format!("{name} {settings}"));
-    assert_eq!(link(format!("{bin}/{settings}")), name);
-    c.tells([&format!("{bin}/{name}"), "theme"]);
+    let name = format!("heel-{}", c.key_of(clone));
+    assert_eq!(c.in_bin(clone), name);
+    c.tells([&format!("{clone}/dashboard/bin/{name}"), "theme"]);
 }
 
 #[test]
@@ -253,8 +251,6 @@ fn without_the_program_it_says_what_to_do() {
     c.has(&format!("then run this again: {install} --main."));
     c.exits(1, [&format!("{clone}/dashboard/show.sh"), "usage", "--once"]);
     c.has("isn't published yet");
-    c.passes([&format!("{clone}/dashboard/sidebar.sh"), "--update"]);
-    assert_eq!(c.out(), "", "install.sh has said it already");
     has_no_settings(&c, clone);
     c.publishes_with(clone, "0000");
     c.exits(1, [&install]);
@@ -284,7 +280,7 @@ fn has_no_settings(c: &Check, clone: &str) {
         assert_eq!(c.out(), "", "{command}");
     }
     c.exits(1, [&settings, "--project", "app", "get", "Merge"]);
-    c.has("no setting can be read or changed");
+    c.has(&format!("which {settings} needs"));
 }
 
 /// What the user typed is what they can run again, not a script that they have never heard of.
@@ -420,9 +416,9 @@ fn a_file_with_a_wrong_checksum_is_never_kept_or_run() {
     assert_eq!(c.in_bin(&clone), "failed");
 }
 
-/// What only changes the panes leaves the settings with the program from before.
+/// As after a `git pull`. The program from before may have other rules, or know an agent's models otherwise.
 #[test]
-fn the_settings_outlive_a_change_of_the_panes() {
+fn no_setting_is_read_with_the_program_from_before() {
     let c = home();
     let clone = &c.copies("heel");
     c.publishes(clone);
@@ -432,32 +428,19 @@ fn the_settings_outlive_a_change_of_the_panes() {
     c.passes([settings, "--project", "app", "set", "Merge", "me"]);
     assert_eq!(merge(), "me");
     is_fetched(&c, clone);
-    for one in ["report/mod.rs", "settings/view/pane.rs", "settings/tests/mod.rs", "../../agents/claude-logs.rs"] {
-        c.adds(&format!("heel/dashboard/src/{one}"), "// changed");
+    for one in ["agents/claude.rs", "dashboard/src/settings/logic/catalog.rs"] {
+        c.adds(&format!("heel/{one}"), "// changed");
+        fs::remove_dir_all(c.at("panes")).unwrap();
+        has_no_settings(&c, clone);
+        c.publishes(clone);
+        assert_eq!(merge(), "me");
+        is_fetched(&c, clone);
     }
-    fs::remove_dir_all(c.at("panes")).unwrap();
-    assert_eq!(merge(), "me");
-    // Nor does a fetch take away the link that another one is just making. One that was stopped halfway goes.
+    // Until January 2027 the settings had a link of their own to it. Those go, also one that was never finished.
     let bin = format!("{clone}/dashboard/bin");
-    let key = names(&bin).into_iter().find(|name| name.starts_with("settings-")).expect("it's there");
-    c.publishes(clone);
-    let [making, stopped] = [std::process::id(), 999_999].map(|by| format!("{bin}/{key}.{by}"));
-    links("x", &making);
-    links("x", &stopped);
+    links(format!("heel-{}", c.key_of(clone)), &format!("{bin}/settings-0123456789ab"));
+    links("x", &format!("{bin}/settings-0123456789ab.99"));
     c.passes([&format!("{clone}/dashboard/fetch.sh")]);
-    assert!(c.has_file(&making) && !c.has_file(&stopped), "{:?}", names(&bin));
-    fs::remove_file(making).unwrap();
-    fs::remove_dir_all(c.at("panes")).unwrap();
-    // But never one that may have other rules, or know an agent's models otherwise.
-    let models = c.text("heel/agents/claude.rs");
-    c.adds("heel/agents/claude.rs", "// changed");
-    has_no_settings(&c, clone);
-    c.write("heel/agents/claude.rs", models);
-    assert_eq!(merge(), "me");
-    c.adds("heel/dashboard/src/settings/logic/catalog.rs", "// changed");
-    has_no_settings(&c, clone);
-    c.publishes(clone);
-    assert_eq!(merge(), "me");
     is_fetched(&c, clone);
 }
 
@@ -466,29 +449,16 @@ fn the_settings_outlive_a_change_of_the_panes() {
 fn a_change_in_any_folder_needs_a_new_program() {
     let c = home();
     let clone = c.copies("heel");
-    // The checksum of its program, and the one for the settings.
-    let keys = || {
-        let asks =
-            r#"source "$1/dashboard/binary.sh"; source "$1/dashboard/settings-program.sh"; echo "$program_key $settings_key""#;
-        let said = c.tells(["bash", "-c", asks, "_", &clone]);
-        let (program, settings) = said.split_once(' ').expect("there are two");
-        assert!(!program.is_empty() && !settings.is_empty() && !settings.contains(' '), "{said}");
-        (program.to_owned(), settings.to_owned())
-    };
     let new = |file: &str| c.write(format!("heel/dashboard/src/{file}"), "// new\n");
-    let mut was = keys();
-    // Those of the tests change neither.
+    let mut was = c.key_of(&clone);
+    assert_eq!(was.len(), 12, "{was}");
+    // Those of the tests don't change it.
     new("report/a/b/tests/c.rs");
-    new("settings/a/b/tests/c.rs");
-    assert_eq!(keys(), was);
+    assert_eq!(c.key_of(&clone), was);
     for folder in ["a", "a/b"] {
         new(&format!("report/{folder}/c.rs"));
-        let now = keys();
-        assert!(now.0 != was.0 && now.1 == was.1, "report/{folder}: from {was:?} to {now:?}");
-        was = now;
-        new(&format!("settings/{folder}/c.rs"));
-        let now = keys();
-        assert!(now.0 != was.0 && now.1 != was.1, "settings/{folder}: from {was:?} to {now:?}");
+        let now = c.key_of(&clone);
+        assert!(now.len() == 12 && now != was, "report/{folder}: from {was} to {now}");
         was = now;
     }
 }

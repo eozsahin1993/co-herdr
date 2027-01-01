@@ -16,7 +16,7 @@ fn a_change_has_the_checks_of_its_name() {
     assert_eq!(of("get.sh", &all), ["get"]);
     assert_eq!(of("dashboard/src/update/logic.rs", &all), ["version"]);
     assert_eq!(of("dashboard/fetch.sh", &all), ["install", "version"]);
-    assert_eq!(of("tests/test-get.sh", &all), ["get"]);
+    assert_eq!(of("tests/checks/get.rs", &all), ["get"]);
     assert_eq!(of("tests/checks/version.rs", &all), ["version"]);
     // What is called like something of the tools, but isn't of them.
     assert_eq!(of("dashboard/tests/program/run.rs", &all), [""; 0]);

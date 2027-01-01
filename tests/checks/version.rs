@@ -573,11 +573,8 @@ fn an_update_waits_for_the_new_versions_program() {
     h.heel(0, "update");
     h.is_at("Heel 0.2.0");
     assert_eq!(merge(), "me");
-    // The new one, a link for the settings, and nothing else left there.
-    let new = format!("heel-{}", h.key_of(&h.clone));
-    let there = names(h.bin());
-    assert!(there.len() == 2 && there[0] == new && there[1].starts_with("settings-"), "{there:?}");
-    assert_eq!(link(format!("{}/{}", h.bin(), there[1])), new);
+    // The new one, and nothing else left there.
+    assert_eq!(names(h.bin()), [format!("heel-{}", h.key_of(&h.clone))]);
     // One of the panes alone waits too, as scripts need the program.
     h.changes_the_program("changed");
     h.releases("v0.3.0");
@@ -968,9 +965,7 @@ fn a_stopped_update_has_changed_nothing() {
         assert_eq!(update.ends(), 130, "{signal}: {}", h.out());
         assert_eq!(h.head(), was);
         forgets(&h, &["unpacks", "goes-on"]);
-        let there = names(h.bin());
-        assert!(there.len() == 2 && there[1].starts_with("settings-"), "{there:?}");
-        assert_eq!(format!("{}/{}", h.bin(), there[0]), h.own_program());
+        assert_eq!(names(h.bin()), [format!("heel-{}", h.key_of(&h.clone))]);
     }
     h.heel(0, "update");
     h.is_at("Heel 0.2.0");
@@ -1120,7 +1115,7 @@ fn an_update_by_0_4_0_gets_here() {
         let released = here("tests/update-of-0.4.0.sh");
         h.exits(status, &[&["bash", "-c", script, "_", &released, &h.clone], words].concat()[..]);
     };
-    // It only waits for the part that reads the settings.
+    // It waits for the new version's program.
     h.adds("source/dashboard/src/settings/logic/catalog.rs", "// changed");
     h.changes_and_releases("v0.5.0");
     by_0_4_0(1, &[]);
