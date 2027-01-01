@@ -99,7 +99,9 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             is_out = false;
             said.note(why);
         }
+        // Without its first line it isn't found, and stays without a word.
         if herdr_config::ours().has_look {
+            is_out = false;
             said.adds(view::look_stays(&to.short(Path::new(&config.path))));
             in_herdr.push(view::LOOK.to_owned());
         }

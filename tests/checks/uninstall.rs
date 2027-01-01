@@ -264,6 +264,19 @@ fn a_look_that_cant_be_taken_out_is_said_so() {
     assert_eq!(rest, ["onboarding = false"]);
 }
 
+/// Heel finds its look by the comment at its beginning, and the copies are still good for something while the rest is there.
+#[test]
+fn a_look_without_its_first_line_is_named_too() {
+    let h = installed();
+    h.passes([&h.heel, "sidebar", "--write"]);
+    let config = h.herdrs_config().lines().filter(|line| !line.starts_with("# Heel: names only")).collect::<Vec<_>>().join("\n");
+    h.write(h.var("HERDR_CONFIG_PATH"), config + "\n");
+    h.uninstalls(0);
+    h.has_all(&["Heel's look is still in ~/.config/herdr/config.toml", "Heel is uninstalled"]);
+    h.has("herdr's config as it was before each change of Heel's:\n");
+    assert!(h.herdrs_config().contains("heel bar"), "it's gone");
+}
+
 /// This version's own can't be had then, and it isn't needed: any that knows how will do.
 #[test]
 fn without_its_program_it_takes_mains_newest() {
