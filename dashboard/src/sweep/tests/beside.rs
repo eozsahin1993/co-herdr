@@ -9,7 +9,7 @@ use std::fs;
 /// What is said before the name of the file.
 pub const UNREAD: &str =
     "nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. \
-                          Once both are settled, delete that:";
+                          Once both are settled, delete that and its marks:";
 /// What its conversation names, and only somebody who looks can tell whose it is.
 const NAMED: &str = "pull request #8 from feat/y is open, which its lead or a worker has worked with, or only named";
 const NOBODY: &str = "all in main, but nobody can tell whether its lead has another pull request open";
@@ -295,12 +295,15 @@ fn what_nobody_can_tell_of_its_conversations_is_left_to_the_user() {
     its.passes("").has("read ").has("but nobody knows whether the user wrote to feat-x");
     let said = its.fails("--check w1 --but w1:p1", 1);
     said.has(&format!("feat-x: not finished ({NOBODY}: what the hook of feat-x wrote down can't be read"));
+    its.has_a_mark("feat-x");
+    its.has_no_notes("feat-x");
+    its.fails("--check w1 --but w1:p1", 1).has(&format!("{NOBODY}: what the hook of feat-x wrote down can't be read"));
     let seen = said.has("dropping it would lose:").state();
     its.passes(&format!("--drop w1 {seen}")).has("w1 feat-x: removed");
 }
 
-/// It had to be emptied, as nothing else could be written there: what it has open nobody can tell. Nor what the user wrote to it, and
-/// once the file is gone nothing says so any more.
+/// It had to be emptied, as nothing else could be written there, or there never was one, only a mark that something couldn't be written
+/// down: what it has open nobody can tell. Nor what the user wrote to it, and once the file is gone nothing says so any more.
 #[test]
 fn the_file_of_a_worker_that_cannot_be_read_keeps_it() {
     let its = with_a_conversation();
@@ -311,15 +314,20 @@ fn the_file_of_a_worker_that_cannot_be_read_keeps_it() {
     its.lands("feat/x");
     its.push("feat/x");
     let file = its.file("feat-x-tests");
-    let why = format!("{UNREAD} {}", file.display());
+    let why = format!("{UNREAD} {}*", file.display());
     let is_kept = || {
         its.passes(&format!("--drop feat-x {seen}")).has(&format!("feat-x: it can't be dropped ({why}), left alone"));
         its.is_there();
     };
     its.is_broken("feat-x-tests");
-    for marked in [false, true] {
+    for (has_file, marked) in [(true, false), (true, true), (false, true)] {
         if marked {
-            fs::write(file.with_extension("json.unknown.a1"), "").unwrap();
+            its.has_a_mark("feat-x-tests");
+        }
+        if !has_file {
+            its.has_no_notes("feat-x-tests");
+            // Nor if the coordinator has written to its lead since, and so has read that.
+            its.has_notes("feat-x", &with(through(), "ordered", json!(4_000_000_000_i64)));
         }
         its.is("keep", "feat/x", &why);
         its.stays();
@@ -334,7 +342,7 @@ fn the_file_of_a_worker_that_cannot_be_read_keeps_it() {
     is_kept();
     its.git("config --unset branch.feat/x.coordHold");
     // As it says.
-    fs::remove_file(file.with_extension("json.unknown.a1")).unwrap();
-    its.has_no_notes("feat-x-tests");
+    its.has_notes("feat-x", &through());
+    its.has_no_marks("feat-x-tests");
     its.is("done", "feat/x", "all in main");
 }

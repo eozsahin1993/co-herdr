@@ -221,11 +221,12 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
    command that is called as the link is, and hands on all that it was given. Its words, its exit status and what it prints stay as
    they were. What stood at the top of the script goes to the top of its `mod.rs`. Starting the program that way costs about 20 ms
    more than by itself, most of it for finding it. If the program isn't there, as after a `git pull`, the starter fetches it, which
-   takes a while and can fail. So a hook still has a script of its own: where others go by what it writes down, it says first that
-   nobody knows, as `heel-watch/hook.sh` does.
-   And what runs all the time asks for it only once in two minutes (`fetch_failed` in `dashboard/binary.sh`), but not what comes only once.
-   `bin/guard.sh` is the one exception: Claude waits for it before each tool, so it doesn't look for the program that belongs to the
-   commit as long as there is only one.
+   takes a while and can fail. So a hook of Claude Code still has a script of its own, as it has only some seconds and must lose nothing.
+   What all three share is in `bin/before.sh`: the program from before goes on, and the new one is fetched beside it. Only if none from
+   before knows the command, the script does something itself, and that is as little as can be: it says that nobody knows.
+   `heel-watch/hook.sh` leaves a mark for a turn, and `heel-review/hook.sh` has the verdict of a final check count as a no. So a command
+   that a hook runs keeps its name, and takes from Claude Code what it took before. Both look for the program that belongs to the commit
+   first. `bin/guard.sh` doesn't as long as there is only one: Claude waits for it before each tool.
 4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
    and into the check in `report/tests/report.rs` that compares it with the real one. What has to do with what git really loses or merges
    has a `World::with_git()`. What needs a hook, real processes or the real git beside them goes to `dashboard/tests/real/quiet.rs`.
@@ -247,7 +248,8 @@ Heel use it at the same time:
   time: on a slow computer two have it then, and a change is lost. Only `state/limits.json` has none: each session writes all of it,
   with numbers it was just told.
 - **A turn that a hook can't write down isn't dropped in silence:** it leaves a mark beside the file, and everyone who reads that says that
-  nobody knows, until the next change.
+  nobody knows, until the next change. One that only waits for the program says so in the name of its mark. The program then writes that
+  down as of the time of the mark, after what came before it: two that wait at once may get the program in any order.
 - **Test it from both sides:** what the shell writes and the program reads, the other way round, and both at once.
 
 ## Adding a setting

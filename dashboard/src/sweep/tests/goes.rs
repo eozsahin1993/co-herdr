@@ -328,7 +328,7 @@ fn but_not_of_a_lead_that_dropped_its_own() {
 fn a_file_that_keeps_a_topic_is_named_whatever_else_is_open() {
     let its = topic();
     its.commit("feat/x");
-    let why = format!("{} {}", super::beside::UNREAD, its.file("feat-x-tests").display());
+    let why = format!("{} {}*", super::beside::UNREAD, its.file("feat-x-tests").display());
     let opens: [(&str, &dyn Fn()); 4] = [
         ("commits in no merged pull request", &|| {}),
         ("pull request #7 is open", &|| its.open("feat/x", 7, json!({}))),

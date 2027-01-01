@@ -10,6 +10,18 @@ pub const USAGE: &str = "  review.sh diff [<branch>]     for a lead's reviewer: 
   review.sh done <id> <verdict> ends it with ok or fix, or with none if there was no answer. In Claude
                                 Code hook.sh does that. Elsewhere the reviewer: `diff` and `check` say so";
 
+/// Nobody has to say any more that a review runs: the reviewer reads the change with review.sh, and that says it.
+pub fn does_nothing(at_its_end: bool, review: &str) -> String {
+    if at_its_end {
+        return "This does nothing any more: review.sh, which the reviewer runs, keeps what was reviewed.".to_owned();
+    }
+    format!(
+        "This does nothing any more. Tell the reviewer to read the change with this, which also shows it in the report and keeps the commit:
+  a lead's reviewer: {review} diff <branch>
+  the coordinator's final check: {review} check <branch>. Without it, may-merge.sh says no"
+    )
+}
+
 pub fn no_name(branch: &str) -> String {
     format!("{branch} is no name of a branch")
 }
