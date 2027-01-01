@@ -4,7 +4,8 @@
     touched.py <since> <main>     both are commits that HEAD has
 
 What changed is what differs from both: what came in from main was checked there, and what was pushed before had its turn.
-It prints "rust" if the program or one of Heel's scripts changed, and then "<test>:<check> <round>", a round for each dozen:
+It prints "rust" if the program or one of Heel's scripts changed, "tools" if something changed that tests/checks/ is about, and then
+"<test>:<check> <round>", a round for each dozen:
 
     round 0     those that read the repo's own files, as any change can break them
     from 1 on   by how much a check's text has in common with the changed lines: the words of both, and a word that few checks
@@ -109,8 +110,8 @@ def before(since, path):
 
 
 # How any of them is run.
-HARNESS = (".github/workflows/checks.yml", ".github/as-merged.sh", "tests/run.sh", "tests/touched.py", "tests/fakes/*", "tests/stand-in.sh",
-           "dashboard/src/tests/stand_in/*")
+HARNESS = (".github/workflows/checks.yml", "tools/run.sh", "tools/src/as_merged.rs", "tests/run.sh", "tests/touched.py", "tests/fakes/*",
+           "tests/stand-in.sh", "dashboard/src/tests/stand_in/*")
 
 
 def left_out(since):
@@ -160,10 +161,12 @@ wanted = {name: text for name, text in checks.items() if name.split(":")[0] not 
 changed = changes(sys.argv[1]) & changes(sys.argv[2])
 # The tests in Rust run the scripts too: those in dashboard/tests/real/ and program/. What bin/installed.sh and lock.sh say is in Rust
 # too, and its tests hold both to the same. And dashboard/tests/sources/ reads them all.
-programs = r"dashboard/((src|tests)/.*|Cargo\..*|rustfmt\.toml)|agents/.*\.rs"
+programs = r"dashboard/((src|tests)/.*|Cargo\..*)|rustfmt\.toml|agents/.*\.rs"
 scripts = r"(dashboard|agents|bin)/[^/]+\.sh|bin/heel|skills/.*\.sh|install\.sh|tests/(fakes/.*|stand-in\.sh)"
 if any(re.fullmatch(programs, path) or os.path.isdir("dashboard/tests") and re.fullmatch(scripts, path) for path in changed):
     print("rust")
+if any(re.fullmatch(r"(tools|tests/checks|release|\.github)/.*|rustfmt\.toml", path) for path in changed):
+    print("tools")
 lines = []
 for path in sorted(changed):
     if not path.endswith(".md"):  # round 0 looks at those

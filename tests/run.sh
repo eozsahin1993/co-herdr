@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every check of this repo: ShellCheck, the lints and tests of the Rust in dashboard/, then the
+# Every check of this repo: ShellCheck, the lints and tests of the Rust in dashboard/ and tools/, then the
 # tests of it all. CI runs this too.
 #
 #   tests/run.sh                      everything
@@ -30,7 +30,7 @@ lint() {
   [[ $shellcheck != *$'\n'* ]] || echo "${shellcheck#*$'\n'}"
   # Not the links to bin/starter.sh, which would be read once for each.
   # shellcheck disable=SC2016  # for the bash that it's run in
-  for file in .github/*.sh get.sh bin/heel bin/*.sh agents/*.sh install.sh release/*.sh dashboard/*.sh skills/heel*/*.sh tests/*.sh tests/fakes/*; do
+  for file in get.sh bin/heel bin/*.sh agents/*.sh install.sh release/*.sh dashboard/*.sh tools/*.sh skills/heel*/*.sh tests/*.sh tests/fakes/*; do
     [[ -L $file ]] || echo "$file"
   done |
     xargs -P "$at_once" -n 1 bash -c 'args=(-x)
@@ -40,14 +40,15 @@ lint() {
       else printf "%s\nFAIL  shellcheck: %s\n" "$said" "$1"; exit 1; fi' "${shellcheck%%$'\n'*}"
 }
 
-# The panes' program: its format, its lints and its own tests.
+# rust <folder> [<what it is>]: the format, the lints and the tests of the panes' program in dashboard/, or of tools/, whose tests
+# are in tests/checks/.
 rust() {
-  local failures=0 name
+  local failures=0 name of=${2:-}
   check_rust() {
-    name=$1; shift
+    name=$1$of; shift
     if "$@"; then echo "ok    $name"; else echo "FAIL  $name"; failures=1; fi
   }
-  cd dashboard || return 1
+  cd "$1" || return 1
   check_rust "cargo fmt" cargo fmt --check
   check_rust "cargo clippy" cargo clippy --quiet --locked --all-targets -- -D warnings
   check_rust "cargo test" cargo test --quiet --locked
@@ -78,7 +79,7 @@ start() {
   names+=("$name")
 }
 
-start_lints() { start shellcheck lint; start rust rust; }
+start_lints() { start shellcheck lint; start rust rust dashboard; start tools rust tools " of the tools"; }
 # start_tests <file>...: big files first, so that none is left to run alone at the end.
 begun=0
 start_tests() {
@@ -104,7 +105,8 @@ start_touched() {
   tests/touched.py "$@" >"$results/rounds" || { echo "FAIL  run.sh: tests/touched.py can't tell what goes with this change"; exit 1; }
   HEEL_UNTIL=$(( $(date +%s) + ${HEEL_SECONDS:-35} )); export HEEL_UNTIL
   picked=$(grep -c ' ' "$results/rounds")
-  if grep -qx rust "$results/rounds"; then start rust rust; fi
+  if grep -qx rust "$results/rounds"; then start rust rust dashboard; fi
+  if grep -qx tools "$results/rounds"; then start tools rust tools " of the tools"; fi
   # shellcheck source=dashboard/binary.sh
   source dashboard/binary.sh
   if [[ ! -x $program ]]; then

@@ -112,12 +112,12 @@ refused then, as over https git would push the new commit, which nothing has che
 CI runs all of it at every push to any branch, with or without a pull request: the lints on one machine, and the checks dealt out
 over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new check, needs nothing for that.
 
-- **It checks the branch with `main` merged in**, as `main` was at the push (`.github/as-merged.sh`): some mistakes only show there.
+- **It checks the branch with `main` merged in**, as `main` was at the push (`tools/src/as_merged.rs`): some mistakes only show there.
   If that can't be merged, the run fails and says so.
 - **A slow test file about one script can run only when it has to:** it says so at its top, as `tests/touched.py` describes. It
   runs when that script changes, or what it uses, what uses it, the tests, or what those run. On `main` and for a release it always
   runs, and so with `tests/run.sh` by hand. A run without it says so at its end. None does so now.
-- **After a green try nothing runs twice.** The first job of each workflow finds the try of that commit (`.github/tried.sh`). If all
+- **After a green try nothing runs twice.** The first job of each workflow finds the try of that commit (`tools/src/tried.rs`). If all
   jobs passed there, with the same `main`, the others are skipped, and that job links to the try. If `main` has moved on, or GitHub
   doesn't answer, all runs as usual. So it does for a push without a try, such as your own.
 - **A newer push ends the older run** of the same branch, but never one on `main` or for a version.
@@ -132,6 +132,12 @@ comes to `main` (`panes.yml`). A real Mac only starts both of those for a releas
 Before it publishes them, `panes.yml` runs the tests in `dashboard/tests/program/` with the one it built for
 Linux on ARM. If one fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by
 chance, run it again, and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
+
+**What only this repo needs is a program of its own**, in `tools/`: the release, and what the workflows call. `tools/src/main.rs` says
+what there is, and `tools/run.sh <word>` builds and runs it. It uses no crate, as each job of CI builds it first, and one of
+them may write to the repo. Its checks are in `tests/checks/`, with a real git in a temp folder and the made-up `gh`: `Check` in
+`check.rs` there has what `tests/lib.sh` has for the shell tests, by the same names. A new check of something outside the program belongs there.
+`cargo test --manifest-path tools/Cargo.toml <name>` runs a few of them.
 
 In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. So has each script that has
 [moved in](#moving-a-script), such as `quiet/` and `hook/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
@@ -301,6 +307,9 @@ Added, `fix:` under Fixed, the rest under Other. So a good title is all a change
 If anything fails, there is no release. If it was a hiccup, run the failed jobs again. If it needs a fix,
 merge that and tag the next number: a tag without a release never counts, and what it had is in the
 next one's notes.
+
+**What the version is about in short** can come first: write it in `release/v0.2.0.md`, on `main` before the tag. The release then
+begins with that, and the list of titles is below, folded up.
 
 ## The pictures in the README
 

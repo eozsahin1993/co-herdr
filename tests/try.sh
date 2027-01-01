@@ -43,7 +43,7 @@ if [[ $fork == true ]]; then echo "note  $short wasn't tried at GitHub: $repo is
 
 now=$(date +%s)
 # Its own commit there, so that nothing of a try is shown for the real one.
-tried=$(.github/tried.sh --commit "$commit")
+tried=$(tools/run.sh tried --commit "$commit")
 branch=try/$short-$now
 # Those that a killed one has left. No try takes an hour.
 old=()

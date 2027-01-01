@@ -1,0 +1,41 @@
+//! What whoever works on Heel needs, and its CI. No part of `heel`, which goes to everybody. tools/run.sh builds and calls it.
+//!
+//!     tools/run.sh release <word>...              release.rs. By hand it's release/release.sh
+//!     tools/run.sh as-merged [<path>...]          as_merged.rs, for the workflows: check a branch with main merged in
+//!     tools/run.sh tried [--commit <commit>]      tried.rs, for the workflows: whether the try before a push has checked it all
+//!     tools/run.sh ran-at-push                    ran_at_push.rs, for perf.yml: whether the push of a pull request was checked
+//!     tools/run.sh program publish|newest         program.rs, for panes.yml: the ready-made program, and which one is main's
+
+mod as_merged;
+mod program;
+mod ran_at_push;
+mod release;
+mod run;
+mod tried;
+
+use run::Stop;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args_os().skip(1).map(|word| word.to_string_lossy().into_owned()).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let done = match words[..] {
+        ["release", ref words @ ..] => release::run(words),
+        ["as-merged", ref paths @ ..] => as_merged::run(paths),
+        ["tried"] => tried::run(),
+        ["tried", "--commit", commit] => tried::prints_commit(commit),
+        ["ran-at-push"] => ran_at_push::run(),
+        ["program", "publish", folder] => program::publish(folder),
+        ["program", "newest"] => program::newest(),
+        _ => Err(Stop::new("tools/run.sh: there is no such command. tools/src/main.rs says what there is", 2)),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(stop) => {
+            if !stop.why.is_empty() {
+                eprintln!("{}", stop.why);
+            }
+            ExitCode::from(stop.status)
+        }
+    }
+}

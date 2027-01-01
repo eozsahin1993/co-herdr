@@ -18,7 +18,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.run_id || github.ref }}
   cancel-in-progress: true
 
-env:  # for .github/as-merged.sh
+env:  # for tools/run.sh as-merged
   PUSHED_AT: ${{ github.event.repository.pushed_at }}
   BEFORE: ${{ github.event.before }}
 
@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - id: paths
         run: >-
-          .github/as-merged.sh
+          tools/run.sh as-merged
           'get.sh'
           'install.sh'
           'bin'
@@ -49,6 +49,7 @@ jobs:
           'dashboard/src/install'
           'dashboard/src/installed.rs'
           'dashboard/src/system.rs'
+          'dashboard/src/uninstall'
           'dashboard/src/herdr_config'
           'dashboard/src/ask'
           'dashboard/src/version'
@@ -59,7 +60,7 @@ jobs:
           'tests/test-init.sh'
           '.github/workflows/install.yml'
       - id: tried
-        run: .github/tried.sh
+        run: tools/run.sh tried
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -73,7 +74,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: .github/as-merged.sh
+      - run: tools/run.sh as-merged
       - run: dashboard/build.sh  # the program of a change is published only once it's on main
         env:  # as in checks.yml
           CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
@@ -101,7 +102,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: .github/as-merged.sh
+      - run: tools/run.sh as-merged
       - run: |
           old="$RUNNER_TEMP/old-bash"; mkdir -p "$old/bin"
           image=$(docker create bash:3.2.57@sha256:cf0cad9724a4ef6abc3a94e83bb3b7622770ed3063f4a4827339c0ab62d2b643)
