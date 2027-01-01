@@ -284,6 +284,19 @@ fn what_cant_be_read_is_said() {
     is_lost(&w, &[], "feat-x gone: herdr has no agent of that name now, but its process goes on");
 }
 
+/// After a restart of herdr.
+#[test]
+fn one_that_was_cut_off_says_whether_it_goes_on() {
+    let cut = "feat-x cut off: it was started again in the middle of its work";
+    let w = lead("idle");
+    notes(&w, &over(json!({"how": "cut"})), json!({"cut": BEGIN - 10.0}));
+    first(&w, &[], &format!("{cut}, and goes on by itself in a moment"));
+    notes(&w, &over(json!({"how": "cut"})), json!({"cut": BEGIN - 100.0})); // it should have by now
+    assert_eq!(first(&w, &["--now"], cut).len(), 1);
+    notes(&w, &over(json!({"how": "cut"})), json!({"ordered": BEGIN - 60.0, "user_wrote": BEGIN - 50.0}));
+    assert!(first(&w, &["--now"], cut)[1].starts_with("the user wrote to it at "));
+}
+
 // --- When it's gone ---
 
 /// herdr lets go of it between two looks: then nothing that it's asked about that agent succeeds any more.

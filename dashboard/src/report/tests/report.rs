@@ -898,8 +898,8 @@ fn while_tests_run_the_row_says_so() {
 
 // --- What stands still, and why ---
 
-// How it stands with the other topic is up to waiting.sh, and what is queued to queue.sh: tests/test-waiting.sh and
-// tests/test-queue.sh check those, and tests/test-report.sh that the report goes by them.
+// How it stands with the other topic is up to waiting.sh, and what is queued to queue.sh: dashboard/tests/real/waiting.rs
+// and tests/test-queue.sh check those, and tests/test-report.sh that the report goes by them.
 
 #[test]
 fn a_topic_that_waits_for_another_says_for_which() {
