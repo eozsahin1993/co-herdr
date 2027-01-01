@@ -37,6 +37,10 @@ pub fn run(clone: &str, words: &[&str]) -> ! {
 
 fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Result<(), Stop> {
     let is_agreed = logic::call(words).map_err(|word| Stop(view::wrong(word), 2))?;
+    let command = |clone: &Path| quoted(&clone.join("bin/heel").to_string_lossy()) + " uninstall";
+    if let Some(other) = data::other(to, clone) {
+        return Err(Stop(view::is_another(&to.short(clone), &to.short(&other), &command(&other)), 1));
+    }
     let is_idle = || -> Result<(), Stop> {
         let agents = data::agents().map_err(|failed| Stop(view::cant_ask(&failed), 1))?;
         let running = logic::still_run(&agents);
@@ -53,7 +57,8 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
         installed::may_use(&place).map_err(|why| Stop(why, 1))?;
     }
     let config = herdr_config::ours();
-    let there = view::There { plugin: herdr::has_plugin(config.plugin()), key: config.has_key, look: config.has_look };
+    let plugin = data::has_plugin(config.plugin());
+    let there = view::There { plugin: matches!(plugin, Ok(true)), key: config.has_key, look: config.has_look };
     let named = to.short(clone);
 
     said.adds(view::takes_away(&there, &named, stays.as_ref()));
@@ -65,15 +70,15 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             said.adds(view::NOTHING.to_owned());
             return Err(Stop(String::new(), 1));
         }
-        // The question may have been there for long.
-        is_idle()?;
-        stays = stays.or_else(|| data::whose(clone, &place).err());
+        is_idle()?; // the question may have been there for long
     }
     said.adds(String::new());
 
     // herdr first: its key and its bar would go on calling what is gone.
+    let mut in_herdr = Vec::new();
     if let Err(why) = if there.key { config.removes_key() } else { Ok(()) } {
         said.adds(view::key_stays(&why));
+        in_herdr.push(view::KEY.to_owned());
     }
     if there.look {
         if let Err(why) = config.removes_look() {
@@ -81,19 +86,31 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
         }
         if herdr_config::ours().has_look {
             said.adds(view::look_stays(&to.short(Path::new(&config.path))));
+            in_herdr.push(view::LOOK.to_owned());
         }
     }
     herdr::reload_config();
-    if there.plugin {
-        if let Err(failed) = herdr::removes_plugin(config.plugin()) {
-            said.words_of(&failed);
-            said.adds(view::plugin_stays(config.plugin()));
+    match plugin {
+        Ok(false) => {}
+        Ok(true) => {
+            if let Err(failed) = herdr::removes_plugin(config.plugin()) {
+                said.words_of(&failed);
+                in_herdr.push(view::plugin_stays(config.plugin()));
+            }
+        }
+        Err(failed) => {
+            said.adds(view::cant_ask_for_plugin(&failed));
+            in_herdr.push(view::plugin_may_stay(config.plugin()));
         }
     }
+    // Once more, as late as it can be: what came into the clone since then is the user's too.
+    stays = stays.or_else(|| data::whose(clone, &place).err());
 
     // From here on it's quick, and stopped halfway there may be no command heel any more to go on with it.
     let _calm = Calm::new();
-    let mut is_whole = true;
+    let hidden = data::hidden(to);
+    hidden.iter().for_each(|(folder, error)| said.note(view::cant_look_into(&to.short(folder), error)));
+    let mut is_whole = hidden.is_empty();
     for link in data::links(to, clone) {
         if let Err(error) = data::removes(&link) {
             is_whole = false;
@@ -101,7 +118,7 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
         }
     }
     let itself = match &stays {
-        Some(theirs) => Itself::Stays(theirs),
+        Some(theirs) => Itself::Stays(theirs, command(clone)),
         None if !is_whole => Itself::Waits,
         None => match data::removes_clone(&place) {
             Ok(()) => Itself::Gone,
@@ -116,9 +133,10 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             }
         },
     };
-    let finishes = (!is_whole).then(|| quoted(&clone.join("bin/heel").to_string_lossy()) + " uninstall");
+    let finishes = (!is_whole).then(|| command(clone));
     let kept: Vec<String> = data::kept(to).iter().map(|file| to.short(file)).collect();
-    said.adds(view::done(&to.short(&to.data), &named, &itself, &kept, finishes.as_deref()));
+    let left = view::Left { settings: &to.short(&to.data), clone: &named, itself: &itself, in_herdr: &in_herdr, kept: &kept };
+    said.adds(view::done(&left, finishes.as_deref()));
     is_whole.then_some(()).ok_or(Stop(String::new(), 1))
 }
 

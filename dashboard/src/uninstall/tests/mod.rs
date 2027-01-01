@@ -225,15 +225,100 @@ fn a_herdr_that_doesnt_answer_holds_it_up() {
     }
 }
 
+/// As one that was updated while the old one still runs. What nobody can say may be a coordinator.
+#[test]
+fn a_herdr_that_doesnt_say_who_runs_holds_it_up() {
+    let mismatch = r#"{"error":{"code":"protocol_mismatch","message":"the server is older"}}"#;
+    for (says, why) in [
+        (format!("agent list\n1\n{mismatch}\n"), "the server is older"),
+        ("agent list\n0\noh\n".to_owned(), "its answer can't be read"),
+        ("agent list\n0\n{\"result\":{}}\n".to_owned(), "its answer can't be read"),
+        // Only the other session of herdr that runs.
+        (format!("--session default agent list\n1\n{mismatch}\n"), "the server is older"),
+    ] {
+        let (w, clone, to) = installed();
+        w.says("herdr-says", &says);
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        let Err(Stop(stop, 1)) = ended else { panic!("{says}: it went on: {said}") };
+        assert!(stop.contains("so nothing was changed: ") && stop.contains(why), "{stop}");
+        assert!(w.folder().join(".local/bin/heel").is_symlink() && said.is_empty());
+    }
+}
+
+#[test]
+fn without_a_herdr_that_runs_nobody_works_with_it() {
+    let (w, clone, to) = installed();
+    w.with("herdr-down");
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok() && !w.folder().join(".local/bin/heel").is_symlink(), "{said}");
+}
+
+#[test]
+fn a_herdr_that_doesnt_say_whether_it_has_the_plugin_is_named() {
+    let (w, clone, to) = installed();
+    w.says("herdr-says", "plugin list --json\n1\nherdr: no\n");
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok(), "{said}");
+    assert!(!said.contains("  - the plugin in herdr\n"), "{said}");
+    assert!(said.contains("couldn't ask herdr whether it has the plugin: herdr plugin list: herdr: no\n"), "{said}");
+    assert!(said.contains("\n  - maybe the plugin in herdr. To take it away: herdr plugin uninstall heel\n"), "{said}");
+    // And one that keeps it.
+    let (w, clone, to) = installed();
+    w.says("herdr-says", "plugin uninstall heel\n1\nherdr: no\n");
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok(), "{said}");
+    assert!(said.contains("\n  - the plugin in herdr. To take it away: herdr plugin uninstall heel\n"), "{said}");
+}
+
+/// What herdr has belongs to the one that is in use.
+#[test]
+fn from_another_clone_nothing_is_taken_away() {
+    let (w, clone, to) = installed();
+    w.write("code/heel/get.sh", "");
+    w.write("code/dev/bin/heel", "");
+    let (ended, said) = takes_away(&w.folder().join("code/dev"), &to, &["--yes"]);
+    let Err(Stop(why, 1)) = ended else { panic!("it went on: {said}") };
+    assert!(why.contains("the one in ~/code/heel, not this one in ~/code/dev, so nothing was changed"), "{why}");
+    assert!(why.ends_with(&format!("To uninstall that one: {}/bin/heel uninstall", clone.display())), "{why}");
+    assert!(said.is_empty() && crate::ask::herdr::has_plugin("heel"));
+    let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+    assert!(ended.is_ok(), "{said}");
+}
+
+#[test]
+fn a_folder_it_cant_look_into_isnt_done_yet() {
+    use std::os::unix::fs::PermissionsExt;
+    for folder in [".claude/skills", ".claude/themes", ".local/bin", ".config/heel"] {
+        let (w, clone, to) = installed();
+        let path = w.folder().join(folder);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        let is_root = fs::read_dir(&path).is_ok(); // who may do anything
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        if is_root {
+            return;
+        }
+        assert_eq!(ended.map_err(|stop| stop.1), Err(1), "{said}");
+        assert!(said.contains(&format!("couldn't look into ~/{folder} for links to Heel: ")), "{said}");
+        assert!(said.contains("Heel isn't uninstalled yet"), "{said}");
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        assert!(ended.is_ok() && said.contains("Heel is uninstalled. Still there:"), "{said}");
+    }
+}
+
 #[test]
 fn what_failed_with_herdrs_config_is_a_sentence_of_its_own() {
     let why = "couldn't write /c: No space left. It's as it was before, and there is a copy of that in /c.before-heel";
     assert_eq!(view::key_stays(why), format!("heel: {why}.\nSo the key isn't taken out of herdr's config: do that by hand"));
 }
 
+fn left<'a>(itself: &'a Itself<'a>, in_herdr: &'a [String]) -> view::Left<'a> {
+    view::Left { settings: "~/.config/heel", clone: "~/heel", itself, in_herdr, kept: &[] }
+}
+
 #[test]
 fn what_is_left_is_named() {
-    let done = |itself: Itself, finishes| view::done("~/.config/heel", "~/heel", &itself, &[], finishes);
+    let done = |itself: Itself, finishes| view::done(&left(&itself, &[]), finishes);
     assert!(done(Itself::Gone, None).starts_with("Heel is uninstalled. Still there:\n  - your settings"));
     let said = done(Itself::Waits, Some("/h/heel/bin/heel uninstall"));
     assert!(said.starts_with("Heel isn't uninstalled yet: "), "{said}");
@@ -253,9 +338,9 @@ fn it_says_why_the_clone_stays() {
                Code, and its other links\n  - Heel itself, in ~/heel\nYour settings stay";
     assert!(said.starts_with(all), "{said}");
     let file = Theirs::Files(Some("notes".to_owned()));
-    let said = view::done("~/.config/heel", "~/heel", &Itself::Stays(&file), &[], None);
-    assert!(
-        said.contains("\n  - Heel itself, in ~/heel, as it may have files of yours in it, such as notes\n  - herdr"),
-        "{said}"
-    );
+    let stays =
+        "\n  - Heel itself, in ~/heel, as it may have files of yours in it, such as notes. Once that has changed, this takes it \
+                 away: /h/heel/bin/heel uninstall\n  - herdr";
+    let said = view::done(&left(&Itself::Stays(&file, "/h/heel/bin/heel uninstall".to_owned()), &[]), None);
+    assert!(said.contains(stays), "{said}");
 }

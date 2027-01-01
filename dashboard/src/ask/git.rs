@@ -1,6 +1,6 @@
 //! git: the repository, its worktrees and branches, and what the skills keep with a branch in its settings.
 
-use super::{Failed, Result, Why, DAY};
+use super::{Failed, Group, Result, Why, DAY};
 use crate::shared::topic::Branch;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -383,9 +383,15 @@ impl At<'_> {
         super::run_on(these, "git", &["-C", self.0, "cat-file", "--batch-check=%(objecttype) %(objectname)"])
     }
 
-    /// The same for all that is in the repository, also what nothing leads to.
+    /// The same for all that is in the repository, also what nothing leads to. Fails if git has anything to say,
+    /// as it passes over what it can't read, such as a pack's damaged index, and ends as if all were well.
     pub fn all_objects(&self) -> Result<String> {
-        self.run_to_its_end(&["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"])
+        let args = ["-C", self.0, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"];
+        let end = super::end_within(DAY, Group::Ours, None, "git", &args)?;
+        if end.status == Some(0) && end.words.trim().is_empty() {
+            return Ok(super::text(&end.out));
+        }
+        Err(Failed::new(super::named("git", &args), Why::Ended(end.status, end.words)))
     }
 
     /// Whether there is nothing in these commits that isn't in those.

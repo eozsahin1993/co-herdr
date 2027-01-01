@@ -96,6 +96,14 @@ pub fn run(files: &mut Files, args: &[&str]) -> Option<Said> {
     let word = |at: usize| args.get(at).copied().unwrap_or_default();
     let named = |name: &str| option(args, name);
     files.add_line("calls", &format!("herdr {}", args.join(" ")));
+    // `herdr-says`: a command that ends like that first, then its status, and what it says in the rest.
+    let odd = files.text("herdr-says").unwrap_or_default();
+    if let Some((status, words)) =
+        odd.split_once('\n').filter(|odd| args.join(" ").ends_with(odd.0)).and_then(|odd| odd.1.split_once('\n'))
+    {
+        let status = status.parse().ok()?;
+        return Some(if status == 0 { Said::text(words) } else { Said::fails(status, words.trim_end()) });
+    }
     let compacts = |name: &str| ["CLAUDE_CODE_IDLE_COMPACT", "CLAUDE_CODE_AUTO_COMPACT"].iter().any(|one| name.starts_with(one));
     for (name, value) in files.set().into_iter().filter(|(name, _)| compacts(name)) {
         files.add_line("compact-env", &format!("{} {} {name}={value}", word(0), word(1)));

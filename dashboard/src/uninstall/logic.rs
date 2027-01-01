@@ -110,6 +110,11 @@ pub fn at_github(github: &str) -> String {
     pairs(github, '\t').map(|(id, _)| format!("{id}\n")).collect()
 }
 
+/// What the names of this clone lead to.
+pub fn ids(refs: &str) -> Vec<&str> {
+    pairs(refs, ' ').map(|(id, _)| id).collect()
+}
+
 fn pairs(list: &str, between: char) -> impl Iterator<Item = (&str, &str)> {
     list.lines().map(move |line| line.split_once(between).unwrap_or((line, "")))
 }

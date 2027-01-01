@@ -5,7 +5,7 @@ use crate::ask::{git, herdr};
 use crate::install::data::{all_in, look};
 use crate::install::logic::THEME;
 use crate::installed::Places;
-use crate::system::{are_same, new_folder};
+use crate::system::are_same;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,15 @@ use std::path::{Path, PathBuf};
 pub fn agents() -> crate::ask::Result<Vec<Agent>> {
     let all = herdr::agents_everywhere()?.into_iter();
     Ok(all.map(|one| Agent { runs: one.status.as_deref() != Some("unknown") || one.kind.is_some(), name: one.name }).collect())
+}
+
+/// Whether herdr has the plugin. Fails if it's there and doesn't say so.
+pub fn has_plugin(id: &str) -> crate::ask::Result<bool> {
+    if herdr::is_installed() {
+        herdr::knows_plugin(id)
+    } else {
+        Ok(false)
+    }
 }
 
 /// Where get.sh puts the clone.
@@ -48,6 +57,23 @@ pub fn links(to: &Places, clone: &Path) -> Vec<PathBuf> {
     all
 }
 
+/// Where that can't tell, and why: a folder that is there and can't be read. What of Heel is in it nobody knows.
+pub fn hidden(to: &Places) -> Vec<(PathBuf, io::Error)> {
+    let folders = [".claude/themes", ".claude/skills"].map(|name| to.home.join(name)).into_iter();
+    let folders = folders.filter_map(|folder| Some((fs::read_dir(&folder).err()?, folder)));
+    let files = [to.home.join(".local/bin/heel"), to.data.join("dashboard")].into_iter();
+    let files = files.filter_map(|file| Some((file.symlink_metadata().err()?, file.parent()?.to_owned())));
+    let is_there = |error: &io::Error| !matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory);
+    folders.chain(files).filter(|(error, _)| is_there(error)).map(|(error, folder)| (folder, error)).collect()
+}
+
+/// Another Heel that the command `heel` leads to. What herdr has is that one's.
+pub fn other(to: &Places, clone: &Path) -> Option<PathBuf> {
+    let heel = to.home.join(".local/bin/heel").canonicalize().ok()?;
+    let its = heel.parent()?.parent()?;
+    (heel.ends_with("bin/heel") && its.join("get.sh").is_file() && !are_same(its, clone)).then(|| its.to_owned())
+}
+
 /// What an install moved out of its way: the user's.
 pub fn kept(to: &Places) -> Vec<PathBuf> {
     let folders = [".local/bin", ".claude/skills", ".claude/themes"].map(|name| to.home.join(name));
@@ -74,11 +100,11 @@ pub enum Left {
 /// It gets another name first, beside it. So at its place it's there as a whole or not at all: half a clone could neither finish this nor
 /// be used, and would be in the way of a new one.
 pub fn removes_clone(clone: &Path) -> Result<(), Left> {
-    let rest = new_folder(clone.parent().unwrap_or(clone), "heel.old.").map_err(Left::Whole)?;
-    if let Err(error) = fs::rename(clone, &rest) {
-        let _ = fs::remove_dir(&rest);
-        return Err(Left::Whole(error));
-    }
+    // Nothing is made for it, as the disk may be full.
+    let is_free = |file: &PathBuf| file.symlink_metadata().is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+    let named = |n| clone.with_file_name(format!("heel.old.{}-{n}", std::process::id()));
+    let rest = (0..100).map(named).find(is_free).unwrap_or_else(|| named(0));
+    fs::rename(clone, &rest).map_err(Left::Whole)?;
     fs::remove_dir_all(&rest).map_err(|error| Left::Rest(rest, error))
 }
 
@@ -108,7 +134,8 @@ pub fn whose(clone: &Path, place: &Path) -> Result<Yours, Theirs> {
     }
     let github = git.all_at_remote().ok().filter(|all| !all.is_empty()).ok_or(Theirs::Unasked)?;
     let refs = git.run(&["for-each-ref", "--format=%(objectname) %(refname)"]).map_err(|_| Theirs::Commits)?;
-    if !logic::are_at_github(&refs, &github) || !has_only(&git, &github).unwrap_or(false) {
+    let is_ours = logic::are_at_github(&refs, &github) && is_readable(&clone.join(".git/objects")).unwrap_or(false);
+    if !is_ours || !has_only(&git, &refs, &github).unwrap_or(false) {
         return Err(Theirs::Commits);
     }
     Ok(Yours)
@@ -130,10 +157,28 @@ fn hook(folder: &Path) -> io::Result<Option<String>> {
 
 /// Whether each commit in it is one that GitHub has. Also those that nothing leads to any more, here or at GitHub, as one whose worktree
 /// and branch are gone. So what counts is main, which only grows, and what GitHub has now: a release that `heel update` got is on no
-/// branch that this clone knows.
-fn has_only(git: &git::At, github: &str) -> crate::ask::Result<bool> {
+/// branch that this clone knows. What a name of this clone leads to is asked for too: git fails if that isn't there.
+fn has_only(git: &git::At, refs: &str, github: &str) -> crate::ask::Result<bool> {
     let known = git.kinds_of(&logic::at_github(github))?;
     let known: Vec<&str> = [vec!["refs/remotes/origin/main"], logic::commits(&known)].concat();
-    let Some(all) = logic::all_commits(&git.all_objects()?).map(|all| all.join("\n")) else { return Ok(false) };
-    git.are_all_in(&all.lines().collect::<Vec<_>>(), &known)
+    let objects = git.all_objects()?;
+    let Some(all) = logic::all_commits(&objects) else { return Ok(false) };
+    git.are_all_in(&[all, logic::ids(refs)].concat(), &known)
+}
+
+/// Whether git can read all that is in there. It lists the objects of a pack by another file, and says nothing of one without it.
+fn is_readable(folder: &Path) -> io::Result<bool> {
+    for file in fs::read_dir(folder)? {
+        let file = file?.path();
+        let is_fine = if file.is_dir() {
+            is_readable(&file)?
+        } else {
+            fs::File::open(&file)?;
+            file.extension().is_none_or(|ending| ending != "pack") || file.with_extension("idx").is_file()
+        };
+        if !is_fine {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

@@ -121,6 +121,28 @@ a_rest_of_it_is_named_and_not_in_the_way() {
   [[ ! -e $clone && ! -L $heel && ! -L $HOME/.claude/skills/heel ]] || fail "it's still there"
 }
 
+# wrapped <case>: herdr does that first.
+wrapped() { mkdir -p "$T/wrap"; printf '#!/bin/bash\ncase "$*" in\n%s\nesac\nexec "%s" "$@"\n' "$1" "$(type -P herdr)" >"$T/wrap/herdr"; chmod +x "$T/wrap/herdr"; PATH="$T/wrap:$PATH"; }
+what_comes_while_herdr_works_counts_too() {
+  installed; wrapped "'plugin uninstall '*) echo mine >'$clone/notes' ;;"
+  passes "$heel" uninstall --yes
+  has "  - Heel itself, in ~/.local/share/heel, as it may have files of yours in it, such as notes. Once that has changed, this takes it away: $clone/bin/heel uninstall"
+  [[ $(cat "$clone/notes") == mine && ! -L $heel ]] || fail "the note is gone, or Heel is still there"
+  rm "$clone/notes"; passes "$clone/bin/heel" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
+}
+from_another_clone_it_names_the_one_in_use() {
+  installed; git clone -q "$T/source" "$T/dev"; mkdir -p "$T/dev/dashboard/bin"; cp "$program" "$T/dev/dashboard/bin/"
+  exits 1 "$T/dev/bin/heel" uninstall --yes; has "the one in ~/.local/share/heel, not this one in $T/dev, so nothing was changed. To uninstall that one: $clone/bin/heel uninstall"
+  [[ -L $heel && -e $clone && $(cat "$FAKE/plugins") == heel ]] || fail "it took something away"
+}
+# Links that nobody can see, so nobody knows whether all are gone.
+a_folder_of_skills_that_cant_be_read_isnt_done_yet() {
+  [[ $(id -u) != 0 ]] || return 0
+  installed; chmod 300 "$HOME/.claude/skills"
+  exits 1 "$heel" uninstall --yes; has "couldn't look into ~/.claude/skills for links to Heel: "; lacks "Heel is uninstalled"
+  is_unfinished "$HOME/.claude/skills"
+}
+
 # As it can be open for hours.
 what_comes_while_it_asks_counts_too() {
   installed
@@ -193,6 +215,10 @@ so_does_one_with_work_in_it() {
     # The same in a worktree that is gone too: git has no log any more that leads there.
     "gone worktree") git -C "$clone" worktree add -q "$T/tree" -b topic; git -C "$T/tree" commit -q --allow-empty -m mine; git -C "$T/tree" push -q origin topic
       git -C "$clone" worktree remove "$T/tree"; git -C "$clone" branch -q -D topic; git -C "$T/source" branch -q -D topic; git -C "$clone" fetch -q --prune ;;
+    # In a pack that git can't look into, and passes over without a word, or with one and a good end.
+    "pack without its list") pack_of_mine; mv "$pack.idx" "$T/list" ;;
+    "pack with an unreadable list") pack_of_mine; chmod 000 "$pack.idx" ;;
+    "pack with a broken list") pack_of_mine; chmod 600 "$pack.idx"; echo x >"$pack.idx" ;;
     "moved version") git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" tag -f v0.1.0 >/dev/null ;;
     built) echo x >"$clone/dashboard/bin/my-notes.md" ;;
     target) mkdir -p "$clone/dashboard/target/release"; echo x >"$clone/dashboard/target/release/mine" ;;
@@ -201,6 +227,12 @@ so_does_one_with_work_in_it() {
   passes "$heel" uninstall --yes
   has "Heel itself stays in ~/.local/share/heel, as $why"; has "  - Heel itself, in ~/.local/share/heel, as $why"
   [[ -e $clone/get.sh ]] || fail "$how: the clone is gone"
+}
+# pack_of_mine: a commit in a pack of its own, and HEAD at the release, so that git needs neither.
+pack_of_mine() {
+  git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" tag mine
+  pack="$clone/.git/objects/pack/pack-$(git -C "$clone" rev-list --objects origin/main..mine | git -C "$clone" pack-objects -q "$clone/.git/objects/pack/pack")"
+  git -C "$clone" prune-packed; git -C "$clone" checkout -q --detach v0.1.0; git -C "$clone" tag -d mine >/dev/null; git -C "$clone" branch -q -f main origin/main
 }
 commits="it may have a commit, a branch or a tag that GitHub doesn't have"
 a_file_that_isnt_committed_keeps_it() { so_does_one_with_work_in_it file; }
@@ -226,6 +258,9 @@ a_release_of_the_users_own_keeps_it() { so_does_one_with_work_in_it "release of 
 a_commit_that_nothing_leads_to_keeps_it() { so_does_one_with_work_in_it lost "$commits"; }
 a_repository_in_it_keeps_it() { so_does_one_with_work_in_it repository "it may have files of yours in it, such as mine/"; }
 what_git_cant_read_keeps_it() { so_does_one_with_work_in_it unreadable "$commits"; }
+a_pack_without_its_list_keeps_it() { so_does_one_with_work_in_it "pack without its list" "$commits"; }
+a_pack_with_an_unreadable_list_keeps_it() { [[ $(id -u) != 0 ]] || return 0; so_does_one_with_work_in_it "pack with an unreadable list" "$commits"; }
+a_pack_with_a_broken_list_keeps_it() { so_does_one_with_work_in_it "pack with a broken list" "$commits"; }
 where_git_cant_say_it_stays() { so_does_one_with_work_in_it broken "it may have files of yours in it"; }
 
 # As heel update leaves it: that release isn't on the branch main that this clone knows.
@@ -235,10 +270,10 @@ a_clone_at_a_later_release_goes() {
   git -C "$clone" fetch -q --no-tags origin refs/tags/v0.2.0:refs/tags/v0.2.0; git -C "$clone" update-ref refs/remotes/origin/main v0.1.0
   git -C "$clone" checkout -q --detach v0.2.0
   mv "$T/source" "$T/away"
-  passes "$heel" uninstall --yes; has "stays in ~/.local/share/heel, as GitHub couldn't be asked now"; [[ -e $clone ]] || fail "it went, though GitHub couldn't be asked"
+  passes "$heel" uninstall --yes; has "stays in ~/.local/share/heel, as GitHub couldn't be asked now"; has "Once that has changed, this takes it away: $clone/bin/heel uninstall"; [[ -e $clone ]] || fail "it went, though GitHub couldn't be asked"
   # Then it can be.
-  mv "$T/away" "$T/source"; "$clone/install.sh" --main >/dev/null 2>&1
-  passes "$heel" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
+  mv "$T/away" "$T/source"
+  passes "$clone/bin/heel" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
 }
 
 check all_of_it_goes_and_the_settings_stay
@@ -252,6 +287,9 @@ check a_link_that_cant_go_keeps_the_clone_to_finish_with
 check a_clone_that_cant_go_stays_whole
 check a_rest_of_it_is_named_and_not_in_the_way
 check what_comes_while_it_asks_counts_too
+check what_comes_while_herdr_works_counts_too
+check from_another_clone_it_names_the_one_in_use
+check a_folder_of_skills_that_cant_be_read_isnt_done_yet
 check in_a_home_with_a_space_it_goes_from_inside_too
 check a_clone_of_the_users_own_stays
 check a_file_that_isnt_committed_keeps_it
@@ -269,6 +307,9 @@ check a_commit_that_nothing_leads_to_keeps_it
 check where_git_cant_say_it_stays
 check a_repository_in_it_keeps_it
 check what_git_cant_read_keeps_it
+check a_pack_without_its_list_keeps_it
+check a_pack_with_an_unreadable_list_keeps_it
+check a_pack_with_a_broken_list_keeps_it
 check a_clone_at_a_later_release_goes
 check two_commits_under_a_version_of_the_users_own_keep_it
 check a_tag_with_words_of_the_users_keeps_it
