@@ -18,6 +18,7 @@ still has its old path, as a link to `bin/starter.sh`, which runs the program's 
 | `skills/heel-review/` | gives a reviewer the diff, and keeps the verdict | the reviewer. `hook.sh`: Claude Code, when it ends |
 | `skills/heel-cleanup/` | removes worktrees with nothing open in them | the coordinator, and each hour by itself |
 | `bin/guard.sh` | refuses a coordinator changes, and a merge without a yes | Claude Code, before each tool of a coordinator |
+| `bin/before.sh` | what Claude Code's hooks go on with while the program is missing | `guard.sh` and both `hook.sh` |
 | `agents/` | all that is special about Claude Code: how it's started, its hooks, its models, its screen, its log, its theme | the program |
 | `dashboard/*.sh` | gets or builds the program, and calls it for the panes, the status line and herdr's sidebar | `bin/heel`, `install.sh` |
 | `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, `settings.sh`, and the scripts that have moved | the panes, every script that needs a setting, and the scripts that have moved |
@@ -44,7 +45,7 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 
 | File | What's in it | Written by | Read by |
 |---|---|---|---|
-| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, what it handed over, and what it was told and hasn't read | `hook.sh`, `handover.sh`, `wait-agent.sh`, `listen.sh` and `tell-agent.sh`, which `start-lead.sh` sends the brief with, all with `ask/turns.rs` | the same five, and `may-merge.sh`, `quiet.sh`, `start-lead.sh`, `sweep.sh` and the report |
+| `turns/<agent>.json` in the worktree's own git folder | an agent's last turn: who began it, how it ended, what it still waits for, what it handed over, and what it was told and hasn't read. `turns/<agent>.json.unknown.…` beside it, or alone, is a mark: something couldn't be written down, or waits for the program, so nobody knows | `hook.sh`, `handover.sh`, `wait-agent.sh`, `listen.sh` and `tell-agent.sh`, which `start-lead.sh` sends the brief with, all with `ask/turns.rs` | the same five, and `may-merge.sh`, `quiet.sh`, `start-lead.sh`, `sweep.sh` and the report |
 | `heel-listen.json` in the repo's git folder | what `listen.sh` has told of each lead, for which branches' CI it waits, and its last news. `heel-listen.lock` beside it is the lock of the one that runs | `listen.sh` | the same |
 | git's settings, `branch.<branch>.coord…` | what is so of a topic: held, you review it or said it can be merged, it waits for another one, which commit was reviewed, when the coordinator was last told what you wrote there | `topic.sh`, `review.sh`, `waiting.sh` for how the wait stands, and `sweep.sh` for what it told | the same four, `may-merge.sh`, `quiet.sh`, `handover.sh`, `hook.sh`, the report |
 | `state/queue.<id>.json` | the topics that wait for a place, each with its brief | `queue.sh`, `start-lead.sh`, both with `ask/queue.rs` | the same, and the report |

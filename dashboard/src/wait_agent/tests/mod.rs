@@ -267,7 +267,7 @@ fn what_cant_be_read_is_said() {
     let mark = file.with_file_name("feat-x.json.unknown.abcdef");
     fs::write(mark, "").unwrap();
     let nobody = format!(
-        "nobody knows whether the user wrote to it, as what its hook wrote down can't be read: {}",
+        "nobody knows whether the user wrote to it, as what its hook had to write down is missing or can't be read: {}",
         file.to_string_lossy()
     );
     let lines = first(&w, &[], LOST_TURN);
