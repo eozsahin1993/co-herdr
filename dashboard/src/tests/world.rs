@@ -545,7 +545,7 @@ impl State {
             ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"] => "origin/main\n".to_owned(),
             ["config", "--local", "--get", "coord.queue"] => format!("{}\n", repo.queue.as_ref()?),
             ["ls-remote", ..] if self.files.has("remote-down") => return None,
-            ["ls-remote", "origin", name] => {
+            ["ls-remote", "origin", name] | ["ls-remote", "--heads", "origin", name] => {
                 let of = |name: &str| if name == "main" { Some(MAIN.to_owned()) } else { on_remote(name) };
                 of(name.strip_prefix("refs/heads/")?).map_or_else(String::new, |commit| format!("{commit}\t{name}\n"))
             }
@@ -643,7 +643,7 @@ impl State {
     fn without_place<'a, 'b>(&self, args: &'a [&'b str]) -> &'a [&'b str] {
         let main = format!("{}/code/{}", self.root, self.here);
         match args {
-            ["-C", path, rest @ ..] if path.strip_suffix("/.git") == Some(&main) => rest,
+            ["-C", path, rest @ ..] if *path == "." || path.strip_suffix("/.git") == Some(&main) => rest,
             ["-C", path, "config" | "-c" | "merge-base" | "worktree", ..] if path.starts_with(&self.root) => &args[2..],
             _ => args,
         }

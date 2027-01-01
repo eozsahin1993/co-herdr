@@ -1,5 +1,5 @@
-//! tell-agent.sh in a made-up world. What the hook does with it is in dashboard/src/hook/tests/orders.rs, and both together with the real
-//! scripts in tests/test-tell-agent.sh.
+//! tell-agent.sh in a made-up world. What the hook does with it is in dashboard/src/hook/tests/orders.rs, and both together are in
+//! dashboard/tests/real/tell_agent.rs.
 
 use super::data::Its;
 use super::logic::from;

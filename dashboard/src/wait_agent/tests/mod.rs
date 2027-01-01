@@ -1,5 +1,5 @@
-//! wait-agent.sh in a made-up world. With the real git, hook.sh and handover.sh it's in tests/test-wait-agent.sh and
-//! tests/test-handover.sh.
+//! wait-agent.sh in a made-up world. With the real git, hook.sh and handover.sh it's in dashboard/tests/real/wait_agent.rs
+//! and tests/test-handover.sh.
 
 use super::logic::{call, is_worker_of, Call, Seen, Stands};
 use super::view::theirs;
