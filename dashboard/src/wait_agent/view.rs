@@ -2,7 +2,7 @@
 //! characters: it can say anything, also that something is from the user.
 
 use super::logic::Seen;
-use crate::shared::turn::{How, Notes, Record, Role, State};
+use crate::shared::turn::{why_unknown, How, Notes, Record, Role, State};
 use crate::watch_ci::view::short;
 
 pub const USAGE: &str = "usage: wait-agent.sh <agent> [--commit] [--next], or wait-agent.sh <agent> --now";
@@ -29,7 +29,7 @@ impl Told<'_> {
             Notes::None => vec![],
             Notes::Some(record) => [record.unread_lines(self.now), record.wrote(self.now)].concat(),
             Notes::Broken => {
-                let why = format!("as what its hook wrote down can't be read: {}", self.file);
+                let why = why_unknown(&self.file);
                 vec![format!("nobody knows whether the user wrote to it, {why}")]
             }
         }

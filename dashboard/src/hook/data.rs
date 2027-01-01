@@ -6,7 +6,7 @@ use crate::ask::turns::{self, Since};
 use crate::ask::{git, herdr, path_of, run_on};
 use crate::settings::{in_force, logic::catalog::Key};
 use crate::shared::turn::Role;
-use crate::time::pause;
+use crate::time::{now, pause};
 use crate::{clone, known_data};
 use serde_json::{Deserializer, Value};
 use std::io::{self, Read};
@@ -115,7 +115,8 @@ impl Hook {
             if goes_on {
                 record.asked = Some(record.turn.as_ref().and_then(|turn| turn.n).unwrap_or(1));
             } else {
-                given = after(record, &who, input["session_id"].as_str(), &event, self.since.at);
+                // Never from a time to come, if the clock was set back: what the user writes next is later.
+                given = after(record, &who, input["session_id"].as_str(), &event, self.since.at.min(now()));
             }
         });
         match written {
