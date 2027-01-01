@@ -1,4 +1,4 @@
-//! What `get` decides and says. All of it from nothing to `heel`, with a made-up web, is in tests/test-get.sh.
+//! What `get` decides and says. All of it from nothing to `heel`, with a made-up web, is in tests/checks/get.rs.
 
 mod plan;
 mod update;

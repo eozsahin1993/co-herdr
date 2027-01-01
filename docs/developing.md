@@ -203,8 +203,9 @@ API is a stand-in, and the program is the published one or, after a change of it
 tests of `get.sh` and `heel init` with bash 3.2, which is what a Mac has. On a real Mac it only runs for a release, before
 that's published. So before such a pull request, run it on a Mac if you have one.
 
-`tests/throwaway.sh` is what keeps such a test away from your own setup: a new home folder, only named tools on the `PATH`,
-and a stop if it still finds another `heel`. Source it first, before anything goes by `HOME`.
+A `Check` of `tests/checks/` has a home folder of its own, and nothing of yours in its environment. With `has_only`, it also has only
+named tools on the `PATH`, so that it can't find your `heel`. In shell, `tests/throwaway.sh` does both, and stops if it still finds
+another `heel`: source it first, before anything goes by `HOME`.
 
 ```bash
 tools/run.sh perf                   # what the report and usage panes cost, in two minutes

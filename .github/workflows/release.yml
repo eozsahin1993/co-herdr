@@ -51,8 +51,9 @@ jobs:
       - name: With a Mac's own bash
         run: |
           export PATH="/bin:$PATH"  # so that it's the first bash there
+          bash --version | grep 'version 3\.2\.'
           dashboard/fetch.sh
-          /bin/bash tests/test-get.sh
+          tests/run.sh get
           cargo build --locked --manifest-path dashboard/Cargo.toml --example stand-in
           HEEL_PROGRAM=$(echo "$PWD"/dashboard/bin/heel-*) cargo test --locked --manifest-path dashboard/Cargo.toml --test program -- init:: layout::
 

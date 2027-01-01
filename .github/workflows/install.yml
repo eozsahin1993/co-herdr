@@ -1,8 +1,8 @@
 name: install
 
 # get.sh and heel init from nothing, with the real downloads: dashboard/src/tests/from_nothing/. Only for changes that can break it, as
-# it depends on other people's servers. tests/test-get.sh and the Rust tests of heel init have stand-ins, and run in checks.yml each
-# time. Here they run with an old bash, as does dashboard/build.sh.
+# it depends on other people's servers. tests/checks/get.rs and the tests of heel init have stand-ins, and run in checks.yml each time.
+# Here they run with an old bash, as does dashboard/build.sh.
 # Only on Linux: release.yml does it on a Mac, before a version is published.
 on:
   push:
@@ -57,7 +57,9 @@ jobs:
           'dashboard/src/tests/from_nothing'
           'dashboard/src/tests/stand_in'
           'tests/terminal.py'
-          'tests/test-get.sh'
+          'tests/checks/check.rs'
+          'tests/checks/get.rs'
+          'tests/checks/heel.rs'
           'dashboard/tests/program/init.rs'
           'dashboard/tests/program/layout.rs'
           'dashboard/tests/program/show.rs'
