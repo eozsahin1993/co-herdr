@@ -1,0 +1,8 @@
+//! The checks of what is outside of Heel's program, in Rust. Those in shell are in tests/test-*.sh, and move here. `tests/run.sh --lints`
+//! runs them, and `cargo test --manifest-path tools/Cargo.toml <name>` a few of them.
+
+mod as_merged;
+mod check;
+mod release;
+mod version_program;
+mod workflows;

@@ -10,7 +10,7 @@
 #   tests/before-push.sh --hook [<remote>]       what git then runs, with a line for each branch or tag on stdin
 #
 # It checks the commit itself, in a clone that is gone afterwards: nothing that isn't committed counts. And with main merged in,
-# as CI does it (.github/as-merged.sh). Whatever isn't done in time is left to GitHub, and said.
+# as CI does it (tools/src/as_merged.rs). Whatever isn't done in time is left to GitHub, and said.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -43,7 +43,7 @@ if [[ ${1:-} == --hook ]]; then
     [[ $ref == refs/heads/* && $commit == *[!0]* ]] || continue
     if [[ $ref == refs/heads/try/* ]]; then
       of=$(git rev-parse --verify --quiet "$commit^" || true)
-      if [[ -n $of && $ref =~ ^refs/heads/try/([0-9a-f]{7})-[0-9]{10}$ && ${BASH_REMATCH[1]} == "${of:0:7}" && $(.github/tried.sh --commit "$of") == "$commit" ]]; then continue; fi
+      if [[ -n $of && $ref =~ ^refs/heads/try/([0-9a-f]{7})-[0-9]{10}$ && ${BASH_REMATCH[1]} == "${of:0:7}" && $(tools/run.sh tried --commit "$of") == "$commit" ]]; then continue; fi
       printf 'Not pushed: try/ is only for the branches that tests/try.sh makes by itself. Give %s another name\n' "${ref#refs/heads/}" >&2
       exit 1
     fi
@@ -164,9 +164,12 @@ if ! git -c user.name=ci -c user.email=ci@localhost merge --quiet --no-edit "$ma
 fi
 # What cargo built for the last of these is used again, in a folder apart from the worktree's own: cargo goes by the time of the
 # files, and would take one's program for the other's. So is the worktree's program, if it's that of these sources.
-printf '/dashboard/target\n' >>.git/info/exclude
-mkdir -p "$here/dashboard/target/before-push" dashboard/bin
-ln -s "$here/dashboard/target/before-push" dashboard/target
+for of in dashboard tools; do
+  printf '/%s/target\n' "$of" >>.git/info/exclude
+  mkdir -p "$here/$of/target/before-push" "$of"
+  ln -s "$here/$of/target/before-push" "$of/target"
+done
+mkdir -p dashboard/bin
 # shellcheck source=dashboard/binary.sh
 source dashboard/binary.sh
 if [[ -x $here/dashboard/bin/${program##*/} ]]; then cp "$here/dashboard/bin/${program##*/}" "$program"

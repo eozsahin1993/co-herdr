@@ -7,7 +7,8 @@ source "$(dirname "$0")/lib.sh"
 # made: a commit on feat/x with try.sh and two workflows for each push. gh says of a run what is in $T/runs and $T/jobs.<run>, and
 # writes down what is at the remote each time it's asked.
 made() {
-  mkdir -p tests .github/workflows "$T/bin"; cp "$root/tests/try.sh" tests/; cp "$root/.github/tried.sh" .github/
+  mkdir -p tests tools .github/workflows "$T/bin"; cp "$root/tests/try.sh" tests/
+  printf '#!/bin/sh\nexec "%s/tools/run.sh" "$@"\n' "$root" >tools/run.sh; chmod +x tools/run.sh
   cp "$root"/.github/workflows/{checks,install,release,perf}.yml .github/workflows/; save first; git push -q origin main
   git checkout -q -b feat/x; echo 1 >mine; save mine; commit=$(git rev-parse HEAD)
   export HEEL_TRY_EVERY=0.05 PATH="$T/bin:$PATH" T
