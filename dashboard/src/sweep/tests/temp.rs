@@ -1752,6 +1752,7 @@ fn a_repository_can_be_files_of_a_clone() {
             let other = other(its);
             its.git(&format!("clone -q --bare {other} fixtures/app.git"));
             its.git("-C fixtures/app.git branch tried v1");
+            its.git("-C fixtures/app.git remote remove origin");
             its.git("add fixtures");
             commits(its, &its.main());
             its.git(&format!("-C {copy} pull -q"));
