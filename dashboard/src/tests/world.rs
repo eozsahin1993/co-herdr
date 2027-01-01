@@ -3,10 +3,12 @@
 //! time stands still until `passes` lets it go on, and then what runs again and again does, in no time.
 //!
 //! herdr, GitHub and Claude Code are those of the shell tests too, in stand_in/: here they have what they go by in memory. git is
-//! made up only here, as the shell tests have the real one. What isn't known here fails the test. The real git, a real terminal and
-//! a socket that herdr could have are in tests/test-report.sh and tests/test-sidebar.sh.
+//! made up only here, as the shell tests have the real one. Where it counts what git really does, a test has that one too, with repos of
+//! its own: see World::with_git. What isn't known here fails the test. A real terminal and a socket that herdr could have are in
+//! dashboard/tests/program/.
 
 mod agents;
+mod real_git;
 mod stand_in;
 
 pub use self::agents::{shell, MADE_UP};
@@ -22,7 +24,7 @@ use std::cell::{RefCell, RefMut};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
@@ -103,9 +105,14 @@ pub struct State {
     meanwhile: Option<Happens>,
     /// And after each command of herdr's: see World::after_each_call.
     after_each_call: Option<Happens>,
+    /// Whether that command gives no answer: see World::fails_when.
+    fails: Option<Fails>,
+    /// What the program said on the side.
+    pub warned: Vec<String>,
 }
 
 type Happens = Box<dyn FnMut(&mut Files)>;
+type Fails = Box<dyn FnMut(&str) -> bool>;
 
 /// Work that a thread would do again and again.
 struct Job {
@@ -157,10 +164,7 @@ pub fn sets(name: &str) -> Option<String> {
 
 /// The one that the program is in. None in a test without a world.
 pub fn folder() -> Option<String> {
-    here(|here| {
-        let state = here.state.borrow();
-        state.folder.clone().unwrap_or_else(|| if state.on.is_empty() { state.main() } else { state.tree(&state.on) })
-    })
+    here(|here| here.state.borrow().at())
 }
 
 /// Whether that command is installed. None in a test without a world.
@@ -220,6 +224,18 @@ pub fn gives(all: &[(&'static str, &str)]) -> bool {
 pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<End, Why>> {
     let (command, args) =
         if let ("env", ["LC_ALL=C", "git", args @ ..]) = (command, args) { ("git", args) } else { (command, args) };
+    // That one finds it in the real git itself, where there is one.
+    let by_itself = |here: &Here| {
+        let state = here.state.borrow();
+        state.files.git.is_some() && state.stands.is_empty()
+    };
+    if command.ends_with("skills/heel-watch/waiting.sh") && here(by_itself)? {
+        assert!(args == ["--facts"] && Path::new(command).is_file(), "{command} {args:?}");
+        here(|here| here.state.borrow_mut().files.add_line("calls", &format!("{command} {}", args.join(" "))));
+        let Ok(all) = crate::waiting::facts() else { return Some(Ok(End { status: Some(1), ..End::default() })) };
+        let lines: String = all.iter().map(|wait| crate::waiting::view::fact(wait) + "\n").collect();
+        return Some(Ok(End { status: Some(0), out: lines.into_bytes(), ..End::default() }));
+    }
     here(|here| {
         let script = if command == "bash" { args.first().copied().unwrap_or_default() } else { command };
         if Path::new(script).starts_with(&here.folder) {
@@ -233,9 +249,15 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
         assert!(state.breaks != command, "it breaks off here");
         state.asked += 1;
         assert!(state.asked < 10_000, "it goes on for ever"); // and so would the test
-                                                              // These keep their own calls.
+        if matches!(command, "git" | "gh" | "herdr") && state.fails(&format!("{command} {}", args.join(" "))) {
+            return Some(Ok(End { status: Some(if command == "git" { 128 } else { 1 }), ..End::default() }));
+        }
+        // These keep their own calls.
         if !matches!(command, "herdr" | "gh" | "claude") {
             state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
+        }
+        if command == "git" && state.files.git.is_some() {
+            return Some(Ok(state.real_git(args)));
         }
         let said = match (command, args) {
             // `git-hangs`: it gives no answer to whether a folder is in a repository. `git-refuses`: it says that.
@@ -293,7 +315,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 }
                 said
             }
-            ("herdr", ["worktree", "create" | "open", ..]) => state.worktree(args),
+            ("herdr", ["worktree", "create" | "open", ..]) if state.files.git.is_none() => state.worktree(args),
             ("herdr", _) => {
                 let said = herdr::run(&mut state.files, args);
                 if let (["agent", "prompt", name, text], true) = (args, state.files.has("leads-run")) {
@@ -455,7 +477,8 @@ pub fn herdr_answers(request: &str) -> Option<io::Result<String>> {
         let mut state = here.state.borrow_mut();
         let request: Value = serde_json::from_str(request).unwrap();
         assert!(state.breaks != "herdr" && request["method"] != state.breaks, "it breaks off here");
-        if state.files.has("herdr-down") || state.files.has("herdr-slow") {
+        let there = state.sets.contains_key("HERDR_SOCKET_PATH");
+        if !there || state.files.has("herdr-down") || state.files.has("herdr-slow") {
             return None; // and nobody heard it
         }
         let says = state.files.text("socket-says");
@@ -485,7 +508,31 @@ pub fn again<W: FnMut() -> (u64, u64) + Send + 'static>(shown: &Arc<Shown>, work
     None
 }
 
+/// What the program says on the side, where errors go. False in a test without a world: then it's really said.
+pub fn hears_on_the_side(text: &str) -> bool {
+    here(|here| here.state.borrow_mut().warned.push(text.to_owned())).is_some()
+}
+
 impl State {
+    /// The folder that the program is in.
+    fn at(&self) -> String {
+        self.folder.clone().unwrap_or_else(|| if self.on.is_empty() { self.main() } else { self.tree(&self.on) })
+    }
+
+    /// The real git, at the world's time.
+    fn real_git(&self, args: &[&str]) -> End {
+        let mut git = self.files.git();
+        for who in ["AUTHOR", "COMMITTER"] {
+            git.env(format!("GIT_{who}_DATE"), format!("{:.0} +0000", self.now));
+        }
+        let end = git.args(args).current_dir(self.at()).stdin(Stdio::null()).output().unwrap();
+        End { status: end.status.code(), out: end.stdout, words: String::from_utf8_lossy(&end.stderr).into_owned() }
+    }
+
+    fn fails(&mut self, call: &str) -> bool {
+        self.fails.as_mut().is_some_and(|fails| fails(call))
+    }
+
     /// So many seconds go by.
     fn goes_on(&mut self, seconds: f64) {
         self.now += seconds;
@@ -889,6 +936,8 @@ impl World {
             asked: 0,
             meanwhile: None,
             after_each_call: None,
+            fails: None,
+            warned: vec![],
         };
         let place = Box::leak(Box::new(Place::new(data, true)));
         let here = Here { folder, data, place, state: Rc::new(RefCell::new(state)), jobs: Rc::default() };
@@ -896,6 +945,35 @@ impl World {
         let world = World { here, shown: Arc::new(Shown::new()), out: String::new() };
         world.goes_to("app");
         world
+    }
+
+    /// The same, where the project is a clone of a bare repository, both in its home folder, and the real git is asked. So its branches
+    /// and commits are real too, and `branch` knows none of them.
+    pub fn with_git() -> Self {
+        let w = World::new();
+        let environment = real_git::lay_out(&w.here.folder, Some(BEGIN));
+        let main = w.main().into();
+        w.files().git = Some((main, environment));
+        w
+    }
+
+    /// What the real git prints for that, in the main checkout or with `-C` in another folder. It has to do it.
+    #[track_caller]
+    pub fn git(&self, args: &str) -> String {
+        let args: Vec<&str> = args.split(' ').collect();
+        let (folder, state) = (self.main(), self.state());
+        let end = state.real_git(&[&["-C", &folder], &args[..]].concat());
+        assert!(end.status == Some(0), "git {args:?}: {}", end.words);
+        String::from_utf8(end.out).unwrap().trim_end().to_owned()
+    }
+
+    fn has_git(&self) -> bool {
+        self.state().files.git.is_some()
+    }
+
+    /// The main checkout of the project.
+    pub fn main(&self) -> String {
+        self.state().main()
     }
 
     pub fn state(&self) -> RefMut<'_, State> {
@@ -934,6 +1012,11 @@ impl World {
     /// The same after each command of herdr's, for what comes between two looks that the program doesn't wait between.
     pub fn after_each_call(&self, happens: impl FnMut(&mut Files) + 'static) {
         self.state().after_each_call = Some(Box::new(happens));
+    }
+
+    /// From now on each command of git, gh or herdr, given with its words, gives no answer if that says so.
+    pub fn fails_when(&self, fails: impl FnMut(&str) -> bool + 'static) {
+        self.state().fails = Some(Box::new(fails));
     }
 
     /// Its home folder.
@@ -1071,6 +1154,10 @@ impl World {
 
     /// A branch with a worktree, and no workspace.
     pub fn new_branch(&self, name: &str) {
+        if self.has_git() {
+            self.git(&format!("worktree add -q -b {name} {} origin/main", self.tree(name)));
+            return;
+        }
         let mut state = self.state();
         let project = state.here.clone();
         let new = Branch { name: name.to_owned(), head: MAIN.to_owned(), ..Branch::default() };
@@ -1084,11 +1171,18 @@ impl World {
     }
 
     pub fn head(&self, branch: &str) -> String {
+        if self.has_git() {
+            return self.git(&format!("rev-parse refs/heads/{branch}"));
+        }
         self.branch(branch, |branch| branch.head.clone())
     }
 
     /// A new commit on it, not pushed.
     pub fn commit(&self, branch: &str) {
+        if self.has_git() {
+            self.git(&format!("-C {} commit -q --allow-empty -m work-on-{branch}", self.tree(branch)));
+            return;
+        }
         self.branch(branch, |branch| {
             let n = branch.head.rsplit('@').next().and_then(|n| n.parse().ok()).unwrap_or(0) + 1;
             (branch.head, branch.pushed) = (format!("{}@{n}", branch.name), false);
@@ -1096,16 +1190,27 @@ impl World {
     }
 
     pub fn push(&self, branch: &str) {
+        if self.has_git() {
+            self.git(&format!("push -q origin {branch}"));
+            return;
+        }
         self.branch(branch, |branch| branch.pushed = true);
     }
 
     /// What a script writes down with that branch.
     pub fn mark(&self, branch: &str, name: &str, value: &str) {
+        if self.has_git() {
+            self.git(&format!("config branch.{branch}.{name} {value}"));
+            return;
+        }
         self.branch(branch, |branch| branch.marks.insert(name.to_owned(), value.to_owned()));
     }
 
     /// What is written down with it under that name.
     pub fn marked(&self, branch: &str, name: &str) -> Option<String> {
+        if self.has_git() {
+            return crate::ask::git::At(&self.main()).mark(branch, name);
+        }
         self.branch(branch, |branch| branch.marks.get(name).filter(|value| !value.is_empty()).cloned())
     }
 

@@ -130,6 +130,8 @@ it_needs_a_claude_session() {
   unset CLAUDE_PID
   exits 1 "$loop"; has "CLAUDE_PID names no live process"
   exits 2 "$loop" --nonsense; has "usage: sweep-loop.sh"
+  exits 2 "$root/skills/heel-cleanup/sweep.sh" --nonsense; has "usage: sweep.sh"
+  exits 1 "$root/skills/heel-cleanup/sweep.sh" --check nobody; has "nobody"
 }
 
 check it_removes_what_is_done_and_says_so_only_in_its_log

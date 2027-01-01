@@ -175,6 +175,10 @@ pub fn print(text: &str) {
 
 /// The same where errors go. That can be gone too, as with a window that is closed: then `eprintln!` would break this off halfway.
 pub fn warn(text: &str) {
+    #[cfg(test)]
+    if world::hears_on_the_side(text) {
+        return;
+    }
     let _ = writeln!(io::stderr(), "{text}");
 }
 

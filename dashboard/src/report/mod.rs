@@ -97,6 +97,10 @@ impl Screen for Report {
 mod in_a_world;
 
 #[cfg(test)]
+#[path = "tests/git.rs"]
+mod with_git;
+
+#[cfg(test)]
 mod tests {
     use super::logic::facts::Stage::{Finished, Later, Now, Unknown};
     use super::logic::facts::{Doing, Far, Turn};

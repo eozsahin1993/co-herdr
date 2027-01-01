@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# skills/heel/cleanup.sh, which /heel cleanup runs. What counts as finished is checked in test-sweep.sh.
+# skills/heel/cleanup.sh, which /heel cleanup runs. What counts as finished is checked in dashboard/src/sweep/tests/.
 # shellcheck source=tests/lib.sh
 source "$(dirname "$0")/lib.sh"
 

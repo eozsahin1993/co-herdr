@@ -2,7 +2,7 @@
 
 use super::{cron, files, job, lead, worker, Hook, ITSELF, ORDER};
 use crate::hook::logic::{read, Then};
-use crate::shared::turn::{By, How, Notes, Record, Role};
+use crate::shared::turn::{By, How, Notes, Record, Role, State};
 use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -516,4 +516,31 @@ fn a_file_of_an_older_heel_reads_the_same() {
     let new: Value = serde_json::from_slice(&fs::read(&its.file).unwrap()).unwrap();
     assert_eq!((&new["new"], &new["turn"]["n"], &new["asked"], &new["version"]), (&old["new"], &json!(4), &json!(4), &json!(1)));
     assert!(files::has_hooks(&its.record()));
+}
+
+/// Once all of its topic is merged, sweep.sh leaves that alone for as long as this says why.
+#[test]
+fn what_is_written_down_says_whether_a_lead_is_through() {
+    const WORKS: &str = "its lead was in the middle of its work, or waits for a job or a wake-up of its own";
+    let its = lead();
+    let left = || files::notes(&its.file).left_open("", its.w.state().now).unwrap_or_default();
+    assert_eq!(left(), "");
+    its.prompt(ORDER);
+    assert_eq!(left(), WORKS);
+    its.stops(json!({"background_tasks": job()}));
+    assert_eq!(left(), WORKS);
+    its.prompt(ITSELF);
+    its.is_sent_back(json!({}));
+    its.stops(json!({}));
+    assert_eq!(left(), "its lead has yet to hand over what the coordinator last asked it for");
+    its.prompt(ORDER);
+    its.hands_over();
+    its.stops(json!({}));
+    assert!(left().starts_with("its lead handed over as answered at "), "{}", left());
+    its.change(|record| record.handover.as_mut().unwrap().state = Some(State::Ready));
+    assert_eq!(left(), "");
+    // What the user writes then is told beside this.
+    its.prompt("one more thing");
+    its.stops(json!({}));
+    assert!(left().is_empty() && its.talks());
 }

@@ -34,7 +34,7 @@ fn warn(what: &str) {
     eprintln!("start-lead: {what}");
 }
 
-fn start_lead(words: &[&str], say: Say) -> Done {
+pub fn start_lead(words: &[&str], say: Say) -> Done {
     let call = logic::call(words).ok_or_else(|| Stop(view::USAGE.to_owned(), 2))?;
     let (place, agent) = here()?;
     let name = logic::name(call.branch, call.again.is_some()).map_err(|no| view::no_topic(&no))?;
