@@ -9,6 +9,7 @@ use crate::ask::{Failed, Result};
 use crate::sweep::logic::Only;
 use crate::system::is_nothing;
 use sha2::{Digest, Sha256};
+use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -140,14 +141,23 @@ impl Elsewhere<'_> {
     }
 
     fn needed(&self, folder: &Path, repos: &[PathBuf]) -> Vec<PathBuf> {
+        let can_lend = |one: &&PathBuf| {
+            let its = look(one, self.project);
+            *one != folder && !(its.repos.is_empty() && its.unsure.is_empty())
+        };
+        let any = OnceCell::new();
         let from = |git: &PathBuf| match self.sources(git) {
             Ok(sources) => {
                 let from =
                     sources.into_iter().filter_map(|(from, _)| if let Source::Goes(git) = from { Some(git) } else { None });
-                from.chain(lent(git)).filter_map(|from| self.folder_of(&from).cloned()).collect()
+                from.chain(lent(git)).filter_map(|from| self.folder_of(&from).cloned()).collect::<Vec<_>>()
             }
-            // Of one that can't be asked nobody can tell: it can be any of them.
-            Err(_) => self.all.to_vec(),
+            // Of one that can't be asked nobody can tell: it can be any of them that has a repository.
+            Err(_) => {
+                let any = any.get_or_init(|| self.all.iter().filter(can_lend).cloned().collect::<Vec<_>>());
+                let lent = lent(git).into_iter().filter_map(|from| self.folder_of(&from).cloned());
+                any.iter().cloned().chain(lent).collect()
+            }
         };
         let all = repos.iter().flat_map(from);
         all.filter(|from| from != folder).collect()

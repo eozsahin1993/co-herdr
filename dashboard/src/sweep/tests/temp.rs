@@ -1444,7 +1444,7 @@ fn what_was_made_up_in_one_folder_is_that_in_another_one_too() {
             its.open(&worker.join("copy"));
             let said = its.passes("--remove w1");
             said.has("w1 feat-x: removed").has(&format!("{} stays: a process uses it", worker.display()));
-            said.has(&format!("{} stays: {} has something from it, and stays", lead.display(), worker.display()));
+            said.has(&format!("{} stays: {} can have something from it, and stays", lead.display(), worker.display()));
             assert!(lead.join("origin/.git").exists());
             its.open(Path::new("/"));
         }
@@ -1465,7 +1465,7 @@ fn a_clone_that_stays_keeps_what_it_lends_from() {
             fs::remove_dir_all(Path::new(copy).join(".git/logs")).unwrap();
         });
         its.open(&worker.join("copy"));
-        its.passes("--remove w1").has(&format!("{} has something from it, and stays", worker.display()));
+        its.passes("--remove w1").has(&format!("{} can have something from it, and stays", worker.display()));
         its.git(&format!("-C {} log -1", worker.join("copy").display()));
         assert!(lead.exists());
     }
@@ -1478,7 +1478,7 @@ fn nothing_goes_that_another_one_has_its_commits_in() {
     let stranger = its.had(ANOTHER, &its.tree("feat/x"), 2);
     let from = its.cloned(&its.main(), &lead.join("from"));
     its.git(&format!("clone -q --shared {from} {}", stranger.join("copy").display()));
-    let stays = format!("{} stays: {} has something from it, and stays", lead.display(), stranger.display());
+    let stays = format!("{} stays: {} can have something from it, and stays", lead.display(), stranger.display());
     its.passes("--remove w1").has("w1 feat-x: removed").has(&stays).lacks("0002/scratchpad stays: its session");
     its.git(&format!("-C {} log -1", stranger.join("copy").display()));
     fs::remove_dir_all(stranger.join("copy")).unwrap();
@@ -1493,7 +1493,7 @@ fn nothing_goes_that_another_one_has_its_commits_in() {
             symlink(format!("{origin}/.git/objects"), format!("{copy}/.git/objects")).unwrap();
         });
         its.open(&worker.join("copy"));
-        its.passes("--remove w1").has(&format!("{} has something from it, and stays", worker.display()));
+        its.passes("--remove w1").has(&format!("{} can have something from it, and stays", worker.display()));
         its.git(&format!("-C {} log -1", worker.join("copy").display()));
         assert!(lead.exists());
     }
@@ -1508,8 +1508,10 @@ fn nothing_goes_that_one_with_odd_settings_can_need() {
         its.git(&format!("-C {copy} config http.postBuffer 1000000"));
     });
     its.open(&worker.join("copy"));
-    its.passes("--remove w1").has(&format!("{} has something from it, and stays", worker.display()));
+    its.passes("--remove w1").has(&format!("{} can have something from it, and stays", worker.display()));
     assert!(lead.exists() && worker.exists());
+    // Nothing is needed of one without a repository.
+    assert!(!its.prints(LEAD).exists());
 }
 
 /// At first none of them may go: one for good, and the other one until its session has ended.
@@ -1532,7 +1534,7 @@ fn what_one_needs_is_known_though_none_may_go_yet() {
         });
         let said = its.passes("--remove w1");
         said.has(&format!("{} stays: its conversation goes on in another worktree", worker.display()));
-        said.has(&format!("{} stays: {} has something from it, and stays", lead.display(), worker.display()));
+        said.has(&format!("{} stays: {} can have something from it, and stays", lead.display(), worker.display()));
         its.git(&format!("-C {} log -1", worker.join("copy").display()));
     }
 }
