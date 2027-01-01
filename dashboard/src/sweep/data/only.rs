@@ -185,7 +185,7 @@ impl Elsewhere<'_> {
                 Ok(Some(at)) if !at.is_dir() => drop(nowhere.insert(git)),
                 Ok(Some(at)) if at.starts_with(folder) => {
                     let its = Some((at, git.clone())).filter(|one| !trees.contains(one));
-                    far.extend(its.filter(|(at, _)| !is_of_submodule(git) || !is_replaced(at, &trees)));
+                    far.extend(its.filter(|(at, _)| !is_replaced(at, git, &trees)));
                 }
                 // It's in use there, or that one goes too.
                 Ok(Some(at)) => {
@@ -244,7 +244,7 @@ impl Elsewhere<'_> {
         }
         // Somebody has moved one of the two, or has named both only to git. But that of a submodule is left there when its folder goes.
         let is_judged = |git: &PathBuf| passed.contains(git) || own_files.contains(git);
-        let nowhere = repos.iter().filter(|git| nowhere.contains(git) && !is_judged(git) && !is_of_submodule(git));
+        let nowhere = repos.iter().filter(|git| nowhere.contains(git) && !is_judged(git) && outer_of(git).is_none());
         let nowhere = nowhere.filter(|git| fs::symlink_metadata(git.join("index")).is_ok());
         found.unsure.extend(nowhere.map(|git| format!("{}: nobody can tell where its files are", git.display())));
         // What is new in these, git says of the clone that they're in. But not of one that was made up, which nobody asks.
@@ -591,23 +591,25 @@ fn fetched(git: &Path) -> Vec<(String, How)> {
     String::from_utf8_lossy(&all).lines().filter_map(one).collect()
 }
 
-/// Whether it's the repository of a submodule, which the one of the clone has in its own folder. It's left there when the submodule goes.
-fn is_of_submodule(git: &Path) -> bool {
-    git.ancestors().skip(1).any(|at| at.ends_with("modules") && at.with_file_name("HEAD").exists())
+/// The git folder of the one that this repository is a submodule's of: it has it in its own. It's left there when the submodule goes.
+fn outer_of(git: &Path) -> Option<&Path> {
+    let all = git.ancestors().skip(1).filter(|at| at.ends_with("modules"));
+    all.filter_map(Path::parent).find(|at| at.join("HEAD").exists())
 }
 
-/// Whether there is something else by now where a submodule's repository has its files: another submodule, or files of the clone itself. Then
-/// that one says what is new there.
-fn is_replaced(at: &Path, trees: &[(PathBuf, PathBuf)]) -> bool {
+/// Whether there is something else by now where a submodule's repository has its files: another submodule, or files of the one that has it.
+/// Then that one says what is new there.
+fn is_replaced(at: &Path, git: &Path, trees: &[(PathBuf, PathBuf)]) -> bool {
+    let Some(outer) = outer_of(git) else { return false };
     if let Some((_, git)) = trees.iter().find(|(tree, _)| tree == at) {
-        return is_of_submodule(git);
+        return outer_of(git).is_some();
     }
-    let around = trees.iter().filter(|(tree, _)| at.starts_with(tree)).max_by_key(|(tree, _)| tree.components().count());
-    let has_it = |(tree, git): &(PathBuf, PathBuf)| {
-        let name = at.strip_prefix(tree).ok()?.to_str()?;
-        Stray::found(git.to_str()?).has_inner(tree.to_str()?, name).ok()
+    let tree = trees.iter().find(|(_, git)| git == outer).map(|(tree, _)| tree.clone());
+    let has_it = |tree: PathBuf| {
+        let name = at.strip_prefix(&tree).ok()?.to_str()?;
+        Stray::found(outer.to_str()?).has_inner(tree.to_str()?, name).ok()
     };
-    around.and_then(has_it) == Some(false)
+    tree.or_else(|| files_at(outer).ok()?).and_then(has_it) == Some(false)
 }
 
 /// Whether its settings can say that its commits, its names or its files are in some folder, which doesn't look like a repository then. A
@@ -732,7 +734,9 @@ fn look(folder: &Path, project: &str) -> Inside {
                 // The parts of one can be links to those of another one.
                 parts += usize::from(name == "HEAD" || (name == "objects" || name == "refs") && path.is_dir());
                 has_objects |= name == "objects" && path.is_dir();
-                if about.is_file() && (is_log || name == "FETCH_HEAD" || name == "alternates" || name == "gitdir") {
+                let is_quiet = is_log || name == "FETCH_HEAD" || name == "alternates" || name == "gitdir";
+                let is_locked = about.mode() & 0o400 == 0 || about.uid() != own.uid();
+                if about.is_file() && (is_quiet || is_locked) {
                     quiet.push(path.clone());
                 }
                 if about.is_dir() {
@@ -766,7 +770,7 @@ fn look(folder: &Path, project: &str) -> Inside {
             inside.half.push(at);
         }
     }
-    // If git can't read one of these of its own, it doesn't say so.
+    // Git doesn't always say that it can't read a file of its own, such as a log or the commit of an older stash.
     let repos: HashSet<&Path> = inside.repos.iter().map(PathBuf::as_path).collect();
     for file in quiet.iter().filter(|file| file.ancestors().any(|at| repos.contains(at))) {
         inside.unsure.extend(fs::File::open(file).err().map(|error| why(file, &error)));

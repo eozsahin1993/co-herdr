@@ -460,7 +460,7 @@ fn files_of_a_submodule_whose_repository_is_not_there_count() {
         commits(its, copy);
         its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
     }
-    let all: [(Does, Option<&str>); 13] = [
+    let all: [(Does, Option<&str>); 14] = [
         // Copied from another clone, which has its repository.
         (
             |its, copy| {
@@ -532,6 +532,22 @@ fn files_of_a_submodule_whose_repository_is_not_there_count() {
         (|its, copy| drop((has_lib(its, copy), without(its, copy))), None),
         (|its, copy| fs::remove_file(format!("{}/.git", has_lib(its, copy))).unwrap(), None),
         (|its, copy| drop(has_lib(its, copy)), None),
+        // Also of one in another one, of which the clone itself knows nothing.
+        (
+            |its, copy| {
+                let (lib, third) = (has_lib(its, copy), its.folder().join("third").to_string_lossy().into_owned());
+                its.git(&format!("clone -q {} {third}", its.folder().join("other").display()));
+                its.git(&format!("-C {lib} -c protocol.file.allow=always submodule add -q {third} sub"));
+                commits(its, &lib);
+                its.git(&format!("-C {lib} push -q origin HEAD:refs/heads/with-sub"));
+                its.git(&format!("-C {copy} add lib"));
+                commits(its, copy);
+                its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
+                fs::remove_file(format!("{lib}/sub/.git")).unwrap();
+                fs::remove_file(format!("{lib}/.git")).unwrap();
+            },
+            None,
+        ),
         // Of one that isn't there any more the repository still says so: another one has that folder by now, or the clone itself.
         (
             |its, copy| {
@@ -766,7 +782,7 @@ fn files_count_though_something_around_them_is_ignored() {
 #[test]
 fn one_whose_files_nobody_knows_stays() {
     type Does = fn(&Topic, &str);
-    let all: [(Does, bool); 9] = [
+    let all: [(Does, bool); 10] = [
         (|_, copy| fs::rename(format!("{copy}/.git"), format!("{copy}/.git.bak")).unwrap(), true),
         (
             |its, copy| {
@@ -792,6 +808,14 @@ fn one_whose_files_nobody_knows_stays() {
                 let other = its.cloned(&its.main(), Path::new(&format!("{copy}-2")));
                 its.git(&format!("-C {other} read-tree HEAD"));
                 fs::rename(format!("{other}/.git"), format!("{copy}/.git/aside")).unwrap();
+            },
+            true,
+        ),
+        (
+            |_, copy| {
+                fs::create_dir(format!("{copy}-modules")).unwrap();
+                fs::create_dir(format!("{copy}-modules/modules")).unwrap();
+                fs::rename(format!("{copy}/.git"), format!("{copy}-modules/modules/aside")).unwrap();
             },
             true,
         ),
@@ -1228,6 +1252,18 @@ fn what_cannot_be_told_hides_nothing() {
     }
     let unread_fetches: Does = |its, at| unread(its, at, ".git/FETCH_HEAD");
     let unread_log: Does = |its, at| unread(its, at, ".git/logs/HEAD");
+    // Or not always: this is the commit of an older stash, and the last one is pushed.
+    let unread_stash: Does = |its, at| {
+        let copy = its.cloned(&its.main(), &at.join("unread"));
+        for name in ["a", "b"] {
+            writes(&copy, name);
+            its.git(&format!("-C {copy} stash push -q -u"));
+        }
+        its.git(&format!("-C {copy} push -q origin refs/stash:refs/heads/known"));
+        let stash = its.git(&format!("-C {copy} rev-parse stash@{{1}}"));
+        let file = format!("{copy}/.git/objects/{}/{}", &stash[..2], stash[2..].trim());
+        fs::set_permissions(file, fs::Permissions::from_mode(0o000)).unwrap();
+    };
     let all = [
         (worktree, " is a worktree of "),
         (broken, " leads to /nowhere/.git, which isn't there"),
@@ -1238,6 +1274,7 @@ fn what_cannot_be_told_hides_nothing() {
         (ignored_half, ".build/all.git: git can't read that"),
         (unread_fetches, "unread/.git/FETCH_HEAD: "),
         (unread_log, "unread/.git/logs/HEAD: "),
+        (unread_stash, "unread/.git/objects/"),
     ];
     for (does, why) in all {
         for changes in [false, true] {
