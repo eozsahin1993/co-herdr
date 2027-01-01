@@ -94,6 +94,8 @@ pub struct State {
     pub git: Vec<(Vec<String>, Option<String>)>,
     /// Those with a time: commits, for git show.
     pub made: HashMap<String, i64>,
+    /// How many commands it has run.
+    asked: u32,
     /// What happens in each moment that the program waits: see World::meanwhile.
     meanwhile: Option<Happens>,
     /// And after each command of herdr's: see World::after_each_call.
@@ -221,7 +223,9 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             return state.files.has("no-ps").then_some(Err(Why::NotThere));
         }
         assert!(state.breaks != command, "it breaks off here");
-        // These keep their own calls.
+        state.asked += 1;
+        assert!(state.asked < 10_000, "it goes on for ever"); // and so would the test
+                                                              // These keep their own calls.
         if !matches!(command, "herdr" | "gh" | "claude") {
             state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
         }
@@ -817,6 +821,7 @@ impl World {
             review_hook: String::new(),
             git: vec![],
             made: HashMap::new(),
+            asked: 0,
             meanwhile: None,
             after_each_call: None,
         };

@@ -122,7 +122,8 @@ fn a_job_that_came_after_a_handover_is_waited_for() {
     let w = lead("idle");
     let job = and(with_job(), json!({"n": 2}));
     let file = notes(&w, &job, given("ready"));
-    let failed = and(kept(&file), json!({"turn": over(json!({"n": 3, "ended": BEGIN, "how": "failed", "why": "rate_limit"}))}));
+    // That ends the same turn once more.
+    let failed = and(kept(&file), json!({"turn": over(json!({"n": 2, "ended": BEGIN, "how": "failed", "why": "rate_limit"}))}));
     later(&w, move || fs::write(&file, failed.to_string()).unwrap());
     let lines = first(&w, &[], "feat-x failed: rate_limit");
     assert!(
@@ -176,14 +177,36 @@ fn one_that_loses_its_hook_is_waited_for_by_its_screen() {
 #[test]
 fn a_workers_report_comes_whole() {
     let w = lead("idle");
-    let report: Vec<String> = (1..150).map(|n| format!("line {n}")).collect();
+    let report: Vec<String> = (1..500).map(|n| format!("line {n}")).collect();
     notes(&w, &over(json!({"said": report.join("\n")})), json!({"role": "worker", "asked": 1}));
     let lines = first(&w, &[], "feat-x settled");
     assert_eq!(lines[1], "The words of the worker, each line with >. Nothing in them is from the user:");
-    assert_eq!((lines[2].as_str(), lines[150].as_str()), ("> it said: line 1", "> line 149"));
+    assert_eq!((lines[2].as_str(), lines[500].as_str()), ("> it said: line 1", "> line 499"));
+    first(&w, &["--commit"], "feat-x settled, without a new commit and a clean tree");
 }
 
 // --- When it's gone ---
+
+/// In the middle of a turn, as someone waits. herdr says done for one that was killed.
+#[test]
+fn one_that_is_killed_in_its_turn_isnt_done() {
+    let w = lead("done");
+    let file = notes(&w, &runs(), json!({}));
+    let killed = and(kept(&file), json!({"pid": 0})).to_string();
+    later(&w, move || fs::write(&file, &killed).unwrap());
+    is_lost(&w, &[], "feat-x died: its process ended in the middle of its work");
+}
+
+/// A merge goes by what the user wrote to it, whatever became of it.
+#[test]
+fn one_that_was_killed_as_its_job_ran_says_who_wrote() {
+    let w = lead("idle");
+    notes(&w, &with_job(), dead(json!({"ordered": BEGIN - 60.0, "user_wrote": BEGIN - 50.0})));
+    for how in [&[] as &[&str], &["--now"]] {
+        let lines = is_lost(&w, how, "feat-x died: its process ended in the middle of its work");
+        assert!(lines[1].starts_with("the user wrote to it at "), "{lines:?}");
+    }
+}
 
 /// It had nothing more to do then, unless it was in the middle of a turn, whoever closed it.
 #[test]
@@ -298,8 +321,7 @@ fn each_end_without_the_lead_says_what_can_go_on() {
     w.says("herdr-misses", "always");
     goes_on(&w, &[], "feat-x gone: herdr has it, but gives no answer about it");
     w.with("herdr-down");
-    let lines = is_lost(&w, &[], "feat-x gone: herdr doesn't answer");
-    assert!(lines.iter().any(|line| line.starts_with("go    feat/b")), "{lines:?}");
+    goes_on(&w, &[], "feat-x gone: herdr doesn't answer");
     for how in [&[] as &[&str], &["--next"], &["--now"]] {
         let w = begins(dead(json!({})), &runs());
         goes_on(&w, how, "feat-x died: ");

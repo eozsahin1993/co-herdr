@@ -115,6 +115,12 @@ fn one_that_had_handed_over_goes_on_if_it_had_more_to_do() {
     its.hands_over();
     its.stops(json!({}));
     stays(&its);
+    // Nothing waits any more for the job that it left running.
+    its.prompt(ORDER);
+    its.hands_over();
+    its.stops(json!({"background_tasks": job()}));
+    stays(&its);
+    its.ended(How::Done);
     its.prompt(ITSELF);
     wakes(&its);
     its.prompt(ITSELF);
