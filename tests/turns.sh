@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154,SC2034
-# Shared by test-turns.sh and test-handover.sh, on top of lib.sh, which sets root, repo, path and out.
+# Shared by test-handover.sh and test-sweep.sh, on top of lib.sh, which sets root, repo, path and out.
 
 watch="$root/skills/heel-watch"
 hook="$watch/hook.sh" handover="$watch/handover.sh" wait_agent="$watch/wait-agent.sh"

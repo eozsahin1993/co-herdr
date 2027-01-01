@@ -11,6 +11,7 @@ use std::fs;
 use std::path::PathBuf;
 
 const IDLE: &str = "⏵⏵ auto mode on (shift+tab to cycle)";
+const LOST_TURN: &str = "feat-x settled. Nobody knows how its turn ended, so look with: herdr agent read feat-x";
 const JOB: &str = "⏵⏵ auto mode on · 1 shell · ↓ to manage";
 
 /// The lead of feat/x, and someone in the main checkout who waits for it.
@@ -267,11 +268,13 @@ fn what_cant_be_read_is_said() {
         "nobody knows whether the user wrote to it, as what its hook wrote down can't be read: {}",
         file.to_string_lossy()
     );
-    let lines = first(&w, &[], "feat-x settled. Nobody knows how its turn ended, so look with: herdr agent read feat-x");
+    let lines = first(&w, &[], LOST_TURN);
     assert_eq!(lines[1], nobody);
     let lines = says(&w, &["--now"]).0;
     let failed = "feat-x has a hook, but that couldn't write down how its last turn went. The end of its screen:";
     assert_eq!((lines[0].as_str(), lines.last()), (failed, Some(&nobody)));
+    // It may have ended before this began, so nobody waits for its next turn.
+    assert_eq!(first(&w, &["--next"], LOST_TURN)[1], nobody);
     // Its screen is the only one that knows of a job.
     shows(&w, &["⏺ CI runs.", JOB]);
     let mut looks = 0;
@@ -282,6 +285,69 @@ fn what_cant_be_read_is_said() {
         }
     });
     is_lost(&w, &[], "feat-x gone: herdr has no agent of that name now, but its process goes on");
+}
+
+/// While it waits, its hook couldn't write something down.
+#[test]
+fn a_mark_that_comes_later_ends_the_wait() {
+    let w = lead("idle");
+    let file = notes(&w, &with_job(), json!({}));
+    let mut looks = 0;
+    w.meanwhile(move |_| {
+        looks += 1;
+        if looks == 4 {
+            fs::write(file.with_file_name("feat-x.json.unknown.a"), "").unwrap();
+        }
+    });
+    assert!(first(&w, &[], LOST_TURN)[1].starts_with("nobody knows whether the user wrote to it, "));
+}
+
+/// With a mark it's the screen that knows of a job. Once that is through, and it has written down a turn again, that is told.
+#[test]
+fn a_job_is_waited_for_beside_a_mark() {
+    let w = lead("idle");
+    let file = notes(&w, &runs(), json!({}));
+    let mark = file.with_file_name("feat-x.json.unknown.a");
+    fs::write(&mark, "").unwrap();
+    shows(&w, &["⏺ CI runs.", JOB]);
+    let mut looks = 0;
+    w.meanwhile(move |_| {
+        looks += 1;
+        if looks == 8 {
+            fs::write(&file, answered()).unwrap();
+            fs::remove_file(&mark).unwrap();
+        }
+    });
+    first(&w, &[], "feat-x answered");
+    assert!(w.state().now > BEGIN + 30.0, "it didn't wait");
+}
+
+/// One that goes on without the hook has none, mark or not. So its next turn is waited for, as ever.
+#[test]
+fn a_mark_from_before_is_no_hook() {
+    let w = lead("idle");
+    let file = notes(&w, &over(json!({})), json!({"pid": 0}));
+    fs::write(file.with_file_name("feat-x.json.unknown.a"), "").unwrap();
+    let lines = says(&w, &["--now"]).0;
+    assert!(lines[0].starts_with("feat-x has no hook now"), "{lines:?}");
+    assert!(lines.last().unwrap().starts_with("nobody knows whether the user wrote to it, "), "{lines:?}");
+    w.meanwhile(|files| files.in_memory("agents").clear());
+    is_lost(&w, &["--next"], "feat-x gone");
+}
+
+/// It went on after it had handed over, in a turn of its own or with a commit.
+#[test]
+fn an_older_handover_doesnt_count() {
+    let w = lead("idle");
+    for (commit, why) in
+        [(w.head("feat/x"), "it went on after that"), ("abcdef1234".to_owned(), "that was at abcdef1, and the branch is at ")]
+    {
+        let given = json!({"state": "answered", "at": BEGIN - 300.0, "turn": 1, "commit": commit});
+        notes(&w, &over(json!({"n": 2, "by": "itself"})), json!({"handover": given}));
+        let lines = first(&w, &[], "feat-x settled");
+        let was = format!(", as answered, which doesn't count any more: {why}");
+        assert!(lines[1].starts_with("it had handed over at ") && lines[1].contains(&was), "{lines:?}");
+    }
 }
 
 /// After a restart of herdr.
