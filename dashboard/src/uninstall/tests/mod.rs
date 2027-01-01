@@ -41,6 +41,7 @@ fn only_what_heel_makes_is_heels() {
 !! dashboard/bin/failed
 !! dashboard/bin/unused
 !! dashboard/bin.new/unused
+!! dashboard/bin/bin.new/unused
 !! dashboard/bin/new.Ab12Cd/heel-linux-arm64
 !! dashboard/bin/new.Ab12Cd/SHA256SUMS
 !! dashboard/bin/new.Ab12Cd/problem
@@ -65,6 +66,7 @@ fn only_what_heel_makes_is_heels() {
         "!! dashboard/bin/new.Ab12Cde/problem",
         "!! dashboard/bin/other/version.tar",
         "!! dashboard/bin.new/notes",
+        "!! dashboard/bin/bin.new/notes",
         "!! dashboard/target/release/mine",
         "!! CLAUDE.local.md",
     ] {

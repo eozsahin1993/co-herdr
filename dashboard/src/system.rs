@@ -22,6 +22,14 @@ pub fn new_folder(beside: &Path, begins: &str) -> io::Result<PathBuf> {
     }
 }
 
+/// Whether it's a folder, and no link to one, in which nothing has come or gone for a day: of a run that was killed, if it's one that a run
+/// takes away again.
+pub fn is_old_folder(path: &Path) -> bool {
+    const DAY: Duration = Duration::from_secs(24 * 3600);
+    path.symlink_metadata()
+        .is_ok_and(|one| one.is_dir() && one.modified().is_ok_and(|at| at.elapsed().is_ok_and(|age| age > DAY)))
+}
+
 /// None if it broke off, by something odd that nobody thought of. Whoever goes by what it finds has to say so then: what was
 /// found before stays there, and looks as if it were so now.
 pub fn whole<T>(work: impl FnOnce() -> T) -> Option<T> {

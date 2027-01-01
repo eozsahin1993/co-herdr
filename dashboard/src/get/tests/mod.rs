@@ -162,42 +162,61 @@ fn a_clone_gets_a_folder_that_nobody_has() {
     assert!(one != other && one.is_dir() && other.is_dir());
 }
 
-/// Of runs that were killed. One that is a day old is of no run any more, and what only looks a bit like one of ours is the user's.
 #[test]
-fn what_killed_runs_left_is_taken_away() {
+fn of_killed_clones_only_what_nobody_can_have_used_is_taken_away() {
     let w = World::new();
     let home = w.folder().join("home");
     let to = Places { bin: home.join(".local/bin"), heel: home.join(".local/share/heel"), home: home.clone() };
-    let temp = w.folder().join("tmp/heel-get.zzzzzz");
-    fs::create_dir_all(&temp).unwrap();
-    let ours = ["home/.local/share/heel.new.12-0", "home/.heel-get.a1B2c3", "tmp/heel-get.a1B2c3"];
-    let users = [
-        "home/.local/share/heel.new.mine",
-        "home/.local/share/heel.new.12-",
-        "home/heel-get.a1B2c3",
-        "home/.heel-get.mine",
-        "tmp/heel-get.a1B2c3.d",
-        "tmp/.heel-get.a1B2c3",
-    ];
-    let makes = |name: &str, hours: u64| {
-        let folder = w.folder().join(name);
-        fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join("file"), "").unwrap();
+    let share = home.join(".local/share");
+    let makes = |name: &str, hours: u64, more: &str| {
+        let folder = share.join(name);
+        ["objects/pack", "refs/tags", "refs/heads"]
+            .iter()
+            .for_each(|one| fs::create_dir_all(folder.join(".git").join(one)).unwrap());
+        fs::write(folder.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        if !more.is_empty() {
+            fs::write(folder.join(more), "").unwrap();
+        }
         fs::File::open(&folder).unwrap().set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
     };
-    let there = |names: &[&str]| names.iter().filter(|name| w.folder().join(name).join("file").exists()).count();
-    ours.iter().chain(&users).for_each(|name| makes(name, 23));
-    data::clears_halves(&to, &temp);
-    assert_eq!((there(&ours), there(&users)), (3, 6));
-    ours.iter().chain(&users).for_each(|name| makes(name, 25));
-    let link = w.folder().join("tmp/heel-get.linked");
-    std::os::unix::fs::symlink(w.folder().join("home/.heel-get.mine"), link).unwrap();
-    // A folder that get.sh hasn't made is a word that someone typed, and next to it nothing is ours.
-    data::clears_halves(&to, &w.folder().join("tmp/other"));
-    assert!(there(&ours[2..]) == 1 && there(&ours) == 1);
-    data::clears_halves(&to, &temp);
-    assert_eq!((there(&ours), there(&users)), (0, 6));
-    assert!(temp.exists());
+    let users = [
+        ("heel.new.12-1", 23, ""), // another run may be at it
+        ("heel.new.12-2", 25, "get.sh"),
+        ("heel.new.12-3", 25, ".git/packed-refs"),
+        ("heel.new.12-4", 25, ".git/refs/heads/main"),
+        ("heel.new.12-5", 25, ".git/refs/stash"),
+        ("heel.new.12-6", 25, ".git/index"),
+        ("heel.new.12-7", 25, ".git/reftable"),
+        ("heel.new.12-8", 25, ".git/shallow"),
+        ("heel.new.mine", 25, ""),
+        ("heel.new.12-", 25, ""),
+        ("heel.new.-1", 25, ""),
+        ("heel.new.12", 25, ""),
+        ("heel", 25, ""),
+        ("other", 25, ""),
+    ];
+    users.iter().for_each(|(name, hours, more)| makes(name, *hours, more));
+    makes("heel.new.12-0", 25, "");
+    // Only a link, to one that would go, and folders without a clone.
+    std::os::unix::fs::symlink(share.join("other"), share.join("heel.new.13-0")).unwrap();
+    for (name, file) in [("heel.new.13-1", "notes"), ("heel.new.13-2", ".git")] {
+        fs::create_dir_all(share.join(name)).unwrap();
+        fs::write(share.join(name).join(file), "").unwrap();
+        fs::File::open(share.join(name)).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    }
+    let there = || {
+        let mut all: Vec<_> = fs::read_dir(&share).unwrap().map(|one| one.unwrap().file_name().into_string().unwrap()).collect();
+        all.sort();
+        all
+    };
+    let mut stays = there();
+    stays.retain(|name| name != "heel.new.12-0");
+    data::clears_halves(&to);
+    assert_eq!(there(), stays);
+    assert_eq!(stays.len(), users.len() + 3);
+    assert!(users
+        .iter()
+        .all(|(name, _, more)| share.join(name).join(".git/HEAD").exists() && share.join(name).join(more).exists()));
 }
 
 /// Two runs side by side have both looked before either has written.

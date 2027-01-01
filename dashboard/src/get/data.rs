@@ -2,14 +2,14 @@
 
 use super::logic::{self, Tool};
 use crate::ask::{self, git, herdr, path_of, set};
+use crate::system::is_old_folder;
 use sha2::{Digest, Sha256};
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// Where things go.
 pub struct Places {
@@ -240,35 +240,29 @@ pub fn makes_half(to: &Places) -> io::Result<PathBuf> {
     Ok(half)
 }
 
-/// What runs that were killed have left: the folders that `makes_half` and get.sh make. Those two are only this user's to read or in a
-/// folder of theirs, have a name that nothing else has, and are a day old, as one may still wait for its yes or a slow network.
-pub fn clears_halves(to: &Places, temp: &Path) {
-    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
-    let is_half = |name: &str| {
-        let numbers = name.strip_prefix("heel.new.").and_then(|rest| rest.split_once('-'));
-        numbers.is_some_and(|(process, n)| is_number(process) && is_number(n))
-    };
-    let is_made = |begins: &str, name: &str| {
-        name.strip_prefix(begins).is_some_and(|rest| rest.len() == 6 && rest.bytes().all(|c| c.is_ascii_alphanumeric()))
-    };
-    clears_old(to.heel.parent(), is_half);
-    clears_old(Some(&to.home), |name| is_made(".heel-get.", name));
-    clears_old(temp.parent().filter(|_| is_made_by_get(temp)), |name| is_made("heel-get.", name));
-}
-
-fn clears_old(folder: Option<&Path>, is_ours: impl Fn(&str) -> bool) {
-    const DAY: Duration = Duration::from_secs(24 * 3600);
-    for one in folder.and_then(|folder| fs::read_dir(folder).ok()).into_iter().flatten().flatten() {
-        // Of a link, this is the link itself.
-        let is_old = |file: &fs::Metadata| {
-            file.is_dir()
-                && file.uid() == unsafe { libc::getuid() } // SAFETY: it only answers
-                && file.modified().is_ok_and(|at| at.elapsed().is_ok_and(|age| age > DAY))
-        };
-        if one.file_name().to_str().is_some_and(&is_ours) && one.metadata().is_ok_and(|file| is_old(&file)) {
-            removes(&one.path());
+/// Takes away what clones that were killed have left, in folders of `makes_half`. Only if it's a day old, as another run may be at it, and
+/// only what nobody can have used: no file is there yet, and git knows no commit. A clone that got further may be in use by now.
+pub fn clears_halves(to: &Places) {
+    for one in to.heel.parent().and_then(files_in).unwrap_or_default() {
+        let name = one.file_name().unwrap_or_default().to_string_lossy();
+        if logic::is_half(&name) && is_old_folder(&one) && has_got_nothing(&one) {
+            removes(&one);
         }
     }
+}
+
+fn has_got_nothing(half: &Path) -> bool {
+    let git = half.join(".git");
+    let is_there = |name: &str| git.join(name).symlink_metadata().is_ok();
+    let is_empty = |folder: &PathBuf| folder.is_dir() && files_in(folder).is_some_and(|files| files.is_empty());
+    files_in(half).is_some_and(|files| files == [git.clone()])
+        && files_in(&git.join("refs")).is_some_and(|refs| refs.iter().all(is_empty))
+        && !["index", "packed-refs", "reftable", "shallow"].into_iter().any(is_there)
+}
+
+/// None if nobody can tell.
+fn files_in(folder: &Path) -> Option<Vec<PathBuf>> {
+    fs::read_dir(folder).ok()?.map(|one| one.ok().map(|one| one.path())).collect()
 }
 
 /// Into its place, unless something is there by now.
