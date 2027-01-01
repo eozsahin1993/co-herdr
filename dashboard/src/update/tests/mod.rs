@@ -1,4 +1,4 @@
-//! What an update goes to, and what it says. With the real git, install.sh and programs it is in tests/test-version.sh.
+//! What an update goes to, and what it says. With the real git, install.sh and programs it is in tests/checks/version.rs.
 
 use super::logic::{self, builds, call, follows, newest_ready, Builds, Commit, Follow, Got, Wrong};
 use super::view;

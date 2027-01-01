@@ -4,7 +4,9 @@ use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::{env, fs, io, process};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use std::{env, fs, io, process, thread};
 
 /// It ends here, with that status and why. Without a word if that was said already.
 #[derive(Debug)]
@@ -46,6 +48,24 @@ pub fn asked(command: &mut Command) -> Option<String> {
 /// The same, and nothing is said if it fails.
 pub fn quietly(command: &mut Command) -> Option<String> {
     said_by(command.stderr(Stdio::null())).ok()?
+}
+
+/// The same, or why it failed: what it said on stderr, with as many lines as that has.
+pub fn says_why(command: &mut Command) -> Result<String, String> {
+    let out =
+        command.stdin(Stdio::null()).output().map_err(|error| format!("{}: {error}", command.get_program().to_string_lossy()))?;
+    if out.status.success() {
+        Ok(text(&out.stdout))
+    } else {
+        Err(text(&out.stderr))
+    }
+}
+
+/// Whether there is such a command.
+pub fn is_there(name: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    let is_one = |file: PathBuf| fs::metadata(file).is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0);
+    env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|folder| is_one(folder.join(name)))
 }
 
 fn said_by(command: &mut Command) -> io::Result<Option<String>> {
@@ -96,6 +116,59 @@ pub fn needs(name: &str) -> Done<String> {
 /// By `sleep`, so that a test can have one that doesn't.
 pub fn pause(seconds: u32) {
     goes(&mut command("sleep", [seconds.to_string()]));
+}
+
+/// Whether it was told to stop, as by Ctrl-C.
+static IS_TO_STOP: AtomicBool = AtomicBool::new(false);
+
+/// From here on it isn't ended by INT, TERM and HUP: it ends itself at the next `waits`, and clears away what it has made.
+pub fn ends_by_itself() {
+    extern "C" {
+        fn signal(number: i32, handler: extern "C" fn(i32)) -> usize;
+    }
+    extern "C" fn stops(_: i32) {
+        IS_TO_STOP.store(true, Ordering::Relaxed);
+    }
+    // INT, TERM and HUP have these numbers on every Unix.
+    for number in [2, 15, 1] {
+        // SAFETY: that is the C library's own function, which the standard library is linked with, and all that the handler does is
+        // to set a flag.
+        unsafe { signal(number, stops) };
+    }
+}
+
+/// For that long, or until it's told to stop: then it ends.
+pub fn waits(time: Duration) -> Done {
+    let began = Instant::now();
+    while !IS_TO_STOP.load(Ordering::Relaxed) {
+        let Some(left) = time.checked_sub(began.elapsed()).filter(|left| !left.is_zero()) else { return Ok(()) };
+        thread::sleep(left.min(Duration::from_millis(50)));
+    }
+    Err(Stop::said())
+}
+
+/// What git sets for a hook is about the push that waits, and not for what is asked here.
+pub fn forgets_the_hook() -> Done {
+    let names = asked(&mut git(&["rev-parse", "--local-env-vars"])).ok_or_else(Stop::said)?;
+    names.lines().for_each(|name| env::remove_var(name));
+    Ok(())
+}
+
+/// That command gets the environment that tools/run.sh was called with, and not what cargo has set for the tools themselves.
+pub fn as_called(command: &mut Command) -> &mut Command {
+    const OF_CARGO: [&str; 6] =
+        ["CARGO", "CARGO_BIN_NAME", "CARGO_CRATE_NAME", "CARGO_MANIFEST_DIR", "CARGO_MANIFEST_PATH", "CARGO_PRIMARY_PACKAGE"];
+    for (name, _) in env::vars_os() {
+        let known = name.to_string_lossy();
+        if OF_CARGO.contains(&&*known) || known.starts_with("CARGO_PKG_") {
+            command.env_remove(&name);
+        }
+    }
+    match env::var_os("HEEL_TOOLCHAIN").filter(|name| !name.is_empty()) {
+        Some(name) => command.env("RUSTUP_TOOLCHAIN", name),
+        None => command.env_remove("RUSTUP_TOOLCHAIN"),
+    };
+    command.env_remove("HEEL_TOOLCHAIN")
 }
 
 /// The checkout that this belongs to. Cargo says where it is, also when what it has built is used for another checkout.

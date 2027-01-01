@@ -3,12 +3,16 @@
 //!
 //!     stand-in herdr|gh|claude <words>...   what that command does. It goes by the files in $FAKE
 //!     stand-in socket <path>         herdr's socket there, until it's stopped. With `socket-says`, that's its answer to everything
+//!     stand-in terminal …            runs a command in a terminal of its own, see terminal.rs
+//!     stand-in api <file> <text>     Claude's API, see api.rs, until it's stopped. Its port is in that file
 
+mod api;
 mod claude;
 mod files;
 mod github;
 mod herdr;
 mod said;
+mod terminal;
 
 use files::Files;
 use serde_json::{json, Value};
@@ -22,6 +26,20 @@ use std::time::Duration;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // These two go by no files.
+    match args[..] {
+        ["terminal", ref words @ ..] => return ExitCode::from(terminal::run(words) as u8),
+        ["api", port, text] => {
+            return match api::serves(port, text) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("stand-in api: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        _ => {}
+    }
     let Some(folder) = std::env::var_os("FAKE") else {
         eprintln!("the stand-ins only run inside the tests");
         return ExitCode::FAILURE;

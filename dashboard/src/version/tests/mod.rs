@@ -1,4 +1,4 @@
-//! The versions, and the words for them. With the real git and the real scripts they are in tests/test-version.sh.
+//! The versions, and the words for them. With the real git and the real scripts they are in tests/checks/version.rs.
 
 use super::logic::{is_version, newest, of_address, At, Since};
 use super::{of, view};

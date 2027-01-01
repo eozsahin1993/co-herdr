@@ -1,7 +1,6 @@
 //! release/release.sh: which tags may become a release, and its notes. gh is a stand-in, so nothing is published.
 
-use crate::check::{root, Check};
-use std::fs;
+use crate::check::{of_the_repo, root, Check};
 
 fn released(c: &Check, tag: &str) {
     c.fake("releases", &format!(r#"{{"tagName": "{tag}", "isDraft": false, "isPrerelease": {}}}"#, tag.starts_with("panes-")));
@@ -204,7 +203,7 @@ fn the_links_lead_where_they_say() {
     let out = c.out();
     let part =
         out.split("README.md#").nth(1).and_then(|rest| rest.split(')').next()).expect("there is a link to a part of the README");
-    let readme = fs::read_to_string(root().join("README.md")).expect("it's there");
+    let readme = of_the_repo("README.md");
     let parts = readme.lines().filter_map(|line| line.strip_prefix("## ")).map(|title| title.to_lowercase().replace(' ', "-"));
     assert!(parts.into_iter().any(|one| one == part), "the README has no part #{part}");
 }
@@ -352,7 +351,7 @@ fn the_script_does_the_same() {
     assert_eq!(by_script, c.out());
     c.exits(2, [script.as_str()]);
     // Its usage is what its first lines say.
-    let text = fs::read_to_string(&script).expect("it's there");
+    let text = of_the_repo("release/release.sh");
     let usage: Vec<&str> = text.lines().filter_map(|line| line.strip_prefix("#   ")).map(|line| line.trim_end()).collect();
     assert_eq!(c.out(), usage.join("\n"));
 }

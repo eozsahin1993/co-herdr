@@ -9,6 +9,10 @@ license = "MIT"
 # None: each job of CI builds this first, and one of them may write to the repo.
 [dependencies]
 
+# As in dashboard/Cargo.toml, which says why.
+[profile.dev]
+debug = false
+
 [[test]]
 name = "checks"
 path = "../tests/checks/main.rs"

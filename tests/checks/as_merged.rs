@@ -58,7 +58,6 @@ impl<'a> Run<'a> {
             ("GITHUB_EVENT_NAME", self.event.to_owned()),
             ("GITHUB_REF", self.by.map_or_else(|| format!("refs/heads/{}", self.branch), str::to_owned)),
             ("GITHUB_OUTPUT", c.at("output")),
-            ("GITHUB_ENV", c.at("env")),
             ("GITHUB_REPOSITORY", "me/app".to_owned()),
             ("GITHUB_WORKFLOW_REF", format!("me/app/.github/workflows/{}.yml@refs/heads/{}", self.workflow, self.branch)),
             ("PUSHED_AT", (BEGAN + self.pushed).to_string()),
@@ -72,9 +71,7 @@ impl<'a> Run<'a> {
     #[track_caller]
     fn checks(&self, status: i32, paths: &str) {
         let c = self.c;
-        for file in ["env", "output"] {
-            c.write(file, "");
-        }
+        c.write("output", "");
         c.passes(["rm", "-rf", &c.at("run")]);
         let origin = format!("file://{}", c.at("origin.git"));
         c.passes(["git", "clone", "-q", "--depth", "1", "--branch", self.branch, &origin, &c.at("run")]);
@@ -190,8 +187,6 @@ fn main_versions_and_pull_requests_are_checked_as_they_are() {
         Run { by: Some(by), ..Run::of(&c, event, branch) }.passes("");
         assert_eq!(c.out(), "", "{event} {by}");
         assert_eq!(c.asks(["git", "-C", &c.at("run"), "rev-parse", "HEAD"]), c.commit(branch), "{event} {by}");
-        // All is checked for a version, and by hand.
-        assert_eq!(c.text("env").is_empty(), event != "pull_request", "{event} {by}");
     }
 }
 
@@ -214,7 +209,6 @@ fn touched_is_all_that_the_branch_changes_and_nothing_of_mains() {
     c.has("touched=false");
     run.passes("one");
     c.has("touched=false"); // main's
-    assert_eq!(c.text("env"), format!("HEEL_SINCE={}\n", c.commit("main")));
 }
 
 #[test]
@@ -229,8 +223,6 @@ fn on_main_it_is_what_the_push_changed() {
     c.has("touched=true");
     run.passes("two");
     c.has("touched=false");
-    // But the checks are all run there, whatever the push changed.
-    assert_eq!(c.text("env"), "");
     // Without what it was before, all counts.
     Run { before: "0000000000000000000000000000000000000000", ..run }.passes("two");
     c.has("touched=true");

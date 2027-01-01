@@ -1,7 +1,7 @@
 name: install
 
-# get.sh and heel init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes that can break it, as it
-# depends on other people's servers. tests/test-get.sh and the Rust tests of heel init have stand-ins, and run in checks.yml each time.
+# get.sh and heel init from nothing, with the real downloads: dashboard/src/tests/from_nothing/. Only for changes that can break it, as
+# it depends on other people's servers. tests/checks/get.rs and the tests of heel init have stand-ins, and run in checks.yml each time.
 # Here they run with an old bash, as does dashboard/build.sh.
 # Only on Linux: release.yml does it on a Mac, before a version is published.
 on:
@@ -54,9 +54,11 @@ jobs:
           'dashboard/src/ask'
           'dashboard/src/version'
           'dashboard/src/layout'
-          'tests/from-nothing.sh'
-          'tests/terminal.py'
-          'tests/test-get.sh'
+          'dashboard/src/tests/from_nothing'
+          'dashboard/src/tests/stand_in'
+          'tests/checks/check.rs'
+          'tests/checks/get.rs'
+          'tests/checks/heel.rs'
           'dashboard/tests/program/init.rs'
           'dashboard/tests/program/layout.rs'
           'dashboard/tests/program/show.rs'
@@ -88,16 +90,20 @@ jobs:
           CARGO_PROFILE_RELEASE_OPT_LEVEL: 1
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
-      # python3 is only for the test. First without git, as on many a new machine.
+      - run: cargo build --locked --example from-nothing --manifest-path dashboard/Cargo.toml
+      # There it has no cargo, and looks for the checkout where it was built. First without git, as on many a new machine.
+      # python3 is for herdr's own hook for Claude Code, which does nothing without it: herdr then doesn't know which conversation a session
+      # has, and a general that nobody has written to doesn't come back after a restart.
       - name: In a clean Debian, as an ordinary user
         run: |
-          docker run --rm -v "$PWD:/heel:ro" debian:stable-slim bash -ec '
+          docker run --rm -v "$PWD:$PWD:ro" -e "TEST=$PWD/dashboard/target/debug/examples/from-nothing" debian:stable-slim bash -ec '
             quietly() { "$@" >/dev/null 2>&1 || { echo "failed: $*"; exit 1; }; }
             quietly apt-get update; quietly apt-get install -y curl ca-certificates python3
             useradd -m -s /bin/bash someone
-            su - someone -c "/heel/tests/from-nothing.sh --no-git"
+            su - someone -c "$TEST --no-git"
             quietly apt-get install -y git
-            su - someone -c /heel/tests/from-nothing.sh'
+            su - someone -c "$TEST"'
+
   # As on a Mac, whose own bash is 3.2: the Linux one in checks.yml is much newer. It's the one of the
   # official image, with the C library that it was built with.
   old-bash:

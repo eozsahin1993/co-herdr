@@ -10,7 +10,7 @@ In a terminal:
 
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
-tests/run.sh install  # one test file: tests/test-install.sh
+tests/run.sh install  # one test file: tests/test-install.sh, or tests/checks/install.rs
 tests/run.sh run:a_single_check_can_be_run    # one check of it
 tests/run.sh --lints  # only ShellCheck and the Rust
 ```
@@ -22,7 +22,8 @@ and a temp home folder, so they touch nothing of yours.
 What cargo builds is in `dashboard/target`, about 650 MB, and as much again in `before-push/` there, once Claude has pushed
 something. It's without debug info, as on a Mac each build would leave more of that behind: for a debugger, or for the lines in a
 backtrace, set `CARGO_PROFILE_DEV_DEBUG=2`. In a copy of the repo that is built only once or twice, `CARGO_INCREMENTAL=0` makes it
-100 MB. `cargo clean` in `dashboard/` removes all of it, also what was built with other settings, which stays beside it else.
+100 MB. `cargo clean` in `dashboard/`, and in `tools/` for what builds the checks, removes all of it, also what was built with other
+settings, which stays beside it else.
 
 The checks of all test files run side by side, as many as half the cores, or as `HEEL_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
@@ -85,7 +86,9 @@ refused then, as over https git would push the new commit, which nothing has che
 
 - **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They
   are the Rust lints and tests if the program or one of Heel's scripts changed, and the checks nearest to the change: first those that
-  read the whole repo, then by the words that a check has in common with the changed lines (`tests/touched.py`). After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
+  read the whole repo, then those in a file that is named like what changed, then by the words that a check has in common with the
+  changed lines. After a change of the tools, all checks of those (`tools/src/checks/touched.rs`, which has the few names to add to).
+  After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
 - **Then all of them at GitHub**, with ShellCheck, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts
   the workflows of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
   the failed checks said. The run itself never fails there, as GitHub writes a mail for each that does. So look at its jobs. A
@@ -115,9 +118,6 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
 
 - **It checks the branch with `main` merged in**, as `main` was at the push (`tools/src/as_merged.rs`): some mistakes only show there.
   If that can't be merged, the run fails and says so.
-- **A slow test file about one script can run only when it has to:** it says so at its top, as `tests/touched.py` describes. It
-  runs when that script changes, or what it uses, what uses it, the tests, or what those run. On `main` and for a release it always
-  runs, and so with `tests/run.sh` by hand. A run without it says so at its end. None does so now.
 - **After a green try nothing runs twice.** The first job of each workflow finds the try of that commit (`tools/src/tried.rs`). If all
   jobs passed there, with the same `main`, the others are skipped, and that job links to the try. If `main` has moved on, or GitHub
   doesn't answer, all runs as usual. So it does for a push without a try, such as your own.
@@ -134,11 +134,11 @@ Before it publishes them, `panes.yml` runs the tests in `dashboard/tests/program
 Linux on ARM. If one fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by
 chance, run it again, and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
-**What only this repo needs is a program of its own**, in `tools/`: the release, and what the workflows call. `tools/src/main.rs` says
+**What only this repo needs is a program of its own**, in `tools/`: the release, what the workflows call, and `tests/run.sh` with all that a push goes through. `tools/src/main.rs` says
 what there is, and `tools/run.sh <word>` builds and runs it. It uses no crate, as each job of CI builds it first, and one of
 them may write to the repo. Its checks are in `tests/checks/`, with a real git in a temp folder and the made-up `gh`: `Check` in
 `check.rs` there has what `tests/lib.sh` has for the shell tests, by the same names. A new check of something outside the program belongs there.
-`cargo test --manifest-path tools/Cargo.toml <name>` runs a few of them.
+`tests/run.sh before-push` runs those of one file, as it does with a shell test.
 
 In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. So has each script that has
 [moved in](#moving-a-script), such as `quiet/` and `hook/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
@@ -195,7 +195,7 @@ Where Heel's own files are is only in `bin/installed.sh`, which a script that ne
 the program. A test there holds both to the same.
 
 ```bash
-tests/from-nothing.sh               # get.sh and heel init, from nothing to a coordinator that says hello
+tools/run.sh from-nothing           # get.sh and heel init, from nothing to a coordinator that says hello
 ```
 
 That one is for real, with the downloads, herdr and Claude Code, in a throwaway home with a herdr of its own. Only Claude's
@@ -203,17 +203,21 @@ API is a stand-in, and the program is the published one or, after a change of it
 tests of `get.sh` and `heel init` with bash 3.2, which is what a Mac has. On a real Mac it only runs for a release, before
 that's published. So before such a pull request, run it on a Mac if you have one.
 
-`tests/throwaway.sh` is what keeps such a test away from your own setup: a new home folder, only named tools on the `PATH`,
-and a stop if it still finds another `heel`. Source it first, before anything goes by `HOME`.
+A `Check` of `tests/checks/` has a home folder of its own, and nothing of yours in its environment. With `has_only`, it also has only
+named tools on the `PATH`, so that it can't find your `heel`. In shell, `tests/throwaway.sh` does both, and stops if it still finds
+another `heel`: source it first, before anything goes by `HOME`.
 
 ```bash
-tests/perf.sh                       # what the report and usage panes cost, in two minutes
-tests/perf.sh --main <checkout>     # the same, beside those of main
+tools/run.sh perf                   # what the report and usage panes cost, in two minutes
+tools/run.sh perf --main <checkout> # the same, beside those of main
 ```
+
+It runs the program that the checkout has: after a change of it, `dashboard/build.sh` first.
 
 CI runs this one on pull requests alone, as it compares with their base: as the job `perf`, with the numbers on the run's
 summary page. With 20 made-up topics, it counts what the panes redraw and write, the
-commands they start and what they send to herdr, and fails over a limit in `tests/perf.py`.
+commands they start and what they send to herdr, and fails over a limit in
+`dashboard/src/tests/perf/limits.rs`.
 Without animations, nothing may be redrawn when nothing changes. Nor may usage while its tab is
 hidden; the report stays up to date there, within the same limits. With animations, a shown pane
 has limits of its own, and a hidden one those without. CPU time and memory are only shown beside
