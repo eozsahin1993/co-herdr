@@ -774,7 +774,14 @@ impl<'a> Stray<'a> {
         Ok([ignored, rest.into_iter().filter(|one| is_files(one)).collect()])
     }
 
-    /// What isn't committed in that worktree of it, each file by itself. Not that one is gone: there is nothing to lose.
+    /// Where its files are, if its settings say that: as of a repository in another one.
+    pub fn files_at(&self) -> Result<Option<String>> {
+        let path = said_or_no(self.run(&["config", "-z", "--get", "core.worktree"]))?;
+        Ok(path.map(|path| path.trim_end_matches('\0').to_owned()))
+    }
+
+    /// What isn't committed in that worktree of it, each file by itself. Not that one is gone: there is nothing to lose. And each folder
+    /// that is a repository of its own for it: git says nothing of what is in there, whatever that is.
     pub fn uncommitted(&self, worktree: &str) -> Result<Vec<Change>> {
         let ask = |args: &[&str]| self.ask(None, &["--work-tree", worktree], args);
         // For what has changed in a repository in there, git would start another one by that one's settings. It's looked at by itself.
@@ -784,13 +791,15 @@ impl<'a> Stray<'a> {
         let all: Vec<&str> = all.split_terminator('\0').filter(|line| !is_gone(line)).collect();
         // By the first letter something was added, and by the second one that isn't what the file has now.
         let is_added = |line: &str| !line.starts_with([' ', '?']) && line.as_bytes().get(1) != Some(&b' ');
-        let index = if all.iter().any(|line| is_added(line)) { ask(&["ls-files", "-s", "-z"])? } else { String::new() };
-        let mut added: HashMap<&str, Vec<String>> = HashMap::new();
+        let index = ask(&["ls-files", "-s", "-z"])?;
+        let (mut added, mut inner): (HashMap<&str, Vec<String>>, Vec<&str>) = (HashMap::new(), vec![]);
         for line in index.split_terminator('\0') {
             // "<mode> <its name> <number>", a tab, and the file. A commit is that of a repository in there.
             let (about, name) = line.split_once('\t').ok_or_else(|| Failed::new("git ls-files", Why::Odd))?;
-            if let Some(its) = about.split(' ').nth(1).filter(|_| !about.starts_with("160000")) {
-                added.entry(name).or_default().push(its.to_owned());
+            match about.split(' ').nth(1) {
+                Some(_) if about.starts_with("160000") => inner.push(name),
+                Some(its) => added.entry(name).or_default().push(its.to_owned()),
+                None => {}
             }
         }
         let change = |line: &str| {
@@ -806,7 +815,11 @@ impl<'a> Stray<'a> {
         let marked = ask(&["ls-files", "-v", "-z"])?;
         let marked = marked.split_terminator('\0').filter(|line| line.starts_with(|c: char| c == 'S' || c.is_ascii_lowercase()));
         let marked = marked.filter_map(|line| line.get(2..));
-        all.extend(marked.map(|name| Change { line: name.to_owned(), name: name.to_owned(), added: vec![] }));
+        // In the middle of a merge one is there up to three times.
+        inner.dedup();
+        let said: HashSet<String> = all.iter().map(|one| one.name.clone()).collect();
+        let more = marked.filter(|name| !inner.contains(name)).chain(inner.iter().copied().filter(|name| !said.contains(*name)));
+        all.extend(more.map(|name| Change { line: name.to_owned(), name: name.to_owned(), added: vec![] }));
         Ok(all)
     }
 }

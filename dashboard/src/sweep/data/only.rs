@@ -116,7 +116,7 @@ impl Elsewhere<'_> {
         let failed = |failed: Failed| format!("{}: {failed}", git.display());
         let first = Stray::found(text(git)?).first_commits().map_err(failed)?;
         // One that somebody has copied there is older. Some ways to copy set back when the folder itself was made.
-        let began = self.folder_of(git).and_then(|folder| born(folder).max(folder.parent().and_then(born)));
+        let began = self.began(git);
         if !first.iter().all(|(_, when)| began.is_some_and(|began| *when >= began)) {
             return Ok(false);
         }
@@ -135,12 +135,17 @@ impl Elsewhere<'_> {
         Ok(true)
     }
 
-    /// The other ones of the folders that something in this one came from, and that it doesn't work or can't be judged without.
-    pub fn needs(&self, folder: &Path) -> Vec<PathBuf> {
-        self.needed(folder, &look(folder, self.project).repos)
+    /// When the session did that this is in the folder of.
+    fn began(&self, path: &Path) -> Option<i64> {
+        self.folder_of(path).and_then(|folder| born(folder).max(folder.parent().and_then(born)))
     }
 
-    fn needed(&self, folder: &Path, repos: &[PathBuf]) -> Vec<PathBuf> {
+    /// The other ones of the folders that something in this one came from, and that it doesn't work or can't be judged without.
+    pub fn needs(&self, folder: &Path) -> Vec<PathBuf> {
+        self.needed(folder, &look(folder, self.project))
+    }
+
+    fn needed(&self, folder: &Path, inside: &Inside) -> Vec<PathBuf> {
         let can_lend = |one: &&PathBuf| {
             let its = look(one, self.project);
             *one != folder && !(its.repos.is_empty() && its.unsure.is_empty())
@@ -160,15 +165,33 @@ impl Elsewhere<'_> {
                 any.iter().cloned().chain(lent).collect()
             }
         };
-        let all = repos.iter().flat_map(from);
+        // Something can be where nobody could look.
+        let hidden = self.all.iter().filter(|_| inside.is_hidden).cloned();
+        let all = inside.repos.iter().flat_map(from).chain(hidden);
         all.filter(|from| from != folder).collect()
     }
 
     /// Looks at all of it, whatever can't be told of a part: the user has to know of the rest.
     pub fn only_in(&self, folder: &Path) -> Found {
-        let Inside { repos, trees, copies, unsure } = look(folder, self.project);
-        let needs = self.needed(folder, &repos);
-        let (mut found, mut passed, mut odd) = (Found { unsure, needs, ..Found::default() }, HashSet::new(), HashSet::new());
+        let inside = look(folder, self.project);
+        let needs = self.needed(folder, &inside);
+        let Inside { repos, mut trees, copies, lost, mut known, unsure, .. } = inside;
+        let mut found = Found { unsure, needs, ..Found::default() };
+        let (mut passed, mut made_up, mut odd) = (HashSet::new(), HashSet::new(), HashSet::new());
+        // Files can be in a place that only the settings of a repository name.
+        for git in &repos {
+            // Of one without a plain name it's said below, and of one with odd settings too.
+            let Ok(its) = text(git).map(Stray::found) else { continue };
+            match its.files_at() {
+                Ok(at) => {
+                    let at = at.and_then(|at| fs::canonicalize(git.join(at)).ok());
+                    let at = at.filter(|at| at.is_dir() && at.starts_with(folder) && known.insert(at.clone()));
+                    trees.extend(at.map(|at| (at, git.clone())));
+                }
+                Err(failed) if its.is_harmless().is_ok() => found.unsure.push(format!("{}: {failed}", git.display())),
+                Err(_) => {}
+            }
+        }
         let around = trees.iter().map(|(tree, git)| (tree, text(git).map(Stray::found)));
         let around = around.chain(copies.iter().map(|copy| (copy, Ok(Stray::known(self.project)))));
         for (tree, git) in around {
@@ -188,11 +211,23 @@ impl Elsewhere<'_> {
             };
             match self.commits_only_in(git, &[]) {
                 Ok(Some(commits)) => found.only.extend(commits.into_iter().map(only)),
-                Ok(None) => drop(passed.insert(git.clone())),
+                Ok(None) => {
+                    passed.insert(git.clone());
+                    made_up.insert(git.clone());
+                }
                 Err(why) => {
                     found.unsure.push(why);
                     odd.extend(text(git).ok().filter(|git| Stray::found(git).is_harmless().is_err()).map(|_| git));
                 }
+            }
+        }
+        // What is new in these, git says of the clone around them. But not of one that was made up, which nobody asks.
+        let is_asked = |(_, git): &&(PathBuf, PathBuf)| !common(git).is_ok_and(|git| made_up.contains(&git));
+        let asked: Vec<&PathBuf> = trees.iter().filter(is_asked).map(|(tree, _)| tree).chain(&copies).collect();
+        for at in lost.iter().filter(|at| !asked.iter().any(|tree| at.starts_with(tree))) {
+            if is_written_since(at, self.began(at)).unwrap_or_else(|why| found.cant_tell(why)) {
+                let state = state(at).unwrap_or_else(|why| found.cant_tell(why));
+                found.only.push(Only { repo: shown(at), what: "files of a repository that isn't there".to_owned(), state });
             }
         }
         for (tree, git) in &trees {
@@ -208,7 +243,7 @@ impl Elsewhere<'_> {
                 Ok(common) if passed.contains(&common) || odd.contains(&common) => {}
                 Ok(_) => match text(git).and_then(|git| Ok((git, text(tree)?))) {
                     Ok((its, at)) => {
-                        found.add_files(tree, Stray::found(its).uncommitted(at), false, self.project);
+                        found.add_files(tree, Stray::found(its).uncommitted(at), false, self.project, &known);
                         // Commits that aren't there yet, or changes that were put aside for that, have no other name.
                         for name in
                             ["rebase-merge", "rebase-apply", "MERGE_AUTOSTASH"].iter().filter(|name| git.join(name).exists())
@@ -236,7 +271,7 @@ impl Elsewhere<'_> {
                         all.extend(more.map(|name| Change { line: name.clone(), name, added: vec![] }));
                         Ok(all)
                     });
-                    found.add_files(copy, all, true, self.project);
+                    found.add_files(copy, all, true, self.project, &known);
                 }
                 Err(why) => found.unsure.push(why),
             }
@@ -414,7 +449,8 @@ pub struct Found {
 impl Found {
     /// Of these files there, those that the project doesn't have like that, under any name. And what was added of them, but not in a copy:
     /// it has no index of its own.
-    fn add_files(&mut self, tree: &Path, all: Result<Vec<Change>>, is_copy: bool, project: &str) {
+    /// `known`: the folders with files of a repository that are looked at by themselves.
+    fn add_files(&mut self, tree: &Path, all: Result<Vec<Change>>, is_copy: bool, project: &str, known: &HashSet<PathBuf>) {
         let failed = |failed: Failed| format!("{}: {failed}", tree.display());
         let (mut new, mut files, mut added) = (vec![], vec![], vec![]);
         for Change { line, name, added: its } in all.map_err(failed).unwrap_or_else(|why| self.cant_tell(why)) {
@@ -422,7 +458,8 @@ impl Found {
             added.extend(its.into_iter().filter(|_| !is_copy).map(|its| (its, line.clone())));
             let (file, is_plain) = (tree.join(&name), !name.contains(['\n', '\r', '\u{fffd}']));
             match fs::symlink_metadata(&file) {
-                Ok(about) if about.is_dir() => {} // a repository of its own, which is looked at by itself
+                // Git takes it for a repository of its own. If it isn't looked at as one, nobody has said yet what is in there.
+                Ok(about) if about.is_dir() => new.extend((!known.contains(&file) && has_any(&file)).then_some((file, line))),
                 Ok(about) if about.is_symlink() && is_new => {} // it has nothing of its own
                 Ok(about) if about.is_file() && is_plain => files.push((file, line)),
                 Err(error) if is_nothing(&error) && is_plain => {}
@@ -547,6 +584,30 @@ fn state(path: &Path) -> Told<String> {
     Ok(sum.short())
 }
 
+/// Whether there is more in that folder than what makes it one of a repository. Also if nobody can tell.
+fn has_any(folder: &Path) -> bool {
+    let all = fs::read_dir(folder).and_then(|all| all.map(|one| Ok(one?.file_name())).collect::<io::Result<Vec<_>>>());
+    all.map_or(true, |all| all.iter().any(|name| name != ".git"))
+}
+
+/// Whether any file in that folder was written since then: what somebody has unpacked there is older.
+fn is_written_since(folder: &Path, when: Option<i64>) -> Told<bool> {
+    let mut todo = vec![folder.to_owned()];
+    while let Some(at) = todo.pop() {
+        for one in fs::read_dir(&at).map_err(|error| why(&at, &error))? {
+            let one = one.map_err(|error| why(&at, &error))?;
+            let about = one.metadata().map_err(|error| why(&one.path(), &error))?;
+            match about.is_dir() {
+                _ if one.file_name() == ".git" => {}
+                true => todo.push(one.path()),
+                false if when.is_none_or(|when| about.mtime() >= when) => return Ok(true),
+                false => {}
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// The repositories in a folder.
 #[derive(Default)]
 struct Inside {
@@ -556,8 +617,14 @@ struct Inside {
     trees: Vec<(PathBuf, PathBuf)>,
     /// The copies of the project's worktrees.
     copies: Vec<PathBuf>,
+    /// Those with files of one that isn't there.
+    lost: Vec<PathBuf>,
+    /// All folders with files that are judged by what their ".git" says, or of which it's said that they can't be.
+    known: HashSet<PathBuf>,
     /// What can't be told.
     unsure: Vec<String>,
+    /// Whether there is a part that nobody could look into.
+    is_hidden: bool,
 }
 
 /// Looks through all of it, and follows no link. What can't be read, is another user's or another disk is passed over, and said.
@@ -565,32 +632,47 @@ fn look(folder: &Path, project: &str) -> Inside {
     let mut inside = Inside::default();
     let own = match fs::symlink_metadata(folder) {
         Ok(own) => own,
-        Err(error) => return Inside { unsure: vec![why(folder, &error)], ..inside },
+        Err(error) => return Inside { unsure: vec![why(folder, &error)], is_hidden: true, ..inside },
     };
     let mut todo = vec![folder.to_owned()];
     while let Some(at) = todo.pop() {
         let all = fs::read_dir(&at).and_then(|all| all.collect::<io::Result<Vec<_>>>());
         let all = all.unwrap_or_else(|error| {
             inside.unsure.push(why(&at, &error));
+            inside.is_hidden = true;
             vec![]
         });
-        let mut parts = 0;
+        let (mut parts, mut has_objects) = (0, false);
         for one in all {
             let (name, path) = (one.file_name(), one.path());
             let mut sees = || -> Told<()> {
-                let about = one.metadata().map_err(|error| why(&path, &error))?;
+                let about = one.metadata().map_err(|error| {
+                    inside.is_hidden = true;
+                    why(&path, &error)
+                })?;
                 // The parts of one can be links to those of another one.
                 parts += usize::from(name == "HEAD" || (name == "objects" || name == "refs") && path.is_dir());
+                has_objects |= name == "objects" && path.is_dir();
+                // These are read here too, and git wouldn't say that it can't.
+                if about.is_file() && (name == "FETCH_HEAD" || name == "alternates" || name == "gitdir") {
+                    fs::File::open(&path).map_err(|error| why(&path, &error))?;
+                }
                 if about.is_dir() {
                     if (about.dev(), about.uid()) != (own.dev(), own.uid()) {
+                        inside.is_hidden = true;
                         return Err(format!("{} is another disk or another user's", path.display()));
                     }
                     todo.push(path.clone());
                 }
                 if name == ".git" {
-                    match leads_to(&path, &about, project)? {
+                    let leads = leads_to(&path, &about, project);
+                    if !matches!(leads, Ok(Git::Lost | Git::Nothing)) {
+                        inside.known.insert(at.clone());
+                    }
+                    match leads? {
                         Git::Its(git) => inside.trees.push((at.clone(), git)),
                         Git::Copied => inside.copies.push(at.clone()),
+                        Git::Lost => inside.lost.push(at.clone()),
                         Git::Nothing => {}
                     }
                 }
@@ -602,6 +684,8 @@ fn look(folder: &Path, project: &str) -> Inside {
         }
         if parts == 3 {
             inside.repos.push(at);
+        } else if parts == 2 && has_objects && !at.ends_with(".git") {
+            inside.unsure.push(format!("{}: git can't read that", at.display()));
         }
     }
     inside
@@ -633,7 +717,10 @@ enum Git {
     Its(PathBuf),
     /// It was copied from a worktree of the project.
     Copied,
-    /// It has nothing of git's, as the packed source of a program.
+    /// It names one that isn't there, as in the packed source of a program, or has only a part of one without commits. What is beside it can
+    /// have been changed since then, and nobody can say so.
+    Lost,
+    /// It's empty.
     Nothing,
 }
 
@@ -641,7 +728,9 @@ enum Git {
 fn leads_to(its: &Path, about: &fs::Metadata, project: &str) -> Told<Git> {
     let (mut named, mut is_beside) = (its.to_owned(), false);
     if about.is_file() {
-        let Some(path) = names(its).map_err(|error| why(its, &error))? else { return Ok(Git::Nothing) };
+        let Some(path) = names(its).map_err(|error| why(its, &error))? else {
+            return Ok(if about.len() == 0 { Git::Nothing } else { Git::Lost });
+        };
         // The one of a packed source names a place beside it, which it came without.
         is_beside = !path.starts_with('/') && !path.contains("worktrees/");
         named = its.with_file_name("").join(path);
@@ -662,7 +751,11 @@ fn leads_to(its: &Path, about: &fs::Metadata, project: &str) -> Told<Git> {
     match git {
         Some(git) => Ok(Git::Its(git)),
         None if about.is_dir() && named.join("objects").exists() => Err(format!("{}: git can't read that", its.display())),
-        None if about.is_dir() || is_beside => Ok(Git::Nothing),
+        None if is_beside => Ok(Git::Lost),
+        None if about.is_dir() => {
+            let is_empty = fs::read_dir(its).map_err(|error| why(its, &error))?.next().is_none();
+            Ok(if is_empty { Git::Nothing } else { Git::Lost })
+        }
         None => Err(format!("{} leads to {}, which isn't there", its.display(), named.display())),
     }
 }

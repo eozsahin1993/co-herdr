@@ -11,6 +11,7 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::time::{Duration, SystemTime};
 
 const LEAD: &str = "00000000-0000-4000-8000-00000000000a";
 const WORKER: &str = "00000000-0000-4000-8000-00000000000b";
@@ -426,13 +427,166 @@ fn what_was_added_and_is_not_in_the_file_counts_too() {
 /// It's looked at by itself.
 #[test]
 fn a_changed_file_in_a_submodule_counts() {
+    assert!(asks(|its, copy| writes(&has_lib(its, copy), "tried")));
+}
+
+/// A submodule with a file, which is pushed: its folder.
+fn has_lib(its: &Topic, copy: &str) -> String {
+    let other = other(its);
+    writes(&other, "a.txt");
+    its.git(&format!("-C {other} add a.txt"));
+    commits(its, &other);
+    its.git(&format!("-C {copy} -c protocol.file.allow=always submodule add -q {other} lib"));
+    commits(its, copy);
+    its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
+    format!("{copy}/lib")
+}
+
+/// Git says nothing of what is in the folder of a submodule, whatever that is. So each has to be looked at as a repository, or be empty.
+#[test]
+fn files_of_a_submodule_whose_repository_is_not_there_count() {
+    /// A clone beside that one, without its submodule: the folder of that.
+    fn without(its: &Topic, copy: &str) -> String {
+        its.git(&format!("clone -q --branch with-lib {} {copy}-2", its.main()));
+        format!("{copy}-2/lib")
+    }
+    type Does = fn(&Topic, &str);
+    let all: [(Does, Option<&str>); 9] = [
+        // Copied from another clone, which has its repository.
+        (
+            |its, copy| {
+                let (from, lib) = (has_lib(its, copy), without(its, copy));
+                fs::remove_dir(&lib).unwrap();
+                copies(&from, &lib);
+                fs::write(format!("{lib}/a.txt"), "tried").unwrap();
+            },
+            Some("copy-2: lib"),
+        ),
+        // Its repository is gone.
+        (
+            |its, copy| {
+                fs::write(format!("{}/a.txt", has_lib(its, copy)), "tried").unwrap();
+                fs::remove_dir_all(format!("{copy}/.git/modules/lib")).unwrap();
+            },
+            Some("copy: lib"),
+        ),
+        // It never had one, or an empty one.
+        (
+            |its, copy| {
+                has_lib(its, copy);
+                writes(&without(its, copy), "tried");
+            },
+            Some("copy-2: lib"),
+        ),
+        (
+            |its, copy| {
+                has_lib(its, copy);
+                let lib = without(its, copy);
+                fs::create_dir(format!("{lib}/.git")).unwrap();
+                writes(&lib, "tried");
+            },
+            Some("copy-2: lib"),
+        ),
+        // Its repository is there, and says where its files are.
+        (
+            |its, copy| {
+                let lib = has_lib(its, copy);
+                fs::remove_file(format!("{lib}/.git")).unwrap();
+                fs::write(format!("{lib}/a.txt"), "tried").unwrap();
+            },
+            Some("copy/lib:  M a.txt"),
+        ),
+        // In a copy of a worktree the project says what belongs there.
+        (
+            |its, copy| {
+                let (main, other) = (its.main(), other(its));
+                its.git(&format!("-C {main} -c protocol.file.allow=always submodule add -q {other} lib"));
+                commits(its, &main);
+                copies(&its.tree("feat/x"), &format!("{copy}-2"));
+                fs::create_dir(format!("{copy}-2/lib")).unwrap();
+                writes(&format!("{copy}-2/lib"), "tried");
+            },
+            Some("copy-2: lib"),
+        ),
+        // Nothing is lost of one without files, or with those that it has in its repository.
+        (|its, copy| drop((has_lib(its, copy), without(its, copy))), None),
+        (|its, copy| fs::remove_file(format!("{}/.git", has_lib(its, copy))).unwrap(), None),
+        (|its, copy| drop(has_lib(its, copy)), None),
+    ];
+    for (n, (does, only)) in all.into_iter().enumerate() {
+        let is_asked = asks(|its, copy| {
+            does(its, copy);
+            if let Some(only) = only {
+                its.fails("--check w1", 1).has("sessions, 1:\n").has(&format!("/{only}\n"));
+            }
+        });
+        assert_eq!(is_asked, only.is_some(), "{n}");
+    }
+}
+
+/// As the source of a program that was packed without its repository. Git can't say there what has changed, but what came with it is older.
+#[test]
+fn files_of_a_repository_that_is_not_there_count_once_one_is_new() {
+    fn unpacked(at: &str, its: impl Fn(&str), is_new: bool) {
+        fs::create_dir_all(format!("{at}/src")).unwrap();
+        its(&format!("{at}/.git"));
+        for name in ["a.txt", "src/b.txt"] {
+            writes(at, name);
+            let old = SystemTime::now() - Duration::from_secs(if is_new && name == "src/b.txt" { 0 } else { 86400 * 365 });
+            fs::File::open(format!("{at}/{name}")).unwrap().set_modified(old).unwrap();
+        }
+    }
+    let all: [fn(&str); 3] = [
+        |git| fs::write(git, "gitdir: ../../nowhere\n").unwrap(),
+        |git| fs::write(git, "something else\n").unwrap(),
+        |git| fs::create_dir_all(format!("{git}/hooks")).unwrap(),
+    ];
+    for (n, git) in all.into_iter().enumerate() {
+        for is_new in [false, true] {
+            let is_asked = asks(|its, copy| {
+                unpacked(&format!("{copy}-2"), git, is_new);
+                if is_new {
+                    let only = format!("{copy}-2: files of a repository that isn't there\n");
+                    its.fails("--check w1", 1).has("sessions, 1:\n").has(&only);
+                }
+            });
+            assert_eq!(is_asked, is_new, "{n}");
+        }
+    }
+    // Of a clone around it git names each file, but nobody asks one that was made up.
     assert!(asks(|its, copy| {
-        let other = other(its);
-        its.git(&format!("-C {copy} -c protocol.file.allow=always submodule add -q {other} lib"));
-        commits(its, copy);
-        its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
-        writes(&format!("{copy}/lib"), "tried");
+        unpacked(&format!("{copy}/lib"), all[0], true);
+        its.fails("--check w1", 1).has("sessions, 2:\n").has(&format!("{copy}: ?? lib/src/b.txt\n"));
     }));
+    for is_new in [false, true] {
+        let is_asked = asks(|its, copy| {
+            its.git(&format!("init -q {copy}-2"));
+            commits_now(&format!("{copy}-2"));
+            unpacked(&format!("{copy}-2/lib"), all[0], is_new);
+        });
+        assert_eq!(is_asked, is_new);
+    }
+}
+
+/// Only its settings say that, and no ".git" is beside them.
+#[test]
+fn files_count_that_a_repository_has_elsewhere() {
+    // Git has its settings in two files at times.
+    for (is_new, file) in [(false, "--local"), (true, "--local"), (true, "--worktree")] {
+        let is_asked = asks(|its, copy| {
+            let files = format!("{copy}-files");
+            its.git(&format!("clone -q --no-checkout {copy} {copy}-2"));
+            fs::create_dir(&files).unwrap();
+            its.git(&format!("-C {copy}-2 config extensions.worktreeConfig true"));
+            its.git(&format!("-C {copy}-2 config {file} core.worktree {files}"));
+            its.git(&format!("-C {copy}-2 reset -q --hard"));
+            if is_new {
+                writes(&files, "tried");
+                its.fails("--check w1", 1).has("sessions, 1:\n").has(&format!("{files}: ?? tried\n"));
+            }
+        });
+        assert_eq!(is_asked, is_new);
+    }
 }
 
 /// Git runs what the settings of a repository name, also to look what has changed there. Anybody can have written these.
@@ -748,11 +902,29 @@ fn what_cannot_be_told_hides_nothing() {
         let headless = its.cloned(&its.main(), &at.join("headless"));
         fs::remove_file(Path::new(&headless).join(".git/HEAD")).unwrap();
     };
+    // The same of one without files, whose folder has another name.
+    let bare_headless: Does = |its, at| {
+        its.git(&format!("clone -q --bare {} {}", its.main(), at.join("all.git").display()));
+        fs::remove_file(at.join("all.git/HEAD")).unwrap();
+    };
+    let bare_half: Does = |its, at| {
+        its.git(&format!("clone -q --bare {} {}", its.main(), at.join("all.git").display()));
+        fs::remove_dir_all(at.join("all.git/refs")).unwrap();
+    };
+    // Git goes on without a word if it can't read that.
+    let unread: Does = |its, at| {
+        let unread = Path::new(&its.cloned(&its.main(), &at.join("unread"))).join(".git/FETCH_HEAD");
+        fs::write(&unread, "").unwrap();
+        fs::set_permissions(&unread, fs::Permissions::from_mode(0o000)).unwrap();
+    };
     let all = [
         (worktree, " is a worktree of "),
         (broken, " leads to /nowhere/.git, which isn't there"),
         (half, "half: its repository can't be read"),
         (headless, "headless/.git: git can't read that"),
+        (bare_headless, "all.git: git can't read that"),
+        (bare_half, "all.git: git can't read that"),
+        (unread, "unread/.git/FETCH_HEAD: "),
     ];
     for (does, why) in all {
         for changes in [false, true] {
@@ -1398,11 +1570,7 @@ fn nobody_is_asked_about_what_is_elsewhere_too() {
     }
     // The part of a clone that is a repository of its own, and whose folder is gone.
     assert!(!asks(|its, copy| {
-        let other = other(its);
-        its.git(&format!("-C {copy} -c protocol.file.allow=always submodule add -q {other} lib"));
-        commits(its, copy);
-        its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
-        fs::remove_dir_all(Path::new(copy).join("lib")).unwrap();
+        fs::remove_dir_all(has_lib(its, copy)).unwrap();
     }));
     // Pushed over the network, but not by the name that the clone began with.
     assert!(!asks(|its, copy| {
@@ -1505,7 +1673,7 @@ fn nothing_goes_that_one_with_odd_settings_can_need() {
     let (its, lead, worker) = two(1, |its, origin, copy| {
         its.cloned(&its.main(), Path::new(origin));
         its.cloned(&format!("--no-checkout {origin}"), Path::new(copy));
-        its.git(&format!("-C {copy} config http.postBuffer 1000000"));
+        its.git(&format!("-C {copy} config http.proxy x"));
     });
     its.open(&worker.join("copy"));
     its.passes("--remove w1").has(&format!("{} can have something from it, and stays", worker.display()));
@@ -1521,6 +1689,22 @@ fn nothing_goes_that_one_with_odd_settings_can_need() {
     its.open(&worker.join("copy"));
     its.passes("--remove w1").has(&format!("{} can have something from it, and stays", worker.display()));
     assert!(lead.exists());
+}
+
+/// Where nobody can look there can be one that needs another one.
+#[test]
+fn nothing_goes_that_something_can_need_where_nobody_can_look() {
+    for lead_is in [1, 2] {
+        let (its, lead, worker) = two(lead_is, |its, origin, copy| {
+            its.cloned(&its.main(), Path::new(origin));
+            let none = Path::new(copy).with_file_name("none");
+            its.cloned(&format!("--shared {origin}"), &none.join("copy"));
+            fs::set_permissions(&none, fs::Permissions::from_mode(0o000)).unwrap();
+        });
+        its.open(&worker.join("none"));
+        its.passes("--remove w1").has(&format!("{} can have something from it, and stays", worker.display()));
+        assert!(lead.exists());
+    }
 }
 
 /// At first none of them may go: one for good, and the other one until its session has ended.
@@ -1950,11 +2134,7 @@ fn nobody_is_asked_about_the_packages_of_a_build() {
         (
             |its, copy| {
                 fs::write(format!("{copy}/.git/info/exclude"), "modules/\n").unwrap();
-                let other = other(its);
-                its.git(&format!("-C {copy} -c protocol.file.allow=always submodule add -q {other} lib"));
-                commits(its, copy);
-                its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
-                commits(its, &format!("{copy}/lib"));
+                commits(its, &has_lib(its, copy));
             },
             true,
         ),
