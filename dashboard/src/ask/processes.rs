@@ -5,7 +5,8 @@ use crate::time::now;
 use std::collections::BTreeSet;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
+use std::time::Duration;
+use std::{fs, io, thread};
 
 /// That of the agent that has this program run. Claude Code names it. For any other, it's the one right below its pane's shell.
 pub fn agent() -> Option<i64> {
@@ -80,11 +81,13 @@ fn open_in(files: &Path) -> Option<Vec<String>> {
         if !is_process || fs::metadata(&folder).map_or(true, |about| about.uid() != me) {
             continue;
         }
-        match open_by(&folder) {
-            Ok(its) => all.extend(its),
-            Err(_) if has_none(&folder) => {}
-            Err(_) => return None,
-        }
+        // One that is ending can't be looked at either, for a moment before it says so.
+        let look = || open_by(&folder).ok().or_else(|| has_none(&folder).then(Vec::new));
+        let again = || {
+            thread::sleep(Duration::from_millis(20));
+            look()
+        };
+        all.extend(look().or_else(|| (0..25).find_map(|_| again()))?);
     }
     Some(all)
 }
@@ -285,9 +288,19 @@ mod tests {
             fs::write(other.join("stat"), stat).unwrap();
             found.push(open_in(&files).map(|all| all.len()));
         }
+        // Or only for now, as it's ending.
+        let stat = other.join("stat");
+        fs::write(&stat, "8 (sh) R 1 1").unwrap();
+        let ends = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            fs::write(stat, "8 (sh) Z 1 1").unwrap();
+        });
+        found.push(open_in(&files).map(|all| all.len()));
+        ends.join().unwrap();
         may(0o755);
         fs::remove_dir_all(&files).unwrap();
-        assert_eq!(found, [None, Some(one.len()), Some(one.len()), Some(one.len()), None]);
+        let none = Some(one.len());
+        assert_eq!(found, [None, none, none, none, None, none]);
     }
 
     /// With the real ps.
