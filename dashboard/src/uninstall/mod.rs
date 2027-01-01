@@ -13,8 +13,12 @@ use crate::herdr_config;
 use crate::installed::{self, Places};
 use crate::resume::Said;
 use crate::start::Stop;
+use crate::system::Calm;
+use crate::text::quoted;
+use data::Left;
 use std::path::Path;
 use std::process::exit;
+use view::Itself;
 
 pub fn run(clone: &str, words: &[&str]) -> ! {
     let ended = installed::places()
@@ -24,7 +28,7 @@ pub fn run(clone: &str, words: &[&str]) -> ! {
         Ok(()) => exit(0),
         Err(Stop(why, status)) => {
             if !why.is_empty() {
-                eprintln!("{why}");
+                crate::warn(&why);
             }
             exit(status)
         }
@@ -33,13 +37,18 @@ pub fn run(clone: &str, words: &[&str]) -> ! {
 
 fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Result<(), Stop> {
     let is_agreed = logic::call(words).map_err(|word| Stop(view::wrong(word), 2))?;
-    let running = logic::still_run(&data::agents());
-    if !running.is_empty() {
-        return Err(Stop(view::still_run(&running), 1));
-    }
-    let (links, kept, place) = (data::links(to, clone), data::kept(to), data::place(to));
-    let mine = data::whose(clone, &place);
-    let stays = mine.as_ref().err();
+    let is_idle = || -> Result<(), Stop> {
+        let agents = data::agents().map_err(|failed| Stop(view::cant_ask(&failed), 1))?;
+        let running = logic::still_run(&agents);
+        if running.is_empty() {
+            Ok(())
+        } else {
+            Err(Stop(view::still_run(&running), 1))
+        }
+    };
+    is_idle()?;
+    let place = data::place(to);
+    let mut stays = data::whose(clone, &place).err();
     if stays.is_none() {
         installed::may_use(&place).map_err(|why| Stop(why, 1))?;
     }
@@ -47,7 +56,7 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
     let there = view::There { plugin: herdr::has_plugin(config.plugin()), key: config.has_key, look: config.has_look };
     let named = to.short(clone);
 
-    said.adds(view::takes_away(&there, &named, stays));
+    said.adds(view::takes_away(&there, &named, stays.as_ref()));
     if !is_agreed {
         if !ask::can_be_answered() {
             return Err(Stop(view::NOBODY.to_owned(), 1));
@@ -56,6 +65,9 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             said.adds(view::NOTHING.to_owned());
             return Err(Stop(String::new(), 1));
         }
+        // The question may have been there for long.
+        is_idle()?;
+        stays = stays.or_else(|| data::whose(clone, &place).err());
     }
     said.adds(String::new());
 
@@ -79,19 +91,34 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
         }
     }
 
+    // From here on it's quick, and stopped halfway there may be no command heel any more to go on with it.
+    let _calm = Calm::new();
     let mut is_whole = true;
-    let mut all: Vec<_> = links.iter().map(|link| (link, data::removes(link))).collect();
-    if stays.is_none() {
-        all.push((&place, data::removes_all(&place)));
-    }
-    for (file, removed) in all {
-        if let Err(error) = removed {
+    for link in data::links(to, clone) {
+        if let Err(error) = data::removes(&link) {
             is_whole = false;
-            said.note(view::cant_remove(&to.short(file), &error));
+            said.note(view::cant_remove(&to.short(&link), &error));
         }
     }
-    let kept: Vec<String> = kept.iter().map(|file| to.short(file)).collect();
-    said.adds(view::done(&to.short(&to.data), &named, stays, &kept));
+    let itself = match &stays {
+        Some(theirs) => Itself::Stays(theirs),
+        None if !is_whole => Itself::Waits,
+        None => match data::removes_clone(&place) {
+            Ok(()) => Itself::Gone,
+            Err(left) => {
+                is_whole = false;
+                let (itself, error) = match left {
+                    Left::Whole(error) => (Itself::Waits, error),
+                    Left::Rest(folder, error) => (Itself::Rest(to.short(&folder)), error),
+                };
+                said.note(view::cant_remove(&named, &error));
+                itself
+            }
+        },
+    };
+    let finishes = (!is_whole).then(|| quoted(&clone.join("bin/heel").to_string_lossy()) + " uninstall");
+    let kept: Vec<String> = data::kept(to).iter().map(|file| to.short(file)).collect();
+    said.adds(view::done(&to.short(&to.data), &named, &itself, &kept, finishes.as_deref()));
     is_whole.then_some(()).ok_or(Stop(String::new(), 1))
 }
 

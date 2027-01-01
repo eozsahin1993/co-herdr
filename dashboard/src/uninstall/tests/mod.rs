@@ -1,6 +1,7 @@
 //! What is taken away, and what stays. With the real git and install.sh it is in tests/test-uninstall.sh.
 
 use super::logic::{self, are_at_github, call, file_of_theirs, is_alone, is_yes, still_run, Agent, Theirs};
+use super::view::Itself;
 use super::{uninstall, view};
 use crate::installed::Places;
 use crate::resume::Said;
@@ -42,6 +43,7 @@ fn only_what_heel_makes_is_heels() {
 !! dashboard/bin/new.Ab12Cd/heel-linux-arm64
 !! dashboard/bin/new.Ab12Cd/SHA256SUMS
 !! dashboard/bin/new.Ab12Cd/problem
+!! dashboard/bin/new.Ab12Cd
 !! dashboard/bin/next.12-0/version.tar
 !! dashboard/bin/next.12-0/dashboard/src/main.rs
 !! dashboard/bin/next.Ab12Cd/agents/mod.rs
@@ -55,6 +57,11 @@ fn only_what_heel_makes_is_heels() {
         "!! dashboard/bin/heel-0123456789AB",
         "!! dashboard/bin/new.Ab12Cd/notes",
         "!! dashboard/bin/next.12-0/notes",
+        "!! dashboard/bin/next.week/agents/list.md",
+        "!! dashboard/bin/next.12-/version.tar",
+        "!! dashboard/bin/next./version.tar",
+        "!! dashboard/bin/new.ideas-1/problem",
+        "!! dashboard/bin/new.Ab12Cde/problem",
         "!! dashboard/bin/other/version.tar",
         "!! dashboard/target/release/mine",
         "!! CLAUDE.local.md",
@@ -80,7 +87,11 @@ fn what_github_has_not_is_the_users() {
         assert!(!are_at_github(&format!("aaa refs/heads/main\n{theirs}\n"), github), "{theirs}");
     }
     assert_eq!(logic::at_github(github), "aaa\naaa\nbbb\nccc\n");
-    assert_eq!(logic::commits("commit aaa\ntag bbb\nddd missing\nblob eee\ntree fff\n"), ["aaa", "bbb"]);
+    let types = "commit aaa\ntag bbb\nblob eee\ntree fff\n";
+    // One that only GitHub has doesn't matter. One of this clone that git can't read may be anything.
+    assert_eq!(logic::commits(&format!("{types}ddd missing\n")), ["aaa", "bbb"]);
+    assert_eq!(logic::all_commits(types), Some(vec!["aaa", "bbb"]));
+    assert_eq!(logic::all_commits(&format!("{types}ddd missing\n")), None);
     assert!(is_alone("worktree /a\nHEAD aaa\nbranch refs/heads/main\n\n"));
     assert!(!is_alone("worktree /a\nHEAD aaa\n\nworktree /b\nHEAD aaa\n\n") && !is_alone(""));
 }
@@ -178,6 +189,8 @@ fn what_cant_be_taken_away_is_said_so() {
     if !is_root {
         assert_eq!(ended.map_err(|stop| stop.1), Err(1));
         assert!(said.contains("couldn't take away ~/.local/bin/heel: "), "{said}");
+        let finishes = format!("this finishes it:\n  {}/bin/heel uninstall\nStill there:", clone.display());
+        assert!(said.contains("Heel isn't uninstalled yet") && said.contains(&finishes), "{said}");
         assert!(!w.folder().join(".claude/skills/heel").is_symlink(), "it stopped there");
     }
 }
@@ -200,6 +213,38 @@ fn it_asks_first() {
 }
 
 #[test]
+fn a_herdr_that_doesnt_answer_holds_it_up() {
+    for slow in ["agent list", "session list"] {
+        let (w, clone, to) = installed();
+        w.says("herdr-slow", slow);
+        let (ended, said) = takes_away(&clone, &to, &["--yes"]);
+        let Err(Stop(why, 1)) = ended else { panic!("{slow}: it went on: {said}") };
+        assert!(why.contains("couldn't ask herdr whether a coordinator runs, so nothing was changed"), "{why}");
+        assert!(why.contains("no answer within 30 seconds"), "{why}");
+        assert!(w.folder().join(".local/bin/heel").is_symlink() && said.is_empty());
+    }
+}
+
+#[test]
+fn what_failed_with_herdrs_config_is_a_sentence_of_its_own() {
+    let why = "couldn't write /c: No space left. It's as it was before, and there is a copy of that in /c.before-heel";
+    assert_eq!(view::key_stays(why), format!("heel: {why}.\nSo the key isn't taken out of herdr's config: do that by hand"));
+}
+
+#[test]
+fn what_is_left_is_named() {
+    let done = |itself: Itself, finishes| view::done("~/.config/heel", "~/heel", &itself, &[], finishes);
+    assert!(done(Itself::Gone, None).starts_with("Heel is uninstalled. Still there:\n  - your settings"));
+    let said = done(Itself::Waits, Some("/h/heel/bin/heel uninstall"));
+    assert!(said.starts_with("Heel isn't uninstalled yet: "), "{said}");
+    assert!(said.contains(":\n  /h/heel/bin/heel uninstall\nStill there:\n  - your settings"), "{said}");
+    assert!(said.contains("\n  - Heel itself, in ~/heel, to finish this with\n  - herdr"), "{said}");
+    let said = done(Itself::Rest("~/heel.old.1-0".to_owned()), Some("/h/heel/bin/heel uninstall"));
+    assert!(said.starts_with("Heel is uninstalled, but a rest of it couldn't be taken away. Still there:\n"), "{said}");
+    assert!(said.contains("\n  - a rest of Heel itself, which you can delete: ~/heel.old.1-0\n"), "{said}");
+}
+
+#[test]
 fn it_says_why_the_clone_stays() {
     let there = view::There { plugin: true, key: true, look: false };
     let said = view::takes_away(&there, "~/heel", None);
@@ -208,7 +253,7 @@ fn it_says_why_the_clone_stays() {
                Code, and its other links\n  - Heel itself, in ~/heel\nYour settings stay";
     assert!(said.starts_with(all), "{said}");
     let file = Theirs::Files(Some("notes".to_owned()));
-    let said = view::done("~/.config/heel", "~/heel", Some(&file), &[]);
+    let said = view::done("~/.config/heel", "~/heel", &Itself::Stays(&file), &[], None);
     assert!(
         said.contains("\n  - Heel itself, in ~/heel, as it may have files of yours in it, such as notes\n  - herdr"),
         "{said}"
