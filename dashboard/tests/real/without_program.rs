@@ -277,6 +277,9 @@ fn one_that_was_cut_off_stays_as_it_is_until_then() {
     cut["cut"] = json!(5);
     c.write(&gone.lead.file, cut.to_string());
     gone.begun(1, &[]);
+    // Nobody can run a hook by hand.
+    c.has(&format!("run this again: {}.", c.at("heel/dashboard/fetch.sh")));
+    c.lacks("hook.sh");
     gone.is_known();
     assert_eq!(c.text(&gone.lead.file), cut.to_string());
     gone.hook(1, WROTE, &[]);
@@ -392,6 +395,42 @@ fn what_waited_has_its_own_time() {
     gone.ends(0, hook, WROTE);
     let wrote = gone.lead.notes()["user_wrote"].as_f64().unwrap();
     assert!((left.duration_since(UNIX_EPOCH).unwrap().as_secs_f64() - wrote).abs() < 0.01, "{wrote}");
+}
+
+/// Or what the user writes next would count as answered, until the clock has caught up.
+#[test]
+fn what_waited_is_never_from_a_time_to_come() {
+    let c = Check::new();
+    let gone = Gone::new(&c);
+    gone.publishes();
+    gone.download_waits();
+    gone.again();
+    let hook = gone.lead.starts(ASKED, &[HOOK]);
+    until("the download begins", || c.has_file("asked"));
+    // As if the clock had been set back by an hour since.
+    let mark = gone.lead.marks().remove(0);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    is_dated(&mark.to_string_lossy(), now + 3600);
+    gone.comes();
+    gone.ends(0, hook, ASKED);
+    gone.is_known();
+    gone.hook(0, WROTE, &[]);
+    assert!(gone.lead.talks().contains("the user wrote to it at"), "{}", gone.lead.talks());
+    // Set back by less than a second, two that wait keep their order, also if the second one is the first to see the program.
+    let [first, second] = gone.both_wait(ASKED, WROTE, &["TURN_LOCK=25"]);
+    first.signal("STOP");
+    let mut marks = gone.lead.marks();
+    marks.sort_by_key(|mark| fs::metadata(mark).unwrap().modified().unwrap());
+    let now = SystemTime::now();
+    for (mark, ahead) in marks.iter().zip([900, 950]) {
+        File::options().append(true).open(mark).unwrap().set_modified(now + Duration::from_millis(ahead)).unwrap();
+    }
+    gone.comes();
+    thread::sleep(Duration::from_millis(800));
+    first.signal("CONT");
+    [first, second].into_iter().for_each(|hook| drop(gone.ends(0, hook, "both")));
+    gone.is_known();
+    assert!(gone.lead.talks().contains("the user wrote to it at"), "{}", gone.lead.talks());
 }
 
 /// Nobody waits for long for one that doesn't go on. What it had to write down came before the other then, so nobody knows.
@@ -552,6 +591,16 @@ fn it_says_so_whoever_asked_for_it() {
     // Nor that the user has read that. So it goes by the marks.
     assert_eq!(gone.hook(0, STOP, &[]), "");
     assert_eq!(gone.lead.marks().len(), 2);
+    // Nor does anything say it that leaves no mark, as it would say so each time: a job that was stopped, and a coordinator, whose scripts
+    // say it.
+    gone.forgets_marks();
+    assert!(gone.hook(1, STOP, &[]).contains("its program is missing"), "{}", c.out());
+    assert_eq!(gone.hook(0, r#"{"hook_event_name": "PostToolUse", "tool_name": "TaskStop"}"#, &[]), "");
+    assert_eq!(gone.hook(0, STOP, &["TURN_FILE="]), "");
+    // Where there can't be a mark either, nothing else says it.
+    gone.forgets_marks();
+    c.script("mktemp", "#!/bin/sh\nexit 1\n");
+    assert!(gone.hook(1, STOP, &[]).contains("its program is missing"), "{}", c.out());
     assert!(!c.has_file("hangs"), "it's fetched, and nobody knows that");
     assert!(!c.has_file("waited"), "it waits, and nobody gets it");
 }

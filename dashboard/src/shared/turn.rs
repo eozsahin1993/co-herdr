@@ -297,6 +297,11 @@ pub enum Notes {
     Some(Box<Record>),
 }
 
+/// Why nobody knows, given where that file is, or would be: beside it there can be marks alone.
+pub fn why_unknown(file: &str) -> String {
+    format!("as what its hook had to write down is missing or can't be read: {file}")
+}
+
 /// The version that all of this is about. Another one is left alone.
 const VERSION: i64 = 1;
 
@@ -314,7 +319,7 @@ impl Notes {
     /// what it was told; or it waits for the coordinator, who has read what it handed over at best, but not answered. Whatever came after
     /// a ready is no matter: that is merged too. One without a file is through, as nobody ever knows more of it.
     pub fn left_open(&self, file: &str, now: f64) -> Option<String> {
-        let unknown = || format!("nobody knows whether its lead is through, as what its hook wrote down can't be read: {file}");
+        let unknown = || format!("nobody knows whether its lead is through, {}", why_unknown(file));
         let record = match self {
             Notes::None => return None,
             Notes::Broken => return Some(unknown()),
@@ -419,7 +424,7 @@ pub fn talks(all: &[Its], now: f64) -> Vec<Talk> {
                 (when, line)
             }
             Notes::Broken if is_lead || its.changed.floor() >= to_lead(its).unwrap_or_default().floor() => {
-                let why = format!("as what its hook wrote down can't be read: {}", its.file);
+                let why = why_unknown(&its.file);
                 (its.changed, format!("nobody knows whether the user wrote to {agent}, {why}"))
             }
             _ => return None,
