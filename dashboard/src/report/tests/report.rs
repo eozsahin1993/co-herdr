@@ -168,7 +168,7 @@ fn the_made_up_git_answers_as_the_real_one() {
     w.report(80, 22);
     w.with("not-github");
     w.report(80, 22);
-    // And that a review asks, and has it keep. What a branch changes is for tests/test-review.sh.
+    // And that a review asks, and has it keep. What a branch changes is for dashboard/tests/real/review.rs.
     let common = w.common();
     let repo = crate::ask::git::At(&common);
     for name in [

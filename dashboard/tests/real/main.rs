@@ -10,6 +10,7 @@ mod lead;
 mod listen;
 mod quiet;
 mod restart;
+mod review;
 mod tell_agent;
 mod topic;
 mod turns;

@@ -1,4 +1,4 @@
-//! review.sh and its hook in a made-up world. With the real git, real processes and the report they are in tests/test-review.sh.
+//! review.sh and its hook in a made-up world. With the real git, real processes and the report they are in dashboard/tests/real/review.rs.
 
 use super::logic::{call, in_one, lead_pane, replaces, verdict, worktree_of, Call, Event, Told};
 use super::{data, ended, is_all_kept, review, view};
