@@ -19,6 +19,11 @@ It needs `git`, `jq`, `python3` and `cargo` ([Rust](https://rustup.rs)), and get
 the panes' program, it builds it (`dashboard/build.sh`), and your clone's panes run that one. The tests use a made-up `herdr` and `gh`
 and a temp home folder, so they touch nothing of yours.
 
+What cargo builds is in `dashboard/target`, about 500 MB, and as much again in `before-push/` there, once Claude has pushed
+something. It's without debug info, as on a Mac each build would leave more of that behind: for a debugger, set
+`CARGO_PROFILE_DEV_DEBUG=2`. In a copy of the repo that is built only once or twice, `CARGO_INCREMENTAL=0` makes it 100 MB. `cargo clean`
+in `dashboard/` removes all of it.
+
 The checks of all test files run side by side, as many as half the cores, or as `HEEL_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
 
