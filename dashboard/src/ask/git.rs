@@ -217,10 +217,15 @@ impl At<'_> {
         if !super::has("git") {
             return Ok(None);
         }
+        self.parses(&["--path-format=absolute", "--git-common-dir"])
+    }
+
+    /// What `git rev-parse` says to that, and None outside a repository.
+    fn parses(&self, what: &[&str]) -> Result<Option<String>> {
         // In English, as only its words say which of these it is.
-        let args = ["LC_ALL=C", "git", "-C", self.0, "rev-parse", "--path-format=absolute", "--git-common-dir"];
+        let args = [&["LC_ALL=C", "git", "-C", self.0, "rev-parse"], what].concat();
         match super::run("env", &args) {
-            Ok(common) => Ok(Some(common.trim_end_matches('\n').to_owned())),
+            Ok(said) => Ok(Some(said.trim_end_matches('\n').to_owned())),
             // That of a worktree whose repository is gone goes on with the path to that.
             Err(failed) if failed.says("not a git repository (or any") => Ok(None),
             Err(failed) => Err(Failed::new("git rev-parse", failed.why)),
@@ -289,6 +294,17 @@ impl At<'_> {
     pub fn is_clone(&self) -> bool {
         let top = self.run(&["rev-parse", "--show-toplevel"]).unwrap_or_default();
         crate::system::are_same(Path::new(top.trim_end_matches('\n')), Path::new(self.0))
+    }
+
+    /// The same, and it fails if git can't tell, as without its tools after an update of macOS.
+    pub fn surely_is_clone(&self) -> Result<bool> {
+        let top = self.parses(&["--show-toplevel"])?;
+        Ok(top.is_some_and(|top| crate::system::are_same(Path::new(&top), Path::new(self.0))))
+    }
+
+    /// The names of all that is set in its own config.
+    pub fn settings(&self) -> Result<String> {
+        self.run(&["config", "--local", "--name-only", "--list"])
     }
 
     /// The branch that it's on, and None on none, as with a release. It's there also without a commit.

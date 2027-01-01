@@ -38,6 +38,8 @@ pub struct Yours;
 pub enum Theirs {
     /// It isn't where get.sh puts one.
     MadeByThem,
+    /// Git doesn't work there, for that reason.
+    NoGit(String),
     /// Such as this one, if git could tell.
     Files(Option<String>),
     Worktree,
@@ -53,6 +55,46 @@ pub fn file_of_theirs(status: &str, flags: &str) -> Option<String> {
     let hidden = flags.lines().filter(|line| !line.starts_with("H "));
     let found = not_ours.filter_map(|line| line.get(3..)).chain(hidden.filter_map(|line| line.get(2..))).next()?;
     Some(found.chars().take(80).collect())
+}
+
+/// Whether git itself makes a file or folder of that name in `.git`. What is in the folders is looked at by other ways. Any other is of
+/// another tool, such as git-lfs, or of work that isn't done, such as a merge. `modules` has whole repositories, also of submodules that
+/// were taken out again.
+pub fn is_gits(name: &str) -> bool {
+    const ITS: [&str; 20] = [
+        "HEAD",
+        "ORIG_HEAD",
+        "FETCH_HEAD",
+        "COMMIT_EDITMSG",
+        "branches",
+        "config",
+        "description",
+        "gc.log",
+        "gc.pid",
+        "hooks",
+        "index",
+        "info",
+        "logs",
+        "objects",
+        "packed-refs",
+        "refs",
+        "reftable",
+        "rr-cache",
+        "shallow",
+        "worktrees",
+    ];
+    ITS.contains(&name) || name.starts_with("sharedindex.") || name.starts_with("fsmonitor--daemon")
+}
+
+/// Whether all in git's list of what it ignores only here is a comment, as at first.
+pub fn is_untouched(exclude: &str) -> bool {
+    exclude.lines().all(|line| line.trim().is_empty() || line.starts_with('#'))
+}
+
+/// Whether nothing is set there that a new clone hasn't, such as another remote or an alias.
+pub fn is_of_a_clone(settings: &str) -> bool {
+    let its = ["core.", "extensions.", "remote.origin.", "branch.main."];
+    settings.lines().all(|name| its.iter().any(|begin| name.starts_with(begin)))
 }
 
 /// What the scripts and the program make in the clone.

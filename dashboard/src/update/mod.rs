@@ -12,7 +12,7 @@ mod data;
 mod logic;
 mod view;
 
-use crate::ask::{self, Failed, Halts};
+use crate::ask::{self, Failed, Halts, Why};
 use crate::resume::Said;
 use crate::start::Stop;
 use crate::version;
@@ -80,10 +80,13 @@ struct Update<'a> {
 }
 
 impl Update<'_> {
-    /// Unless that works, it ends with this, below what git said.
+    /// Unless that works, it ends with this, below what git said, or what is known if it said nothing.
     fn or_dies<T>(&mut self, done: ask::Result<T>, why: impl FnOnce() -> String) -> Result<T, Stop> {
         done.map_err(|failed: Failed| {
-            self.said.words_of(&failed);
+            match &failed.why {
+                Why::Ended(_, words) if !words.trim().is_empty() => self.said.words_of(&failed),
+                _ => self.said.note(failed.to_string()),
+            }
             dies(why())
         })
     }

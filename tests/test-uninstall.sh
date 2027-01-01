@@ -121,14 +121,36 @@ a_rest_of_it_is_named_and_not_in_the_way() {
   [[ ! -e $clone && ! -L $heel && ! -L $HOME/.claude/skills/heel ]] || fail "it's still there"
 }
 
-# wrapped <case>: herdr does that first.
-wrapped() { mkdir -p "$T/wrap"; printf '#!/bin/bash\ncase "$*" in\n%s\nesac\nexec "%s" "$@"\n' "$1" "$(type -P herdr)" >"$T/wrap/herdr"; chmod +x "$T/wrap/herdr"; PATH="$T/wrap:$PATH"; }
+# wrapped <command> <case>: that does this first.
+wrapped() { mkdir -p "$T/wrap"; printf '#!/bin/bash\ncase "$*" in\n%s\nesac\nexec "%s" "$@"\n' "$2" "$(type -P "$1")" >"$T/wrap/$1"; chmod +x "$T/wrap/$1"; PATH="$T/wrap:$PATH"; }
 what_comes_while_herdr_works_counts_too() {
-  installed; wrapped "'plugin uninstall '*) echo mine >'$clone/notes' ;;"
+  installed; wrapped herdr "'plugin uninstall '*) echo mine >'$clone/notes' ;;"
   passes "$heel" uninstall --yes
   has "  - Heel itself, in ~/.local/share/heel, as it may have files of yours in it, such as notes. Once that has changed, this takes it away: $clone/bin/heel uninstall"
   [[ $(cat "$clone/notes") == mine && ! -L $heel ]] || fail "the note is gone, or Heel is still there"
   rm "$clone/notes"; passes "$clone/bin/heel" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
+}
+# That can take long, with a bad network.
+what_comes_while_github_is_asked_counts_too() {
+  installed; wrapped git "*ls-remote*) echo mine >'$clone/notes' ;;"
+  passes "$heel" uninstall --yes; has "as it may have files of yours in it, such as notes"
+  [[ $(cat "$clone/notes") == mine && ! -L $heel ]] || fail "the note is gone, or Heel is still there"
+}
+stopped_halfway_it_says_how_to_finish() {
+  installed; wrapped herdr "'plugin uninstall '*) kill -INT \"\$PPID\"; sleep 5 ;;"
+  # The checks run in the background, and bash has Ctrl-C ignored there.
+  # shellcheck disable=SC2016  # it's Perl's
+  exits 130 perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' "$heel" uninstall --yes; has "stopped halfway, so a part of Heel may be gone. This finishes it: $clone/bin/heel uninstall"
+  [[ -L $heel && -e $clone/get.sh ]] || fail "it went on"
+  rm "$T/wrap/herdr"; passes "$clone/bin/heel" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
+}
+# As after an update of macOS, until its tools are there again.
+without_a_git_that_works_it_stays() {
+  installed; wrapped git "*rev-parse*) echo 'xcrun: error: invalid active developer path' >&2; exit 1 ;;"
+  passes "$heel" uninstall --yes
+  has "  - Heel itself, in ~/.local/share/heel, as git doesn't say what is in it: xcrun: error: invalid active developer path. Once that has changed, this takes it away: $clone/bin/heel uninstall"
+  [[ -e $clone/get.sh ]] || fail "the clone is gone"
+  rm "$T/wrap/git"; passes "$clone/bin/heel" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
 }
 from_another_clone_it_names_the_one_in_use() {
   installed; git clone -q "$T/source" "$T/dev"; mkdir -p "$T/dev/dashboard/bin"; cp "$program" "$T/dev/dashboard/bin/"
@@ -202,6 +224,9 @@ so_does_one_with_work_in_it() {
     lost) git -C "$clone" checkout -q --detach; git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" checkout -q main ;;
     broken) echo x >"$clone/.git/index" ;;
     repository) git init -q "$clone/mine"; git -C "$clone/mine" commit -q --allow-empty -m mine ;;
+    # Git in the clone says nothing at all of that one.
+    "repository in docs") git init -q "$clone/docs"; git -C "$clone/docs" commit -q --allow-empty -m mine; equals "$(git -C "$clone" status --porcelain --ignored)" "!! dashboard/bin/" ;;
+    "unreadable folder") mkdir "$clone/docs/mine"; echo x >"$clone/docs/mine/plan.md"; chmod 000 "$clone/docs/mine" ;;
     # Nobody knows what that was.
     unreadable) local id; id=$(git -C "$clone" commit-tree -m mine 'HEAD^{tree}'); id="$clone/.git/objects/${id:0:2}/${id:2}"; chmod u+w "$id"; : >"$id" ;;
     # HEAD is at an exact version there, which GitHub doesn't have.
@@ -223,6 +248,13 @@ so_does_one_with_work_in_it() {
     built) echo x >"$clone/dashboard/bin/my-notes.md" ;;
     target) mkdir -p "$clone/dashboard/target/release"; echo x >"$clone/dashboard/target/release/mine" ;;
     hook) echo 'exit 0' >"$clone/.git/hooks/pre-commit" ;;
+    # With a commit that is only there.
+    submodule) git init -q "$T/part"; git -C "$T/part" commit -q --allow-empty -m one; git -C "$clone" -c protocol.file.allow=always submodule --quiet add "$T/part" part
+      git -C "$clone/part" commit -q --allow-empty -m mine; git -C "$clone" rm -q -f part .gitmodules; git -C "$clone" config --remove-section submodule.part; rm -rf "$clone/part" ;;
+    # It would count as one that GitHub has.
+    graft) git -C "$clone" commit -q --allow-empty -m mine; git -C "$clone" rev-parse HEAD~1 HEAD | paste -d' ' -s - >"$clone/.git/info/grafts"; git -C "$clone" reset -q --hard HEAD~1 ;;
+    exclude) echo notes/ >>"$clone/.git/info/exclude" ;;
+    remote) git -C "$clone" remote add mine "$T/nowhere" ;;
   esac
   passes "$heel" uninstall --yes
   has "Heel itself stays in ~/.local/share/heel, as $why"; has "  - Heel itself, in ~/.local/share/heel, as $why"
@@ -250,6 +282,10 @@ a_version_that_was_moved_keeps_it() { so_does_one_with_work_in_it "moved version
 a_file_beside_what_we_build_keeps_it() { so_does_one_with_work_in_it built "it may have files of yours in it, such as dashboard/bin/my-notes.md"; }
 a_file_where_cargo_builds_keeps_it() { so_does_one_with_work_in_it target; }
 a_hook_keeps_it() { so_does_one_with_work_in_it hook "it may have files of yours in it, such as .git/hooks/pre-commit"; }
+a_submodule_that_was_taken_out_keeps_it() { so_does_one_with_work_in_it submodule "it may have files of yours in it, such as .git/modules"; }
+a_commit_grafted_under_main_keeps_it() { so_does_one_with_work_in_it graft "it may have files of yours in it, such as .git/info/grafts"; }
+a_list_of_what_to_ignore_keeps_it() { so_does_one_with_work_in_it exclude "it may have files of yours in it, such as .git/info/exclude"; }
+another_remote_keeps_it() { so_does_one_with_work_in_it remote "it may have files of yours in it, such as .git/config"; }
 a_file_that_git_is_told_to_ignore_keeps_it() { so_does_one_with_work_in_it excluded; }
 one_that_the_user_ignores_everywhere_does_too() { so_does_one_with_work_in_it ignored; }
 a_change_that_git_is_told_not_to_show_keeps_it() { so_does_one_with_work_in_it hidden; }
@@ -257,6 +293,12 @@ a_tag_that_only_looks_like_a_release_keeps_it() { so_does_one_with_work_in_it ve
 a_release_of_the_users_own_keeps_it() { so_does_one_with_work_in_it "release of mine" "$commits"; }
 a_commit_that_nothing_leads_to_keeps_it() { so_does_one_with_work_in_it lost "$commits"; }
 a_repository_in_it_keeps_it() { so_does_one_with_work_in_it repository "it may have files of yours in it, such as mine/"; }
+a_repository_in_a_folder_of_ours_does_too() { so_does_one_with_work_in_it "repository in docs" "it may have files of yours in it, such as docs/.git"; }
+a_folder_that_cant_be_read_keeps_it() {
+  [[ $(id -u) != 0 ]] || return 0
+  so_does_one_with_work_in_it "unreadable folder" "it may have files of yours in it, such as docs/mine"
+  chmod 700 "$clone/docs/mine"; equals "$(cat "$clone/docs/mine/plan.md")" x
+}
 what_git_cant_read_keeps_it() { so_does_one_with_work_in_it unreadable "$commits"; }
 a_pack_without_its_list_keeps_it() { so_does_one_with_work_in_it "pack without its list" "$commits"; }
 a_pack_with_an_unreadable_list_keeps_it() { [[ $(id -u) != 0 ]] || return 0; so_does_one_with_work_in_it "pack with an unreadable list" "$commits"; }
@@ -276,6 +318,19 @@ a_clone_at_a_later_release_goes() {
   passes "$clone/bin/heel" uninstall --yes; [[ ! -e $clone ]] || fail "it's still there: $out"
 }
 
+# In the other format for names, which will be git's usual one, and after git has tidied up, with its memory for conflicts on.
+a_clone_in_gits_newer_format_goes_too() {
+  git config --global init.defaultRefFormat reftable; git config --global rerere.enabled true
+  installed
+  [[ -d $clone/.git/reftable ]] || echo "this git doesn't have that format"
+  git -C "$clone" gc -q; [[ -d $clone/.git/rr-cache ]] || mkdir "$clone/.git/rr-cache"
+  cp -R "$clone" "$T/copy"
+  passes "$heel" uninstall --yes; has "Heel is uninstalled. Still there:"; [[ ! -e $clone ]] || fail "it's still there: $out"
+  # But not with how the user solved one.
+  mv "$T/copy" "$clone"; mkdir "$clone/.git/rr-cache/0123"; echo x >"$clone/.git/rr-cache/0123/postimage"
+  passes "$clone/bin/heel" uninstall --yes; has "it may have files of yours in it, such as .git/rr-cache/0123"; [[ -e $clone ]] || fail "it's gone"
+}
+
 check all_of_it_goes_and_the_settings_stay
 check a_look_that_cant_be_taken_out_is_said_so
 check without_its_program_it_takes_mains_newest
@@ -288,6 +343,9 @@ check a_clone_that_cant_go_stays_whole
 check a_rest_of_it_is_named_and_not_in_the_way
 check what_comes_while_it_asks_counts_too
 check what_comes_while_herdr_works_counts_too
+check what_comes_while_github_is_asked_counts_too
+check stopped_halfway_it_says_how_to_finish
+check without_a_git_that_works_it_stays
 check from_another_clone_it_names_the_one_in_use
 check a_folder_of_skills_that_cant_be_read_isnt_done_yet
 check in_a_home_with_a_space_it_goes_from_inside_too
@@ -306,6 +364,9 @@ check a_release_of_the_users_own_keeps_it
 check a_commit_that_nothing_leads_to_keeps_it
 check where_git_cant_say_it_stays
 check a_repository_in_it_keeps_it
+check a_repository_in_a_folder_of_ours_does_too
+check a_folder_that_cant_be_read_keeps_it
+check a_clone_in_gits_newer_format_goes_too
 check what_git_cant_read_keeps_it
 check a_pack_without_its_list_keeps_it
 check a_pack_with_an_unreadable_list_keeps_it
@@ -320,4 +381,8 @@ check a_version_that_was_moved_keeps_it
 check a_file_beside_what_we_build_keeps_it
 check a_file_where_cargo_builds_keeps_it
 check a_hook_keeps_it
+check a_submodule_that_was_taken_out_keeps_it
+check a_commit_grafted_under_main_keeps_it
+check a_list_of_what_to_ignore_keeps_it
+check another_remote_keeps_it
 finish

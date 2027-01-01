@@ -668,8 +668,10 @@ fn doesnt_run(end: &End) -> bool {
 pub fn agents_everywhere() -> Result<Vec<Agent>> {
     let args = ["agent", "list"];
     let (ends, sessions) = everywhere(&args);
-    if let Some(silent) = sessions.as_ref().err().filter(|failed| matches!(failed.why, Why::TooLong(_))) {
-        return Err(silent.clone());
+    // One that isn't installed has none, and one from before it had sessions has only the one that was asked.
+    let is_known = |failed: &Failed| matches!(failed.why, Why::NotThere) || failed.says("unrecognized subcommand");
+    if let Some(failed) = sessions.err().filter(|failed| !is_known(failed)) {
+        return Err(failed);
     }
     let mut all = Vec::new();
     for end in ends {
@@ -677,19 +679,23 @@ pub fn agents_everywhere() -> Result<Vec<Agent>> {
             Err(Failed { why: Why::NotThere, .. }) => continue,
             end => end?,
         };
-        let odd = || Failed::new(super::named("herdr", &args), Why::Odd);
         match end.status {
             Some(0) => {
-                let answer: Value = serde_json::from_slice(&end.out).map_err(|_| odd())?;
-                all.extend(answer["result"]["agents"].as_array().ok_or_else(odd)?.iter().map(Agent::new));
+                let answer: Value = serde_json::from_slice(&end.out).map_err(|_| odd(&args))?;
+                let agents =
+                    answer["result"]["agents"].as_array().filter(|all| all.iter().all(is_agent)).ok_or_else(|| odd(&args))?;
+                all.extend(agents.iter().map(Agent::new));
             }
             _ if doesnt_run(&end) => {}
-            // In other words, such as those of a herdr before it had that code. Then it's enough that it knows of none that runs.
-            _ if sessions.as_ref().is_ok_and(Vec::is_empty) => {}
             status => return Err(Failed::new(super::named("herdr", &args), Why::Ended(status, end.words))),
         }
     }
     Ok(all)
+}
+
+/// Whether it says what every agent has. Another list would look like one of agents without a name, which are no coordinators.
+fn is_agent(agent: &Value) -> bool {
+    ["pane_id", "agent_status"].iter().all(|name| agent[name].is_string())
 }
 
 /// Asks that of every herdr that runs, as there can be more sessions than one. In the install of a plugin, herdr doesn't say which one
@@ -697,7 +703,8 @@ pub fn agents_everywhere() -> Result<Vec<Agent>> {
 fn everywhere(args: &[&str]) -> (Vec<Result<End>>, Result<Vec<String>>) {
     let asks = |command: &str, args: &[&str]| end_within(LIMIT, Group::Ours, None, command, args);
     let mut ends = vec![asks("herdr", args)];
-    let sessions = super::json("herdr", &["session", "list", "--json"]).map(|all| running(&all));
+    let list = ["session", "list", "--json"];
+    let sessions = super::json("herdr", &list).and_then(|said| running(&said).ok_or_else(|| odd(&list)));
     for name in sessions.iter().flatten() {
         let other = ["-u", "HERDR_SOCKET_PATH", "-u", "HERDR_SESSION", "herdr", "--session", name];
         ends.push(asks("env", &[&other[..], args].concat()));
@@ -710,15 +717,17 @@ pub fn removes_plugin(id: &str) -> Result<()> {
     does(&["plugin", "uninstall", id]).map(drop)
 }
 
-/// The names of those that run, wherever in the answer they are.
-fn running(sessions: &Value) -> Vec<String> {
-    let its = sessions["name"].as_str().filter(|_| sessions["running"] == true).map(str::to_owned);
-    let below: Vec<&Value> = match sessions {
-        Value::Array(all) => all.iter().collect(),
-        Value::Object(all) => all.values().collect(),
-        _ => Vec::new(),
-    };
-    its.into_iter().chain(below.into_iter().flat_map(running)).collect()
+/// The names of those that run. None if that is no list of them, which says it of each.
+fn running(said: &Value) -> Option<Vec<String>> {
+    let all = [&said["sessions"], &said["result"]["sessions"]].into_iter().find_map(Value::as_array)?;
+    let said: Option<Vec<(&str, bool)>> =
+        all.iter().map(|one| Some((one["name"].as_str()?, one["running"].as_bool()?))).collect();
+    Some(said?.into_iter().filter(|(_, runs)| *runs).map(|(name, _)| name.to_owned()).collect())
+}
+
+/// It answered, but not that.
+fn odd(args: &[&str]) -> Failed {
+    Failed::new(super::named("herdr", args), Why::Odd)
 }
 
 /// Whether it knows the plugin with that name.
@@ -726,10 +735,12 @@ pub fn has_plugin(id: &str) -> bool {
     knows_plugin(id).unwrap_or(false)
 }
 
-/// The same, which fails with a herdr that has no plugins.
+/// The same, which fails with a herdr that has no plugins, or doesn't say them.
 pub fn knows_plugin(id: &str) -> super::Result<bool> {
-    let all = super::json("herdr", &["plugin", "list", "--json"])?;
-    Ok(all["result"]["plugins"].as_array().is_some_and(|all| all.iter().any(|one| one["plugin_id"] == id)))
+    let list = ["plugin", "list", "--json"];
+    let said = super::json("herdr", &list)?;
+    let all = said["result"]["plugins"].as_array().ok_or_else(|| odd(&list))?;
+    Ok(all.iter().any(|one| one["plugin_id"] == id))
 }
 
 /// Where it keeps what is open in it, to start that again: a file for its session, and one for each other session by a name.

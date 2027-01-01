@@ -260,6 +260,9 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             ("gh", _) => github::run(&mut state.files, args),
             ("claude", _) => claude::run(&mut state.files, args),
             ("herdr", ["agent", "list"]) if state.files.has("herdr-down") => Some(Said::fails(1, NOT_RUNNING)),
+            ("herdr", ["session", "list", ..]) if state.files.has("herdr-down") => {
+                Some(Said::text("{\"sessions\": [{\"name\": \"default\", \"running\": false}]}\n"))
+            }
             ("herdr", _) if state.files.has("herdr-down") && args != ["server"] => Some(Said::fails(1, "")),
             // `herdr-slow`: it's there, but the socket gives no answer, nor the first command that begins with that.
             ("herdr", _) if state.files.text("herdr-slow").is_some_and(|slow| args.join(" ").starts_with(&slow)) => {

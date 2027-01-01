@@ -13,10 +13,10 @@ use crate::herdr_config;
 use crate::installed::{self, Places};
 use crate::resume::Said;
 use crate::start::Stop;
-use crate::system::Calm;
+use crate::system::{Calm, Stops};
 use crate::text::quoted;
 use data::Left;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::exit;
 use view::Itself;
 
@@ -52,13 +52,19 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
     };
     is_idle()?;
     let place = data::place(to);
-    let mut stays = data::whose(clone, &place).err();
+    let mut github = data::at_github(clone, &place);
+    let mut stays = data::whose(clone, &place, github.as_deref()).err();
     if stays.is_none() {
         installed::may_use(&place).map_err(|why| Stop(why, 1))?;
     }
     let config = herdr_config::ours();
     let plugin = data::has_plugin(config.plugin());
-    let there = view::There { plugin: matches!(plugin, Ok(true)), key: config.has_key, look: config.has_look };
+    let there = view::There {
+        plugin: matches!(plugin, Ok(true)),
+        key: config.has_key,
+        look: config.has_look,
+        command: data::links(to, clone).contains(&data::command(to)),
+    };
     let named = to.short(clone);
 
     said.adds(view::takes_away(&there, &named, stays.as_ref()));
@@ -70,9 +76,14 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             said.adds(view::NOTHING.to_owned());
             return Err(Stop(String::new(), 1));
         }
-        is_idle()?; // the question may have been there for long
+        // The question may have been there for long.
+        is_idle()?;
+        if stays.is_none() {
+            github = data::at_github(clone, &place);
+        }
     }
     said.adds(String::new());
+    let stops = Stops::with(&view::stopped(&command(clone)));
 
     // herdr first: its key and its bar would go on calling what is gone.
     let mut in_herdr = Vec::new();
@@ -104,13 +115,15 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
         }
     }
     // Once more, as late as it can be: what came into the clone since then is the user's too.
-    stays = stays.or_else(|| data::whose(clone, &place).err());
+    stays = stays.or_else(|| data::whose(clone, &place, github.as_deref()).err());
 
     // From here on it's quick, and stopped halfway there may be no command heel any more to go on with it.
     let _calm = Calm::new();
+    drop(stops);
     let hidden = data::hidden(to);
     hidden.iter().for_each(|(folder, error)| said.note(view::cant_look_into(&to.short(folder), error)));
-    let mut is_whole = hidden.is_empty();
+    config.hidden.iter().for_each(|why| said.note(view::cant_look_at_config(&to.short(Path::new(&config.path)), why)));
+    let mut is_whole = hidden.is_empty() && config.hidden.is_none();
     for link in data::links(to, clone) {
         if let Err(error) = data::removes(&link) {
             is_whole = false;
@@ -134,8 +147,10 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
         },
     };
     let finishes = (!is_whole).then(|| command(clone));
-    let kept: Vec<String> = data::kept(to).iter().map(|file| to.short(file)).collect();
-    let left = view::Left { settings: &to.short(&to.data), clone: &named, itself: &itself, in_herdr: &in_herdr, kept: &kept };
+    let short = |files: Vec<PathBuf>| -> Vec<String> { files.iter().map(|file| to.short(file)).collect() };
+    let (kept, lost) = (short(data::kept(to)), short(data::lost(to)));
+    let settings = to.short(&to.data);
+    let left = view::Left { settings: &settings, clone: &named, itself: &itself, in_herdr: &in_herdr, kept: &kept, lost: &lost };
     said.adds(view::done(&left, finishes.as_deref()));
     is_whole.then_some(()).ok_or(Stop(String::new(), 1))
 }
