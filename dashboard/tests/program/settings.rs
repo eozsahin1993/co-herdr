@@ -116,6 +116,7 @@ fn a_worktree_shares_its_repos_settings() {
 #[test]
 fn wrong_calls_print_the_usage() {
     let home = Home::new();
+    home.clones_heel(); // it's at the top of that script
     for call in [&[][..], &["get"], &["set", "Review"], &["set", "Bad:Key", "x"], &["remove"], &["--shared", "next"]] {
         fails(&home, 2, call);
     }

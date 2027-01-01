@@ -16,7 +16,7 @@ use super::view::print;
 use crate::world::World;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -1265,7 +1265,8 @@ fn a_move_that_gives_up_leaves_the_notes_as_they_were() {
         });
         let said = format!("{} keeps changing, so it wasn't tidied up", app.file());
         assert!(matches!(wrong, Some(Wrong::Said(why)) if why == said));
-        assert_eq!(app.read(&app.notes()), before);
+        let now = Path::new(&app.notes()).exists().then(|| app.read(&app.notes()));
+        assert_eq!(now.as_deref(), Some(before).filter(|before| !before.is_empty()));
         app.passes("tidy");
         let notes = app.noted();
         let rules = ["a rule", "a rule from before", "an idea from before"].map(str::to_owned);
@@ -1273,6 +1274,32 @@ fn a_move_that_gives_up_leaves_the_notes_as_they_were() {
         for line in rules.into_iter().take(if before.is_empty() { 1 } else { 3 }).chain(ideas) {
             assert_eq!(notes.lines().filter(|one| one.strip_prefix("- ") == Some(&line)).count(), 1, "{line}: {notes}");
         }
+        assert_eq!(app.lines(), "- Merge: me");
+    }
+}
+
+/// Right before the look at them, or right after it. Or they make the file just now.
+#[test]
+fn a_move_tries_again_when_someone_writes_in_the_notes() {
+    let noted = "# app\n\n- a rule from before\n";
+    for (before, moment) in [(None, true), (Some(noted), true), (Some(noted), false)] {
+        let mut app = App::new();
+        app.write(&app.file(), "# app\n\n- Merge: me\n- a rule\n");
+        if let Some(before) = before {
+            app.write(&app.notes(), before);
+        }
+        let (notes, mut theirs) = (app.notes(), Some("- a rule of theirs\n"));
+        let wrong = app.tidy_with(move |name, first| {
+            if let Some(rule) = theirs.take_if(|_| name == notes && first == moment) {
+                let text = fs::read_to_string(&notes).unwrap_or_else(|_| "# app\n\n".to_owned());
+                fs::write(&notes, text + rule).unwrap();
+            }
+        });
+        assert!(wrong.is_none(), "{}", app.out);
+        let notes = app.noted();
+        let rules: Vec<&str> = notes.lines().filter(|line| line.starts_with("- ")).collect();
+        let all = ["- a rule from before", "- a rule of theirs", "- a rule"];
+        assert_eq!(rules, all[usize::from(before.is_none())..], "{before:?} {moment}");
         assert_eq!(app.lines(), "- Merge: me");
     }
 }
