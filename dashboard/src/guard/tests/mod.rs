@@ -1,4 +1,5 @@
-//! What a coordinator is refused. That Claude Code gets it from bin/guard.sh, and who is started with that, is in tests/test-guard.sh.
+//! What a coordinator is refused. That Claude Code gets it from bin/guard.sh is in dashboard/tests/real/guard.rs, and who is started with
+//! that in agents/claude-starts.rs.
 
 mod commands;
 
