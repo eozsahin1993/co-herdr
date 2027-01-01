@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use std::cell::{RefCell, RefMut};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
@@ -221,7 +222,7 @@ pub fn gives(all: &[(&'static str, &str)]) -> bool {
 }
 
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
-pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<End, Why>> {
+pub fn end_of(command: &str, args: &[&str], input: Option<&str>, limit: Duration) -> Option<Result<End, Why>> {
     let (command, args) =
         if let ("env", ["LC_ALL=C", "git", args @ ..]) = (command, args) { ("git", args) } else { (command, args) };
     // That one finds it in the real git itself, where there is one.
@@ -258,7 +259,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
         }
         if command == "git" && state.files.git.is_some() {
-            return Some(Ok(state.real_git(args)));
+            return Some(Ok(state.real_git(args, input)));
         }
         let said = match (command, args) {
             // `git-hangs`: it gives no answer to whether a folder is in a repository. `git-refuses`: it says that.
@@ -533,12 +534,16 @@ impl State {
     }
 
     /// The real git, at the world's time.
-    fn real_git(&self, args: &[&str]) -> End {
+    fn real_git(&self, args: &[&str], input: Option<&str>) -> End {
         let mut git = self.files.git();
         for who in ["AUTHOR", "COMMITTER"] {
             git.env(format!("GIT_{who}_DATE"), format!("{:.0} +0000", self.now));
         }
-        let end = git.args(args).current_dir(self.at()).stdin(Stdio::null()).output().unwrap();
+        git.args(args).current_dir(self.at()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut git = git.spawn().unwrap();
+        // One that reads nothing can have ended by now.
+        drop(git.stdin.take().map(|mut stdin| stdin.write_all(input.unwrap_or_default().as_bytes())));
+        let end = git.wait_with_output().unwrap();
         End { status: end.status.code(), out: end.stdout, words: String::from_utf8_lossy(&end.stderr).into_owned() }
     }
 
@@ -975,7 +980,7 @@ impl World {
     pub fn git(&self, args: &str) -> String {
         let args: Vec<&str> = args.split(' ').collect();
         let (folder, state) = (self.main(), self.state());
-        let end = state.real_git(&[&["-C", &folder], &args[..]].concat());
+        let end = state.real_git(&[&["-C", &folder], &args[..]].concat(), None);
         assert!(end.status == Some(0), "git {args:?}: {}", end.words);
         String::from_utf8(end.out).unwrap().trim_end().to_owned()
     }

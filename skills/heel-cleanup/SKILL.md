@@ -49,7 +49,8 @@ says that you have read it. If the user wrote there after the list or `--check` 
 result says what is new: settle that, then name it again. Removing
 one closes its workspace, every tab in it and its agents. It also deletes the
 local branch and the remote one, and the temporary folders of its sessions, and says how much that freed. One of these
-that is in use stays and is named, and a later round takes it.
+that is in use stays and is named, and a later round takes it. For one that stays for another reason, ask the
+user, and only if they say so, delete it with `rm -rf` and its full path.
 
 The script only knows what git, GitHub and herdr know. Whether something still
 waits on the user is your call: read the lead's last messages, and name only the

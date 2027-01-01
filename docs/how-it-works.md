@@ -243,8 +243,9 @@ The coordinator sweeps at each start and after every merge. In between, `sweep-l
 for it, so it costs no tokens. It leaves alone any worktree with a tab whose agent is working or blocked. A worktree stays
 only while something in it is open, including anything that waits on you.
 
-With a worktree go the temporary folders that Claude Code gave its sessions, such as clones that they tested in, each with its build. One
-that something still uses, or that isn't surely theirs, stays, and the result names it and why.
+With a worktree go the temporary folders that Claude Code gave its sessions, such as clones that they tested in, each with its build, and
+repositories that they only made up for a test. One that something still uses, or that isn't surely theirs, stays, and the result names it
+and why.
 
 A lead can have more to do than its worktree's branch shows. So `sweep.sh` also looks at every branch that was checked out there, at those
 that the lead had reviewed elsewhere, as in a clone or a second worktree, which `review.sh` notes as `branch.<branch>.coordLead`, at the open pull requests that its session and its workers' have worked with, which Claude Code notes in the conversation, and at what its hook has written

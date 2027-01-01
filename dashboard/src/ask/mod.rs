@@ -497,7 +497,7 @@ pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<Strin
 pub fn runs_whatever_comes(command: &str, args: &[&str]) -> Result<()> {
     let failed = |why| Failed::new(named(command, args), why);
     #[cfg(test)]
-    if let Some(end) = crate::world::end_of(command, args, DAY) {
+    if let Some(end) = crate::world::end_of(command, args, None, DAY) {
         return passed(command, args, end.map_err(failed)?).map(drop);
     }
     let odd = |error: io::Error| failed(Why::Broken(error.to_string()));
@@ -571,7 +571,7 @@ pub fn end_within(limit: Duration, group: Group, input: Option<&str>, command: &
         return Err(Failed::new(named(command, args), Why::TooLong(limit)));
     }
     #[cfg(test)]
-    if let Some(end) = crate::world::end_of(command, args, limit) {
+    if let Some(end) = crate::world::end_of(command, args, input, limit) {
         return end.map_err(|why| Failed::new(named(command, args), why));
     }
     let mut started = Command::new(command);

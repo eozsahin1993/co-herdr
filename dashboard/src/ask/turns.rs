@@ -171,8 +171,21 @@ pub fn session(file: &Path) -> Option<String> {
 
 /// The files of all agents of the repository with that git folder, whether they are still there or not, given its branches.
 pub fn all(common: &Path, here: &HashSet<&str>) -> Vec<Its> {
+    in_places(places(common), here)
+}
+
+/// The same, but for what a hook wrote in the place of a worktree that was gone by then.
+pub fn all_there(common: &Path) -> Vec<Its> {
+    in_places(places(common).into_iter().filter(|place| place.join("HEAD").exists()).collect(), &HashSet::new())
+}
+
+fn places(common: &Path) -> Vec<PathBuf> {
     let mut places = vec![common.to_owned()];
     places.extend(in_folder(&common.join("worktrees"), "").unwrap_or_default());
+    places
+}
+
+fn in_places(places: Vec<PathBuf>, here: &HashSet<&str>) -> Vec<Its> {
     let mut found = vec![];
     for place in places {
         let files = files(&place).unwrap_or_default();
@@ -331,9 +344,12 @@ fn in_log(line: &str) -> Vec<&str> {
 
 /// Whether hooks write to its file, for the agent that runs now: they do as long as that process runs.
 pub fn has_hooks(record: &Record) -> bool {
-    let Some((pid, number)) = record.pid.and_then(|pid| Some((pid, number(pid)?))) else { return false };
-    let same = |began: &str| began.is_empty() || started(pid).as_deref() == Some(began);
-    runs(number) && record.pid_began.as_deref().is_none_or(same)
+    record.pid.is_some_and(|pid| still_runs(pid, record.pid_began.as_deref().unwrap_or_default()))
+}
+
+/// Whether that process runs, and is the one that started then, if that is known.
+pub fn still_runs(pid: i64, began: &str) -> bool {
+    number(pid).is_some_and(runs) && (began.is_empty() || started(pid).as_deref() == Some(began))
 }
 
 fn runs(pid: libc::pid_t) -> bool {

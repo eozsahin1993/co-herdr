@@ -69,7 +69,7 @@ pub fn open_files() -> Option<Vec<String>> {
 
 /// Those that let nobody look at them, not even their own user, as they keep the keys or the login: no agent starts them, and none of them
 /// works in a folder.
-const KEEPERS: [&str; 4] = ["(sd-pam)", "ssh-agent", "gpg-agent", "gnome-keyring-d"];
+const KEEPERS: [&str; 6] = ["(sd-pam)", "sshd", "sshd-session", "ssh-agent", "gpg-agent", "gnome-keyring-d"];
 
 fn open_in(files: &Path) -> Option<Vec<String>> {
     let me = fs::metadata(files.join("self/status")).ok()?.uid();
@@ -281,13 +281,13 @@ mod tests {
         let may = |mode| fs::set_permissions(other.join("fd"), fs::Permissions::from_mode(mode)).unwrap();
         may(0);
         let mut found = vec![open_in(&files).map(|all| all.len())];
-        for stat in ["8 (ssh-agent) S 1 1", "8 (sh) Z 1 1", "8"] {
+        for stat in ["8 (ssh-agent) S 1 1", "8 (sshd-session) S 1 1", "8 (sh) Z 1 1", "8"] {
             fs::write(other.join("stat"), stat).unwrap();
             found.push(open_in(&files).map(|all| all.len()));
         }
         may(0o755);
         fs::remove_dir_all(&files).unwrap();
-        assert_eq!(found, [None, Some(one.len()), Some(one.len()), None]);
+        assert_eq!(found, [None, Some(one.len()), Some(one.len()), Some(one.len()), None]);
     }
 
     /// With the real ps.

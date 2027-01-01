@@ -232,13 +232,13 @@ pub enum There {
 #[derive(Debug, PartialEq)]
 pub enum Did {
     /// With the files that only it had. `talks`: what the user wrote there and nobody has dealt with, if it was dropped. `strange`: the
-    /// temporary folders of sessions that began in its worktree, and that none of its agents is known to have had. Those stay.
+    /// temporary folders that don't go with it, though they have to do with it.
     Removed {
         here: bool,
         there: There,
         own: Vec<String>,
         talks: Vec<String>,
-        strange: Vec<String>,
+        strange: Vec<(String, Strange)>,
     },
     /// It's left alone, as it's that.
     Left(Judged),
@@ -256,6 +256,15 @@ pub enum Did {
 }
 
 // --- The temporary folders of its sessions ---
+
+/// Why one doesn't go with the topic.
+#[derive(Debug, PartialEq)]
+pub enum Strange {
+    /// Its session began in the worktree, and none of the topic's agents is known to have had it.
+    Unknown,
+    /// One of them had it, but it began elsewhere.
+    Elsewhere,
+}
 
 /// A commit or a changed file in a repository there, that is nowhere else.
 #[derive(Clone, Debug, PartialEq)]
@@ -293,6 +302,8 @@ object! {
         pub head: Option<String>,
         /// The conversations that its agents had there.
         pub talks: Vec<String>,
+        /// The processes of its agents: the number of each, and when it started.
+        pub processes: Vec<String>,
         /// What is only in these folders, and the user agreed to lose.
         pub agreed: Vec<String>,
         /// When its worktree was removed. None if nobody came to write that down.

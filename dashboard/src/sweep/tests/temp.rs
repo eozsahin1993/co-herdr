@@ -2,12 +2,14 @@
 //! in use, or has something that is nowhere else is never deleted.
 
 use super::git::{merged, with, Topic};
+use crate::ask::git::Stray;
 use crate::world::World;
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::fs;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::rc::Rc;
 
 const LEAD: &str = "00000000-0000-4000-8000-00000000000a";
@@ -171,6 +173,18 @@ fn a_session_that_still_runs_keeps_its_own() {
     assert!(!scratchpad.exists());
 }
 
+/// Claude Code says nothing of it any more, as if it kept that elsewhere by now. But its hook wrote down which process it is.
+#[test]
+fn a_process_that_runs_is_known_by_its_number_too() {
+    let (its, scratchpad) = finished();
+    its.has_notes("feat-x", &with(notes(LEAD), "pid", json!(std::process::id())));
+    its.passes("--remove w1").has(&format!("{} stays: its session still runs", scratchpad.display())).lacks("freed");
+    let was = its.waits_for().replace(&format!("\"{} ", std::process::id()), "\"0 ");
+    fs::write(crate::state().join("temp-folders.json"), was).unwrap();
+    its.passes("--remove-done").has(FREED);
+    assert!(!scratchpad.exists());
+}
+
 #[test]
 fn what_a_process_uses_stays() {
     let (its, scratchpad) = finished();
@@ -308,6 +322,156 @@ fn a_changed_file_is_the_users_to_decide() {
         its.git(&format!("-C {copy} worktree add -q --detach {copy}-2"));
         writes(&format!("{copy}-2"), "new");
     }));
+    // Added, and gone since then: git still has it.
+    assert!(asks(|its, copy| {
+        writes(copy, "new");
+        its.git(&format!("-C {copy} add new"));
+        fs::remove_file(Path::new(copy).join("new")).unwrap();
+    }));
+}
+
+/// Without git, which then takes it for what it was copied from.
+fn copies(from: &str, to: &str) {
+    assert!(Command::new("cp").args(["-R", from, to]).status().unwrap().success());
+}
+
+#[test]
+fn a_copy_of_the_worktree_is_judged_by_what_is_in_its_files() {
+    for changes in [false, true] {
+        let asks = asks(|its, copy| {
+            let (tree, copy) = (its.tree("feat/x"), format!("{copy}-2"));
+            writes(&tree, "before");
+            its.git(&format!("-C {tree} add before"));
+            commits(its, &tree);
+            copies(&tree, &copy);
+            // That the worktree went on since then is no change there.
+            writes(&tree, "later");
+            its.git(&format!("-C {tree} add later"));
+            commits(its, &tree);
+            its.git(&format!("-C {tree} push -q origin HEAD:main"));
+            if changes {
+                fs::write(Path::new(&copy).join("before"), "changed").unwrap();
+            }
+        });
+        assert_eq!(asks, changes);
+    }
+    // Nobody has looked at where a link leads.
+    assert!(asks(|its, copy| {
+        copies(&its.tree("feat/x"), &format!("{copy}-2"));
+        symlink("nowhere", format!("{copy}-2/link")).unwrap();
+    }));
+}
+
+/// That has the worktrees of all topics, and they aren't the copy's.
+#[test]
+fn a_copy_of_the_main_checkout_is_as_good_as_a_clone() {
+    for changes in [false, true] {
+        let asks = asks(|its, copy| {
+            copies(&its.main(), &format!("{copy}-2"));
+            if changes {
+                commits(its, &format!("{copy}-2"));
+            }
+        });
+        assert_eq!(asks, changes);
+    }
+}
+
+/// Once the worktree is gone that it was copied from, it's still none of a program's packed source.
+#[test]
+fn a_copy_of_a_worktree_that_is_gone_is_known() {
+    for (project, stays) in [(true, "this is only in a temporary folder"), (false, "is a copy of a worktree of")] {
+        let (its, scratchpad) = finished();
+        let (from, copy) = (if project { its.main() } else { other(&its) }, scratchpad.join("copy"));
+        let tree = its.folder().join("gone").to_string_lossy().into_owned();
+        its.git(&format!("-C {from} worktree add -q --detach {tree}"));
+        copies(&tree, &copy.to_string_lossy());
+        fs::write(copy.join("new"), "new").unwrap();
+        its.git(&format!("-C {from} worktree remove {tree}"));
+        if project {
+            its.is("ask", "feat/x", &format!("all in main, but {stays} of its sessions: {}: new", copy.display()));
+        } else {
+            its.passes("--remove w1").has("w1 feat-x: removed").has(stays);
+        }
+        assert!(copy.join("new").exists());
+    }
+}
+
+/// With a part that can't be judged the folder stays, and the topic can go. But the user has to know of all the rest before that.
+#[test]
+fn what_cannot_be_told_hides_nothing() {
+    type Does = fn(&Topic, &Path);
+    let worktree: Does = |its, at| drop(its.git(&format!("worktree add -q --detach {}", at.join("tree").display())));
+    let broken: Does = |_, at| {
+        fs::create_dir(at.join("a")).unwrap();
+        fs::write(at.join("a/.git"), "gitdir: /nowhere/.git\n").unwrap();
+    };
+    // git doesn't take that for a repository any more, and there can be something in it.
+    let half: Does = |its, at| {
+        let half = its.cloned(&its.main(), &at.join("half"));
+        fs::remove_dir_all(Path::new(&half).join(".git/refs")).unwrap();
+    };
+    let all = [
+        (worktree, " is a worktree of "),
+        (broken, " leads to /nowhere/.git, which isn't there"),
+        (half, "half: its repository can't be read"),
+    ];
+    for (does, why) in all {
+        for changes in [false, true] {
+            let (its, scratchpad) = finished();
+            let copy = its.cloned(&its.main(), &scratchpad.join("copy"));
+            does(&its, &scratchpad);
+            let mut words = "--remove w1".to_owned();
+            if changes {
+                commits(&its, &copy);
+                let said = its.fails("--check w1", 1);
+                said.has(" tried");
+                words = format!("--drop w1 {}", said.state());
+            }
+            its.passes(&words).has("w1 feat-x: removed").has(why);
+            assert!(Path::new(&copy).join(".git").exists());
+        }
+    }
+    // One that lets nobody look is opened once the topic is gone.
+    let (its, scratchpad) = finished();
+    let none = scratchpad.join("none");
+    let copy = its.cloned(&its.main(), &none.join("copy"));
+    commits(&its, &copy);
+    fs::set_permissions(&none, fs::Permissions::from_mode(0o000)).unwrap();
+    its.passes("--remove w1").has("w1 feat-x: removed").has(" stays: this is only in a temporary folder").has(" tried");
+    assert!(Path::new(&copy).join(".git").exists());
+}
+
+/// As `git new-workdir` lays it out, and others that keep the objects of several in one place.
+#[test]
+fn a_repository_can_be_made_of_links() {
+    for parts in [&["objects"][..], &["objects", "refs"]] {
+        assert!(asks(|its, copy| {
+            writes(copy, "new");
+            for part in parts {
+                let (part, kept) = (format!("{copy}/.git/{part}"), format!("{copy}-{part}"));
+                fs::rename(&part, &kept).unwrap();
+                symlink(&kept, &part).unwrap();
+            }
+            its.git(&format!("-C {copy} rev-parse HEAD"));
+        }));
+    }
+}
+
+/// One with only a part of all commits would get the others from its remote, and that can take for ever.
+#[test]
+fn no_question_goes_to_a_remote() {
+    let (its, scratchpad) = finished();
+    let (from, copy) = (its.main(), scratchpad.join("copy").to_string_lossy().into_owned());
+    its.git(&format!("-C {from} config uploadpack.allowFilter true"));
+    its.git(&format!("-C {from} config uploadpack.allowAnySHA1InWant true"));
+    its.git(&format!("clone -q --filter=blob:none file://{from} {copy}"));
+    commits(&its, &from);
+    let new = its.git(&format!("-C {from} rev-parse HEAD"));
+    let (git, new) = (format!("{copy}/.git"), new.trim());
+    assert!(!Stray(&git).has_commit(new));
+    // Anybody else who asks gets it.
+    its.git(&format!("-C {copy} cat-file -e {new}"));
+    assert!(Stray(&git).has_commit(new));
 }
 
 /// Wherever it was made, and whatever leads to it.
@@ -339,6 +503,14 @@ fn a_commit_counts_if_no_remote_has_it() {
     assert!(asks(|its, copy| {
         its.git(&format!("clone -q {} {copy}-2", other(its)));
         commits(its, &format!("{copy}-2"));
+    }));
+    // Somebody can have pushed it to a mirror, and nothing tells it from the others there.
+    assert!(asks(|its, copy| {
+        its.git(&format!("clone -q --mirror {} {copy}-2", other(its)));
+        its.git(&format!("clone -q {copy}-2 {copy}-3"));
+        commits(its, &format!("{copy}-3"));
+        its.git(&format!("-C {copy}-3 push -q origin HEAD:refs/heads/tried"));
+        fs::remove_dir_all(format!("{copy}-3")).unwrap();
     }));
 }
 
@@ -384,19 +556,35 @@ fn nobody_is_asked_about_what_is_elsewhere_too() {
 /// As a build gets them: whole, or only at a tag.
 #[test]
 fn nobody_is_asked_about_clones_of_other_projects() {
-    for how in ["", "--mirror ", "--single-branch ", "--branch v1 ", "--depth 1 --branch v1 "] {
+    for how in ["", "--single-branch ", "--branch v1 ", "--depth 1 --branch v1 "] {
         assert!(!asks(|its, copy| drop(its.git(&format!("clone -q {how}file://{} {copy}-2", other(its))))), "{how}");
+    }
+    // Or without any name for it, as what checks a pull request does.
+    for what in ["v1", "HEAD", "refs/tags/v1:refs/heads/mine"] {
+        for changes in [false, true] {
+            let asks = asks(|its, copy| {
+                let (other, copy) = (other(its), format!("{copy}-2"));
+                its.git(&format!("init -q {copy}"));
+                its.git(&format!("-C {copy} remote add origin file://{other}"));
+                its.git(&format!("-C {copy} fetch -q --no-tags --depth 1 origin {what}"));
+                its.git(&format!("-C {copy} checkout -q --detach FETCH_HEAD"));
+                if changes {
+                    commits(its, &copy);
+                }
+            });
+            assert_eq!(asks, changes, "{what}");
+        }
     }
 }
 
-/// The clone still has a commit from there that the lead took back later.
+/// It has each branch as it was then, and nobody has to look for these commits where the worktree was.
 #[test]
 fn a_clone_of_the_worktree_goes_with_it() {
     let (its, scratchpad) = finished();
-    let tree = its.tree("feat/x");
-    commits(&its, &tree);
-    its.cloned(&tree, &scratchpad.join("copy"));
-    its.git(&format!("-C {tree} reset -q --hard HEAD~1"));
+    its.begins("w2", "feat/y");
+    its.commit("feat/y");
+    its.cloned(&its.tree("feat/x"), &scratchpad.join("copy"));
+    its.git(&format!("-C {} commit -q --amend --allow-empty -m again", its.tree("feat/y")));
     its.passes("--remove w1").has("w1 feat-x: removed").has(FREED).lacks("stays");
     assert!(!scratchpad.exists());
 }
@@ -447,12 +635,23 @@ fn what_comes_there_at_the_last_moment_stays() {
 /// Each question to git gets no answer once.
 #[test]
 fn whatever_fails_what_is_only_there_stays() {
+    whatever_fails(|its, copy| {
+        its.cloned(&its.main(), Path::new(copy));
+        commits(its, copy);
+    });
+    whatever_fails(|its, copy| {
+        copies(&its.tree("feat/x"), copy);
+        writes(copy, "new");
+    });
+}
+
+fn whatever_fails(does: impl Fn(&Topic, &str)) {
     let mut nth = 0;
     loop {
         nth += 1;
         let (its, scratchpad) = finished();
-        let copy = its.cloned(&its.main(), &scratchpad.join("copy"));
-        its.git(&format!("-C {copy} commit -q --allow-empty -m tried"));
+        let copy = scratchpad.join("copy").to_string_lossy().into_owned();
+        does(&its, &copy);
         let failed = Rc::new(Cell::new(false));
         let (mut at, fails) = (0, failed.clone());
         its.fails_when(move |call| {
@@ -467,7 +666,7 @@ fn whatever_fails_what_is_only_there_stays() {
             break;
         }
     }
-    assert!(nth > 5, "{nth}");
+    assert!(nth > 3, "{nth}");
 }
 
 // --- What leads elsewhere ---
@@ -545,6 +744,28 @@ fn one_that_heel_does_not_know_stays_and_is_named() {
     assert!(scratchpad.exists() && its.prints(ANOTHER).exists());
     its.has_settled();
     its.passes("--remove-done").is("");
+
+    // It went on from the one of Heel's, and has the same folder.
+    let (its, scratchpad) = finished();
+    its.had(ANOTHER, &its.tree("feat/x"), 1);
+    let said = its.passes("--remove w1");
+    said.has(&format!("{} stays: a session that isn't Heel's had it too", scratchpad.display())).has(FREED);
+    said.lacks(&format!("{} {why}", scratchpad.display()));
+    assert!(scratchpad.join("notes.md").exists() && !its.prints(LEAD).exists());
+}
+
+/// It ended a moment after its worktree was gone, and its hook made the folder for its file anew.
+#[test]
+fn what_a_hook_writes_later_keeps_nothing() {
+    let (its, scratchpad) = finished();
+    its.is_open(700, LEAD);
+    its.passes("--remove w1").has("stays: its session still runs");
+    its.state().processes.clear();
+    let late = Path::new(&its.main()).join(".git/worktrees/feat-x/turns/feat-x.json");
+    fs::create_dir_all(late.parent().unwrap()).unwrap();
+    fs::write(&late, notes(LEAD).to_string()).unwrap();
+    its.passes("--remove-done").has(FREED).lacks("stays");
+    assert!(!scratchpad.exists());
 }
 
 /// Somebody went on with a conversation in another topic, or brought one along from elsewhere.
@@ -558,7 +779,9 @@ fn a_conversation_that_is_another_topics_too_keeps_its_folders() {
     assert!(scratchpad.exists() && its.prints(LEAD).exists());
     // That one doesn't take them with it, as it began elsewhere.
     its.git(&format!("-C {} push -q origin HEAD:main", its.tree("feat/y")));
-    its.passes("--remove w2").has("w2 feat-y: removed").has(FREED);
+    let said = its.passes("--remove w2");
+    said.has("w2 feat-y: removed").has(FREED);
+    said.has(&format!("w2 feat-y: {} doesn't go with it: its session began elsewhere", scratchpad.display()));
 
     // Two of them had the same one, and only one goes on.
     let (its, scratchpad) = finished();
@@ -572,7 +795,8 @@ fn a_conversation_that_is_another_topics_too_keeps_its_folders() {
     let its = merged();
     its.has_notes("feat-x", &notes(LEAD));
     let scratchpad = its.had(LEAD, &its.main(), 1);
-    its.passes("--remove w1").has("w1 feat-x: removed").lacks("freed").lacks("stays");
+    let said = its.passes("--remove w1");
+    said.has(&format!("w1 feat-x: {} doesn't go with it: its session began elsewhere", scratchpad.display())).lacks("freed");
     assert!(scratchpad.exists() && its.prints(LEAD).exists());
     its.has_settled();
 }
@@ -602,9 +826,33 @@ fn a_later_round_does_the_rest() {
     assert!(!scratchpad.exists());
     change(&|all| {
         assert_eq!((all.as_array().unwrap().len(), &all[0]["id"]), (1, &json!("w9")));
-        *all = json!("broken");
     });
-    its.fails("--remove-done", 1).has("temp-folders.json");
+}
+
+/// As after a power cut. It's put aside, or no topic could go any more.
+#[test]
+fn a_broken_list_keeps_no_topic() {
+    let breaks = |with: &str| {
+        let file = crate::state().join("temp-folders.json");
+        fs::create_dir_all(crate::state()).unwrap();
+        fs::write(&file, with).unwrap();
+        file.with_extension("json.broken")
+    };
+    for broken in ["", "{}"] {
+        let (its, scratchpad) = finished();
+        let aside = breaks(broken);
+        let said = its.passes("--remove w1");
+        said.has("w1 feat-x: removed").has(FREED);
+        said.has("temp-folders.json.broken now, and the temporary folders that only it knew of stay");
+        assert!(!scratchpad.exists());
+        assert_eq!(fs::read_to_string(aside).unwrap(), broken);
+        its.has_settled();
+    }
+    let (its, _) = finished();
+    its.is_now("w1", "working");
+    breaks("");
+    its.fails("--remove-done", 1).has("temp-folders.json.broken now");
+    its.passes("--remove-done").is("");
 }
 
 /// There is room once the worktree is gone, and the topic has to go for that.

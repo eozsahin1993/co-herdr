@@ -1,6 +1,6 @@
 //! What sweep.sh says.
 
-use super::logic::{Cleared, Did, How, Judged, Lost, More, Only, Reason, Stays, There, Tree, Unknown, Use, Verdict};
+use super::logic::{Cleared, Did, How, Judged, Lost, More, Only, Reason, Stays, Strange, There, Tree, Unknown, Use, Verdict};
 use crate::text::clean;
 
 pub const USAGE: &str =
@@ -193,9 +193,14 @@ pub fn did(tree: &Tree, did: &Did, into: &str) -> String {
                 let talks = all_of(talks.iter().map(|line| clean(line)));
                 format!("\n{} {}: this went with it, and nobody had dealt with it: {talks}", tree.space, tree.label)
             };
-            let strange = strange.iter().map(|folder| {
-                let why = "a session had it that began there, and no agent of Heel's is known to have had that one";
-                format!("\n{} {}: {} stays: {why}", tree.space, tree.label, clean(folder))
+            let strange = strange.iter().map(|(folder, why)| {
+                let why = match why {
+                    Strange::Unknown => {
+                        "stays: a session had it that began there, and no agent of Heel's is known to have had that one"
+                    }
+                    Strange::Elsewhere => "doesn't go with it: its session began elsewhere",
+                };
+                format!("\n{} {}: {} {why}", tree.space, tree.label, clean(folder))
             });
             format!("removed{here}{there}{own}{talks}{}", strange.collect::<String>())
         }

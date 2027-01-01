@@ -10,7 +10,7 @@ mod verdicts;
 use super::logic::{
     call, find, is_free, status_without, turn_of, Call, How, Judged, Lost, More, Only, Reason, There, Tree, Unknown, Use, Verdict,
 };
-use super::logic::{Cleared, Did, Did::Removed, Stays};
+use super::logic::{Cleared, Did, Did::Removed, Stays, Strange};
 use super::view;
 use crate::shared::agent::Agent;
 use crate::shared::turn::since;
@@ -274,12 +274,17 @@ fn it_says_what_became_of_the_temporary_folders() {
             "feat-x: /tmp/a stays: no answer".to_owned(),
         ]
     );
-    let strange =
-        Removed { here: false, there: There::Not, own: vec![], talks: vec![], strange: vec!["/tmp/a".into(), "/tmp/b".into()] };
+    let strange = Removed {
+        here: false,
+        there: There::Not,
+        own: vec![],
+        talks: vec![],
+        strange: vec![("/tmp/a".into(), Strange::Unknown), ("/tmp/b".into(), Strange::Elsewhere)],
+    };
     let why = "stays: a session had it that began there, and no agent of Heel's is known to have had that one";
     assert_eq!(
         view::did(&tree("w1", "feat-x"), &strange, "main"),
-        format!("w1 feat-x: removed\nw1 feat-x: /tmp/a {why}\nw1 feat-x: /tmp/b {why}")
+        format!("w1 feat-x: removed\nw1 feat-x: /tmp/a {why}\nw1 feat-x: /tmp/b doesn't go with it: its session began elsewhere")
     );
 }
 

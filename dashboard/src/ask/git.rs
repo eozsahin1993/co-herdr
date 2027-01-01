@@ -470,8 +470,8 @@ impl At<'_> {
     }
 }
 
-/// The git folder of a repository that somebody made for a while, and that is asked only what would be lost with it. Nothing is written
-/// there, and nothing starts that it's set to start.
+/// The git folder of a repository that is asked only what would be lost with another folder: mostly one that somebody made there for a
+/// while. Nothing is written to it, no hook of it starts, and it gets nothing from its remote: one with only a part of all commits would.
 pub struct Stray<'a>(pub &'a str);
 
 /// A remote of such a one.
@@ -491,20 +491,21 @@ pub struct Change {
 
 impl Stray<'_> {
     fn run(&self, more: &[&str], args: &[&str]) -> Result<String> {
-        const QUIET: [&str; 5] = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
-        super::run_to_its_end("git", &[&["--git-dir", self.0], more, &QUIET, args].concat())
+        super::run_to_its_end("git", &[&["--git-dir", self.0], more, &Self::QUIET, args].concat())
     }
 
+    const QUIET: [&str; 7] =
+        ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never"];
+
     pub fn remotes(&self) -> Result<Vec<Remote>> {
-        let all = self.run(&[], &["config", "--local", "-z", "--get-regexp", r"^(remote\..*\.(url|fetch)|core\.bare)$"]);
+        let all = self.run(&[], &["config", "--local", "-z", "--get-regexp", r"^remote\..*\.(url|fetch)$"]);
         let Some(all) = said_or_no(all)? else { return Ok(vec![]) };
         let all: Vec<(&str, &str)> = all.split('\0').filter_map(|one| one.split_once('\n')).collect();
-        let is_bare = all.contains(&("core.bare", "true"));
         let remote = |(key, address): &(&str, &str)| {
             let fetch = key.strip_suffix(".url")?.to_owned() + ".fetch";
             let to = all.iter().filter(|(key, _)| *key == fetch).filter_map(|(_, what)| Some(what.split_once(':')?.1));
-            // A mirror has them under their own names. In any other one, those are its own.
-            let kept = to.filter(|to| to.starts_with("refs/remotes/") || is_bare).map(pattern).collect();
+            // Under any other name it can be its own too, also in a mirror: somebody can have pushed it there.
+            let kept = to.filter(|to| to.starts_with("refs/remotes/")).map(pattern).collect();
             Some(Remote { address: address.to_string(), kept })
         };
         Ok(all.iter().filter_map(remote).collect())
@@ -537,15 +538,38 @@ impl Stray<'_> {
         self.run(&[], &["cat-file", "-e", &format!("{commit}^{{commit}}")]).is_ok()
     }
 
-    /// What isn't committed in that worktree of it. Not that a file is gone: there is nothing to lose.
-    pub fn uncommitted(&self, worktree: &str) -> Result<Vec<Change>> {
-        let how = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=normal"];
-        let all = self.run(&["--work-tree", worktree], &how)?;
+    /// What isn't committed in that worktree of it. Not that a file is gone: there is nothing to lose. `each`: also every file of a
+    /// folder that is new.
+    pub fn uncommitted(&self, worktree: &str, each: bool) -> Result<Vec<Change>> {
+        let untracked = if each { "--untracked-files=all" } else { "--untracked-files=normal" };
+        let all = self.run(&["--work-tree", worktree], &["status", "--porcelain", "-z", "--no-renames", untracked])?;
         let is_gone = |line: &str| line.bytes().take(2).all(|c| c == b' ' || c == b'D');
         let change = |line: &str| Some(Change { line: line.to_owned(), name: line.get(3..)?.to_owned() });
         let all = all.split_terminator('\0').filter(|line| !is_gone(line));
         all.map(|line| change(line).ok_or_else(|| Failed::new("git status", Why::Odd))).collect()
     }
+}
+
+/// For each of these files, whether the repository has one with just that in it, under any name.
+pub fn has_files(repo: &str, files: &[&str]) -> Result<Vec<bool>> {
+    let odd = |what| Failed::new(what, Why::Odd);
+    if files.iter().any(|file| file.contains('\n')) {
+        return Err(odd("a file with two lines as its name"));
+    }
+    let ask = |input: String, args: &[&str]| -> Result<Vec<String>> {
+        let all = super::run_on(&input, "git", &[&["--git-dir", repo], args].concat())?;
+        let all: Vec<String> = all.lines().map(str::to_owned).collect();
+        if all.len() == files.len() {
+            Ok(all)
+        } else {
+            Err(odd("git"))
+        }
+    };
+    let lines = |all: &[&str]| all.iter().map(|one| format!("{one}\n")).collect();
+    let names = ask(lines(files), &["hash-object", "--no-filters", "--stdin-paths"])?;
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let kinds = ask(lines(&names), &["cat-file", "--batch-check=%(objecttype)"])?;
+    Ok(kinds.iter().map(|kind| kind == "blob").collect())
 }
 
 /// For --glob, which takes a name without a pattern in it for that of a folder.
