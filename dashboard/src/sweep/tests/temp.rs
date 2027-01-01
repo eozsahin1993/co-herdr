@@ -1667,7 +1667,7 @@ fn nobody_is_asked_about_the_packages_of_a_build() {
         fs::write(format!("{git}/info/exclude"), ".build/\n").unwrap();
     }
     type Does = fn(&Topic, &str);
-    let all: [(Does, bool); 7] = [
+    let all: [(Does, bool); 8] = [
         (
             |its, copy| {
                 let tree = its.tree("feat/x");
@@ -1693,6 +1693,18 @@ fn nobody_is_asked_about_the_packages_of_a_build() {
                 its.git(&format!("clone -q file://{other} {one}"));
                 is_from_afar(&other, &one);
                 commits(its, &one);
+            },
+            true,
+        ),
+        // Nor is a part of the clone itself, though it's in a folder of git's that has such a name.
+        (
+            |its, copy| {
+                fs::write(format!("{copy}/.git/info/exclude"), "modules/\n").unwrap();
+                let other = other(its);
+                its.git(&format!("-C {copy} -c protocol.file.allow=always submodule add -q {other} lib"));
+                commits(its, copy);
+                its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
+                commits(its, &format!("{copy}/lib"));
             },
             true,
         ),
