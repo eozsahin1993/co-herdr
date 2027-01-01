@@ -167,4 +167,6 @@ fn without_the_program_there_is_no_line_until_it_is_fetched() {
     fs::rename(home.path("bin/fetch"), &fetch).unwrap();
     assert_eq!(shows(&home, &json!({})), "");
     soon("fetched for the next time", || Path::new(&fetched).exists().then_some(()));
+    // What started sessions in earlier versions took any other answer for the settings.
+    assert_eq!(given(&home, 1, script(&home, &["--settings", "/"]), ""), "");
 }
