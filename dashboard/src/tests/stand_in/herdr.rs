@@ -623,10 +623,9 @@ fn on_pane(files: &mut Files, id: &str, change: impl Fn(&mut Value)) -> Said {
     Said::nothing()
 }
 
-/// The real git, for a shell test. What it says, or what it says went wrong.
+/// The real git. What it says, or what it says went wrong.
 fn git(files: &Files, args: &[&str]) -> Result<String, String> {
-    files.only_in_shell();
-    let done = Command::new("git").args(args).output().map_err(|error| error.to_string())?;
+    let done = files.git().args(args).output().map_err(|error| error.to_string())?;
     let text = |out: &[u8]| String::from_utf8_lossy(out).into_owned();
     if done.status.success() {
         Ok(text(&done.stdout))

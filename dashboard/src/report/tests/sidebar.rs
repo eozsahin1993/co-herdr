@@ -1,5 +1,5 @@
 //! What the report sends for herdr's sidebar, in a made-up world. With the lines that sidebar.sh writes, and over a real
-//! socket, it's in tests/test-sidebar.sh.
+//! socket, it's in dashboard/tests/program/sidebar.rs.
 
 use crate::world::{checks, World, BEGIN};
 use serde_json::{json, Value};

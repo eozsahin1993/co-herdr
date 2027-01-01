@@ -3,8 +3,10 @@
 
 use serde_json::{Deserializer, Value};
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 use std::{env, fs, thread};
 
@@ -13,6 +15,8 @@ pub struct Files {
     folder: Option<PathBuf>,
     texts: HashMap<String, String>,
     lists: HashMap<String, Vec<Value>>,
+    /// For a test in Rust that has repos of its own: the folder that the real git runs in, and its environment.
+    pub git: Option<(PathBuf, BTreeMap<OsString, OsString>)>,
 }
 
 impl Files {
@@ -29,6 +33,16 @@ impl Files {
             self.folder.is_some(),
             "only a shell test may do that: around one in Rust, the home, git and the processes are real"
         );
+    }
+
+    /// The real git: that of a shell test, or for one in Rust with repos of its own one that knows only those.
+    pub fn git(&self) -> Command {
+        let mut git = Command::new("git");
+        match &self.git {
+            Some((folder, environment)) => drop(git.current_dir(folder).env_clear().envs(environment)),
+            None => self.only_in_shell(),
+        }
+        git
     }
 
     /// Whether that process is there. Around a test in Rust they are made up: all are, but for those in `ended`.

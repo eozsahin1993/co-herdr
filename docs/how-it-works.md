@@ -281,7 +281,8 @@ refuses, and about 6 milliseconds per command.
 | Python, JavaScript, Ruby or Perl in the command itself that writes a file | every script in a file: the skills' own, `heel`, `install.sh`; and `herdr` and `gh` |
 
 It reads the command as a shell does, so a brief that only talks about `rm` is no problem. When it can't tell, it lets the
-command through.
+command through. So it does with every command for the seconds after an update in which Heel's program is still being fetched, if the one
+from before doesn't know the guard yet.
 
 **It's a reminder, not a security barrier.** It misses, for one: a script in a file, a program that writes files as part of
 what it does, such as `npm install`, a formatter, `curl -o` or an editor, text piped into a shell or an interpreter, a commit
@@ -303,6 +304,7 @@ Who calls whom, and which files the sessions talk through, is on [a page of its 
 bin/heel                 the command: hands on to the program, which starts a coordinator, or to the scripts beside it
 bin/installed.sh         where Heel's own files are, for all the scripts
 bin/guard.sh             the hook that refuses a coordinator changes
+bin/before.sh            what Claude Code's hooks do while the program isn't there
 bin/starter.sh           what the scripts that are in the program now are links to: it runs that
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above

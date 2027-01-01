@@ -407,6 +407,11 @@ impl Started<'_> {
         let _ = Command::new("bash").args(["-c", r#"kill -TERM -- "$1""#, "_", &whom]).stderr(Stdio::null()).status();
     }
 
+    /// It gets that signal alone: with STOP it doesn't go on, until CONT.
+    pub fn signal(&self, name: &str) {
+        self.of.passes(["kill", &format!("-{name}"), &self.id().to_string()]);
+    }
+
     /// Nothing that it could do about it. What it had said by then.
     pub fn kill(mut self) -> String {
         self.child.kill().expect("it's ours");

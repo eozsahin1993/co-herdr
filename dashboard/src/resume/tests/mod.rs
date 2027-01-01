@@ -1,5 +1,5 @@
 //! `heel resume` in a made-up herdr. With real processes, a real shell and a real terminal, and as what becomes Claude itself, it's in
-//! tests/test-resume.sh.
+//! dashboard/tests/program/resume.rs.
 
 mod panes;
 mod restart;

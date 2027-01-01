@@ -1,5 +1,5 @@
 //! The report in a made-up world: what each row says, from what herdr, git and GitHub answer, and what changes as time
-//! passes. With the real git and in a real terminal it's in tests/test-report.sh.
+//! passes. With the real git it's in git.rs here, and in a real terminal in dashboard/tests/program/report.rs.
 
 use crate::pane::{Around, Screen};
 use crate::report::Report;
@@ -205,7 +205,7 @@ fn the_made_up_git_answers_as_the_real_one() {
     };
     let mut asked = HashSet::new();
     for (args, made_up) in std::mem::take(&mut w.state().git) {
-        // What was committed on a branch is only told from one made up in tests/test-report.sh.
+        // What was committed on a branch is only asked of the real one, in git.rs.
         if args.iter().any(|arg| arg == "reflog") || !asked.insert(args.clone()) {
             continue;
         }
@@ -557,6 +557,22 @@ fn ci_that_leaves_no_file_is_known_by_its_checks() {
 }
 
 #[test]
+fn each_topic_is_one_row_under_the_stage_names() {
+    let mut w = World::new();
+    w.settings("- Merge: me");
+    w.topic("w1", "feat/x", "working");
+    w.topic("w2", "fix/y", "done");
+    w.open("fix/y", 12, checks("SUCCESS"));
+    w.merged("feat/old", 11, json!({"title": "feat: old"}));
+    w.report(113, 22);
+    w.has("2 open · 1 recently merged");
+    assert_eq!(w.out.matches("work    PR      CI      review  merged").count(), 1);
+    assert_eq!(w.row("feat-x"), "▌ ▸ feat-x        working      ◉━━━━━━━○───────○───────○───────○  0m");
+    assert_eq!(w.row("fix-y"), "▌ ✓ fix-y         to check     ●━━━━━━━●━━━━━━━●━━━━━━━◉───────○  0m  #12");
+    w.in_order(&["work    PR", "feat-x", "fix-y", "merged", "#11", "feat: old"]);
+}
+
+#[test]
 fn the_bar_fills_from_left_to_right() {
     let mut w = World::new();
     for (n, end) in ["", "FAILURE", "SUCCESS"].iter().enumerate() {
@@ -899,7 +915,7 @@ fn while_tests_run_the_row_says_so() {
 // --- What stands still, and why ---
 
 // How it stands with the other topic is up to waiting.sh, and what is queued to queue.sh: dashboard/tests/real/waiting.rs
-// and tests/test-queue.sh check those, and tests/test-report.sh that the report goes by them.
+// and dashboard/tests/program/queue.rs check those, and git.rs here that the report goes by them.
 
 #[test]
 fn a_topic_that_waits_for_another_says_for_which() {

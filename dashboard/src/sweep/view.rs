@@ -67,7 +67,7 @@ fn in_use(why: &Use) -> String {
 fn unread(file: &str) -> String {
     format!(
         "nobody knows whether the user wrote to a worker, nor which pull requests it has open, as its file can't be read. Once both are \
-         settled, delete that: {file}"
+         settled, delete that and its marks: {file}*"
     )
 }
 

@@ -21,64 +21,66 @@
 # own still runs or a wake-up is due, or if the topic is on hold.
 # What the agent was told with tell-agent.sh counts as read once it's in a prompt. If it couldn't be typed into its pane, or was lost
 # there, the agent gets it from here: with the next prompt or answer, or at the end of the turn, which goes on with it then.
-# In doubt it does nothing, and the agent goes on without it. It fails only if the program is missing and can't be fetched. It says so
-# once in two minutes. In between it doesn't ask for it again, unless a session begins, and only leaves its marks.
+# In doubt it does nothing, and the agent goes on without it.
 #
-# The program does it: dashboard/src/hook/.
+# The program does it: dashboard/src/hook/. While it isn't there, as after a `git pull` that changed it, the one from before does. If none
+# can, this leaves a mark wherever something should have been written down, and waits some seconds for the program, which writes it down as of
+# then. If it doesn't come, the mark stays: nobody knows, and no merge goes by what was there before. The program goes on from there as if
+# the user had just written. And this fails, so that the user sees why, once for each try to get it.
 set -euo pipefail
 # Nothing ends it halfway, as when the session ends. The program sees to that itself as soon as it runs.
 [[ ${1:-} == begun ]] || trap '' HUP INT TERM
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dashboard/binary.sh
 source "$here/../../dashboard/binary.sh"
+if [[ -x $program ]]; then run_program hook "$@"; fi
 
-# Without the program, as after a `git pull` that changed it, nobody can write down what the user says until it's fetched. That takes a
-# while and can fail, and a merge goes by it. So first of all that leaves a mark: nobody knows. The program goes on from there as if the
-# user had just written. Anything else that it would have written down leaves one only if the program can't be had, or this is ended before.
-if [[ ! -x $program && ${1:-} != begun ]]; then
-  input=$(cat)
-  # As in dashboard/src/ask/turns.rs: a file beside it, for which it needs no lock. If that can't be either, as on a full disk, it's emptied.
-  unknown() (
-    [[ -n ${TURN_FILE:-} && ( -z ${HEEL_ONLY_IN:-} || $TURN_FILE == "$HEEL_ONLY_IN"/* ) ]] || exit 0
-    umask 077; mkdir -p "${TURN_FILE%/*}" 2>/dev/null || true
-    { mktemp "$TURN_FILE.unknown.XXXXXX" >/dev/null && : >>"$TURN_FILE"; } 2>/dev/null || { : >"$TURN_FILE"; } 2>/dev/null || true
-  )
-  what=$(jq -r 'if .agent_id or .hook_event_name == "SubagentStop" or (.hook_event_name == "PostToolUse" and .tool_name != "AskUserQuestion")
-      or (.hook_event_name == "SessionEnd" and .reason != "prompt_input_exit") then "nothing"
-    elif (.hook_event_name == "UserPromptSubmit" and (.prompt | test("^\\s*<task-notification") | not)) or .tool_name == "AskUserQuestion" or .source == "clear" then "word"
-    else "turn" end' <<<"$input" 2>/dev/null) || what=""
-  case $what in nothing|turn) ;; *) unknown ;; esac
-  failed() { [[ $what != turn ]] || unknown; }
-  # The download can take longer than Claude Code waits. So it runs in the background, as bash hears a signal only between two commands,
-  # and in a group of its own (set -m), so that all of it can be ended. If the program runs by then, it finishes in a moment, and what it
-  # asks isn't ended before that: without an answer it would write down something else.
-  # shellcheck disable=SC2329  # the trap calls it
-  ends() {
-    trap '' HUP INT TERM
-    pid=${pid:-${!:-}}  # it may have just begun
-    if [[ -n $pid ]]; then
-      kill "$pid" 2>/dev/null || true
-      local how=0; wait "$pid" 2>/dev/null || how=$?
-      kill -- "-$pid" 2>/dev/null || true
-      [[ $how -ne 0 ]] || exit 0
-    fi
-    failed
-    exit 1
-  }
-  pid=""; trap ends HUP INT TERM
-  set -m
-  ( # A review comes first, as with the program: if that is missing, an earlier ok must not count any more.
-    answer=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || answer=""
-    if [[ -n $answer ]]; then
-      [[ $(jq -r .decision <<<"$answer" 2>/dev/null) == block ]] || failed  # if it sends a reviewer back, the turn goes on
-      printf '%s\n' "$answer"; exit 0
-    fi
-    # Not as a session begins, which is only once: one that a restart has cut off would never go on.
-    if [[ $input != *'"SessionStart"'* ]] && fetch_failed; then failed; exit 0; fi
-    run_program hook "$@" <<<"$input" ) & pid=$!
-  set +m
-  wait "$pid" && exit 0 || status=$?
-  failed
-  exit "$status"
+input=$(cat)
+# shellcheck source=bin/before.sh
+source "$here/../../bin/before.sh"
+fetches() { if [[ $input == *'"SessionStart"'* ]]; then fetch_again; else fetch_later; fi; }
+# shellcheck disable=SC2329  # from_before calls it
+does() { "$1" hook <<<"$input" 2>/dev/null; }
+# begins: the same beside a session that has just begun. With 2 it wakes that, and says why: any other fault is of one that doesn't know how.
+# shellcheck disable=SC2329
+begins() { how=0; said=$("$1" hook begun <<<"$input" 2>&1) || how=$?; [[ $how == [02] ]]; }
+
+if [[ ${1:-} == begun ]]; then
+  # It comes only once, and has the time to get the new one. For a coordinator it has to: that comes back with `heel resume`.
+  if [[ -z ${TURN_FILE:-} ]] || ! from_before begins; then run_program hook begun <<<"$input"; fi
+  fetches
+  if [[ -n $said ]]; then printf '%s\n' "$said" >&2; fi
+  exit "$how"
 fi
-run_program hook "$@"
+if from_before does; then fetches; exit 0; fi
+
+# unknown: leaves the mark, as in dashboard/src/ask/turns.rs: a file beside it, for which it needs no lock, and which says that this process
+# waits. If that can't be either, as on a full disk, its file is emptied. Fails if there is nothing to write down.
+unknown() {
+  [[ -n ${TURN_FILE:-} && ( -z ${HEEL_ONLY_IN:-} || $TURN_FILE == "$HEEL_ONLY_IN"/* ) ]] || return 1
+  [[ $(jq '(.agent_id or .hook_event_name == "SubagentStop" or (.hook_event_name == "PostToolUse" and .tool_name != "AskUserQuestion")
+    or (.hook_event_name == "SessionEnd" and .reason != "prompt_input_exit"))' <<<"$input" 2>/dev/null) != true ]] || return 1
+  mark=$({ umask 077; mkdir -p "${TURN_FILE%/*}" || true; mktemp "$TURN_FILE.unknown.waits-$$.XXXXXX"; } 2>/dev/null) \
+    || { mark=""; : >"$TURN_FILE"; } 2>/dev/null || true
+}
+# First of all the mark, as anything can end this from here on. The program writes that down as of then, and takes the mark away.
+if unknown; then
+  fetches
+  if comes; then run_program hook ${mark:+waited "${mark##*.unknown.}"} <<<"$input"; fi
+else
+  # Only a review can have ended.
+  fetches
+  said=$("$here/../heel-review/hook.sh" <<<"$input" 2>/dev/null) || said=""
+  if [[ -n $said ]]; then printf '%s\n' "$said"; exit 0; fi
+fi
+if [[ -x $program ]] || grep -qx said "$program_dir/bin/tried" 2>/dev/null; then exit 0; fi
+if { echo said >>"$program_dir/bin/tried"; } 2>/dev/null; then
+  # It isn't to count for longer than that it failed: in between each event would wait for nothing.
+  touch -r "$program_dir/bin/failed" "$program_dir/bin/tried" 2>/dev/null || true
+else
+  # Nothing can be noted there, so it goes by the marks: one from before this says that the user has read it.
+  marks=("${TURN_FILE:-}".unknown.*)
+  if [[ ${#marks[@]} -gt 1 ]]; then exit 0; fi
+fi
+echo "Heel: its program is missing, so nobody knows what happens in this session. This gets it, or says why it can't: $program_dir/fetch.sh" >&2
+exit 1

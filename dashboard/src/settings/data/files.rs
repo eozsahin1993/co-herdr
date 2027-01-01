@@ -275,6 +275,31 @@ impl Files {
         clear(Ok(true))
     }
 
+    /// Take a file away that this one has made, if it's still what `before` says, and else leave it. A link to it stays.
+    fn take_back(&self, name: &str, before: &str) -> Result<()> {
+        let to = target_of(name)?;
+        let _calm = Calm::new();
+        let is = |name: &str| fs::read(path(name)).is_ok_and(|now| text(&now) == before);
+        self.others(name, true);
+        if !is(&to) {
+            return Ok(());
+        }
+        self.others(name, false);
+        // First it's only moved: someone may have written there since the look, or have put another file there.
+        let old = format!("{to}.new-{}.old", std::process::id());
+        fs::rename(path(&to), path(&old)).map_err(|_| format!("couldn't take {to} away"))?;
+        if !is(&old) {
+            // Never over one that is there again. Some disks know no second names: there it's moved.
+            let back = fs::hard_link(path(&old), path(&to));
+            let is_moved = || fs::rename(path(&old), path(&to)).is_ok();
+            if back.is_err_and(|error| error.kind() == ErrorKind::AlreadyExists || !is_moved()) {
+                return Err(format!("couldn't put {to} back as it was: that is in {old}"));
+            }
+        }
+        let _ = fs::remove_file(path(&old));
+        Ok(())
+    }
+
     /// Write it to `half`, a new file that anyone may read or write who may do so with `to`.
     fn fill(&self, to: &str, half: &str, content: &str, is_there: bool) -> std::io::Result<()> {
         if is_there {
@@ -395,6 +420,12 @@ impl Files {
                 did += &format!("; {same} of its settings are the same for all projects, and only there now");
             }
             return Ok(Some(format!("{did}. As it was: {backup}")));
+        }
+        // All of it is still in that file, and would be in the notes twice after the next time.
+        match (mine, base) {
+            (Some(mine), Some(base)) => drop(self.put(&self.notes, &base, Some(&mine))?),
+            (Some(mine), None) => self.take_back(&self.notes, &mine)?,
+            (None, _) => {}
         }
         Err(format!("{own} keeps changing, so it wasn't tidied up"))
     }
