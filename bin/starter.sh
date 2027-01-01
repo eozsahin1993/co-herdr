@@ -10,7 +10,7 @@ command=${name%.sh}
 case $name in
   start.sh) command=start-coordinator ;;
   open.sh) command=layout ;;
-  sweep-loop.sh) command=$name ;;
+  settings.sh|sweep-loop.sh) command=$name ;;
 esac
 [[ $at != */* ]] || here=${at%/*}
 leads=$(readlink "$at") || { echo "$at has to be a link to bin/starter.sh of Heel's clone, and it's a file of its own" >&2; exit 1; }

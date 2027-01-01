@@ -1,10 +1,48 @@
-//! The settings: which are in force, the table to change them in, and the commands of skills/heel-settings/settings.sh, which
-//! hands them on to `heel settings.sh <folder of the settings> …`. The panes use them without starting anything.
+//! The settings: which are in force, the table to change them in, and `heel settings.sh <words>...`, for
+//! skills/heel-settings/settings.sh. The panes use them without starting anything.
 //!
 //! data/ has their files and the agents they are for, who reads and writes them for a command or for the table, and how
 //! settings.sh prints and ends. logic/ has what there is to set, what a file says, which value is in force, what becomes of a
-//! change, which commands there are and what each says, and what a key does in the table. view/ has the table as it's drawn, and the words of settings.sh. dashboard/settings-program.sh goes
-//! by this folder.
+//! change, which commands there are and what each says, and what a key does in the table. view/ has the table as it's drawn, and the
+//! words of settings.sh. Nobody else knows the rules. Where the settings can't be read, it fails and says so: nobody may take one for its
+//! default then.
+//!
+//! settings.sh shows and changes the coordinator's settings: one line per setting, "- Key: value".
+//!
+//!     settings.sh show                 all of it: each setting in force, the user's rules and "Next up"
+//!     settings.sh show --chat          only the settings and the rules, in plain words, for the user to read in the chat
+//!     settings.sh show --terminal      the same as an aligned table: what `heel settings` prints
+//!     settings.sh line [--rules]       what decides about reviews and merges, in one line, with the rules below it: other scripts print that
+//!     settings.sh get <Key>            a setting's value in force
+//!     settings.sh set <Key> <value>    set it for this project alone
+//!     settings.sh remove <Key>         take this project's own one out: the shared one counts again
+//!     settings.sh add '<line>'         add a rule of the user's own, for this project. Not an idea or a question, unless: add --rule '<line>'
+//!     settings.sh remove '<line>'      take a rule out again
+//!     settings.sh --shared set|remove|add ...    the same, for all projects
+//!     settings.sh next                 this project's "Next up" list: ideas and open questions, numbered
+//!     settings.sh next add '<item>'    put one on it
+//!     settings.sh next remove <n>      take number n off it
+//!     settings.sh files                where the settings are: the shared file, then this project's
+//!     settings.sh tidy [--dry-run]     move an older file's rules and "Next up" to where they are now
+//!     settings.sh check <Key> <value>  whether it can be set to that: what is wrong with it, or what to know about it
+//!     settings.sh carry [--dry-run]    in all files: write down for leads what an older Worker model says for them too
+//!
+//! What the table of `heel settings` does, for its tests, also with --shared for the second:
+//!     settings.sh table                all that it shows, in lines with tabs: view/print.rs
+//!     settings.sh pick <Key> <value>   as set, but what counts without a line of its own gets none. Prints only what to know about it
+//!     settings.sh back <Key> …         undoes that: `back` in logic/change.rs
+//!     settings.sh now <Role> [<model>] what that role's agent runs as now, with that model or with none of its own: model, tab, effort
+//!
+//! The project is the repo you run it in (by its main checkout's folder name),
+//! or the folder itself outside a repo. --project <name> picks one instead. Without it, in / and in a folder that is gone, what is
+//! only a project's fails, and the rest is what counts for all projects, which it says.
+//! --here: this folder is a project, even outside a repo and without any settings yet.
+//!
+//! The files, in ~/.config/heel (installed.rs):
+//!     settings.md                      for all projects: settings, and the user's rules
+//!     projects/<project>.md            the settings of one project, where it differs
+//!     projects/notes/<project>.md      its rules and its "Next up" list
+//!     backup/                          files as they were before `tidy` or `carry` changed them
 
 pub mod data;
 pub mod logic;
@@ -26,11 +64,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 /// settings.sh itself.
-pub fn script(folder: &str, words: &[&str]) -> ! {
-    let (told, wrong) = data::editor::called(&Place::new(folder, false), words);
+pub fn script(words: &[&str]) -> ! {
+    let (told, wrong) = data::editor::called(&Place::new(crate::data(), false), words);
     let bold = data::script::is_for_a_terminal();
     let lines = told.iter().map(|told| (told.is_warning(), view::print::text(told, bold)));
-    data::script::end(lines, wrong)
+    data::script::end(lines, wrong, view::print::USAGE)
 }
 
 /// The value in force in the project that this runs in, for a script that has moved. None if it can't be read: what the user has set

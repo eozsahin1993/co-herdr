@@ -15,17 +15,12 @@
 set -euo pipefail
 # shellcheck source=dashboard/binary.sh
 source "$(dirname "$0")/binary.sh"
-# shellcheck source=dashboard/settings-program.sh
-source "$(dirname "$0")/settings-program.sh"
 
-# Those of earlier versions go: a pane that still runs one keeps it.
+# Those of earlier versions go: a pane that still runs one keeps it. Until January 2027 the settings had a link of their own to it.
 clear_others() {
   local old
   for old in "$program_dir"/bin/heel-* "$program_dir"/bin/settings-*; do
-    [[ $old != "$program" && $old != "$settings_program" ]] || continue
-    # A link that another process is just making (link_settings).
-    if [[ $old =~ /settings-[0-9a-f]+\.([0-9]+)$ ]] && kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then continue; fi
-    rm -f "$old"
+    [[ $old == "$program" ]] || rm -f "$old"
   done
 }
 releases=${HEEL_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/download}
@@ -34,11 +29,10 @@ if [[ ${1:-} == --newest ]]; then
   [[ $program_key =~ ^[0-9a-f]{12}$ ]] || { echo "missing  Heel's newest program: GitHub couldn't be asked which one that is" >&2; exit 1; }
   program="$program_dir/bin/heel-$program_key"
   # It's not this checkout's, so nothing else has to do with it.
-  link_settings() { :; }
   clear_others() { :; }
 fi
 if [[ -x $program ]]; then
-  if [[ ${1:-} != --dry-run ]]; then link_settings && clear_others || true; fi
+  if [[ ${1:-} != --dry-run ]]; then clear_others || true; fi  # the clone may be one that this user can only read
   echo "ok       $program"; exit 0
 fi
 from="$releases/panes-$program_key"
@@ -117,7 +111,6 @@ chmod 755 "$temp/$name"
 "$temp/$name" theme >/dev/null 2>&1 || fail "the ready-made one doesn't run on this machine" "$build" 3
 
 mv -f "$temp/$name" "$program"  # into its place at once
-link_settings
 clear_others
 rm -f "$program_dir/bin/failed"
 echo "installed $program"

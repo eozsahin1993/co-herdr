@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034  # what it sets is for the script that sources it
 # Sourced: where Heel's program is, in $program. It draws the panes, and does what has moved into it from the scripts. It's written
 # in Rust, in src/ here and in agents/, and ready-made for each machine: fetch.sh gets it, and build.sh builds it. It reads and
-# changes the settings too: for that, see settings-program.sh.
+# changes the settings too.
 #
 # Its name has a checksum of its sources, all but the tests (sources.sh). So a clone only ever runs the program that belongs to
 # it, whatever commit it's at, and after a `git pull` that changed the sources it gets the new one. Only Claude Code's hooks, which can't

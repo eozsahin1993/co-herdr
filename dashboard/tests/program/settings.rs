@@ -1,5 +1,4 @@
-//! `heel settings.sh <folder> …`, as skills/heel-settings/settings.sh calls it: what its process, its folder and its output have to do
-//! with it. All else about settings is in src/settings/tests/.
+//! `heel settings.sh …`, as skills/heel-settings/settings.sh calls it: what its process, its folder and its output have to do with it. All else about settings is in src/settings/tests/.
 
 use crate::home::{runs, soon, Home, Said};
 use std::fs;
@@ -9,8 +8,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 pub fn settings(home: &Home, words: &[&str]) -> Command {
-    let data = home.path("home/.config/heel");
-    home.heel(&[&["settings.sh", data.to_str().unwrap()], words].concat())
+    home.heel(&[&["settings.sh"], words].concat())
 }
 
 #[track_caller]
@@ -116,7 +114,6 @@ fn a_worktree_shares_its_repos_settings() {
 #[test]
 fn wrong_calls_print_the_usage() {
     let home = Home::new();
-    home.clones_heel(); // it's at the top of that script
     for call in [&[][..], &["get"], &["set", "Review"], &["set", "Bad:Key", "x"], &["remove"], &["--shared", "next"]] {
         fails(&home, 2, call);
     }

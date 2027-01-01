@@ -357,6 +357,3 @@ Without it no setting can be read, so no coordinator, lead or worker starts and 
 defaults. So `settings.sh` gets the program itself when it isn't there, and `heel update` gets the new version's before it
 changes anything. On `main` it takes the newest commit that has one, so in the minutes after a merge the one before. It never goes
 back: whoever works on Heel and gets a commit with git has exactly that, and builds its program with `dashboard/build.sh`.
-
-After a `git pull` that changed the panes alone, the settings are read with the program from before until the new one is
-there: `dashboard/bin/settings-<checksum>` is a link to it, by a checksum of only the sources that know the settings.

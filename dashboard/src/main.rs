@@ -48,8 +48,7 @@
 //!     heel uninstall <clone> <words>...         takes away what an install put in place: `heel uninstall`
 //!     heel get <folder> <clone> <words>...      gets Heel and what it needs, for get.sh: with a folder for temporary files, and the
 //!                                               clone that get.sh is in, if any
-//!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
-//!                                               settings in that folder
+//!     heel settings.sh <words>...               shows and changes the settings, for skills/heel-settings/settings.sh
 //!
 //! The first four are about the folder that they run in, or the coordinator whose workspace this is. --no-repo is for a coordinator
 //! without a code repository. --once prints one frame and ends. --chat prints the same as a short Markdown list, to post in a chat and
@@ -196,9 +195,7 @@ fn main() {
     let args: Vec<String> = env::args_os().skip(1).map(|word| settings::logic::lines::text(word.as_bytes())).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words[..] {
-        // This call stays as it is: after a change of the panes alone, settings.sh still makes it to the program from before.
-        // See dashboard/settings-program.sh.
-        ["settings.sh", data, ref words @ ..] => settings::script(data, words),
+        ["settings.sh", ref words @ ..] => settings::script(words),
         ["report" | "usage" | "settings", ..] => show::run(&words),
         ["show", ref words @ ..] => show::run(words),
         ["bar"] => print(&usage::bar()),

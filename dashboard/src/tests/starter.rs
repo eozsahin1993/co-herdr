@@ -21,6 +21,7 @@ const OLD_PATHS: &[&str] = &[
     "skills/heel-kickoff/start-worker.sh",
     "skills/heel-review/review.sh",
     "skills/heel-review/reviewing.sh",
+    "skills/heel-settings/settings.sh",
     "skills/heel-watch/answer.sh",
     "skills/heel-watch/handover.sh",
     "skills/heel-watch/listen.sh",
@@ -36,7 +37,12 @@ const OLD_PATHS: &[&str] = &[
 ];
 
 /// Those whose command isn't called as they are.
-const OTHERS: &[(&str, &str)] = &[("open.sh", "layout"), ("start.sh", "start-coordinator"), ("sweep-loop.sh", "sweep-loop.sh")];
+const OTHERS: &[(&str, &str)] = &[
+    ("open.sh", "layout"),
+    ("settings.sh", "settings.sh"),
+    ("start.sh", "start-coordinator"),
+    ("sweep-loop.sh", "sweep-loop.sh"),
+];
 
 /// Whether all of that usage, and no more, is a part of its own in what is written at the top of a command's mod.rs. Its examples are
 /// two columns further in there.
@@ -66,15 +72,13 @@ impl Clone {
         for folder in ["bin", "agents", "skills/heel-watch", "dashboard/src", "published"] {
             fs::create_dir_all(clone.0.join(folder)).unwrap();
         }
-        let shell = ["binary.sh", "fetch.sh", "settings-program.sh", "sources.sh"].map(|name| format!("dashboard/{name}"));
+        let shell = ["binary.sh", "fetch.sh", "sources.sh"].map(|name| format!("dashboard/{name}"));
         for file in shell.iter().map(String::as_str).chain(["bin/starter.sh"]) {
             fs::copy(repo().join(file), clone.0.join(file)).unwrap();
         }
         for source in ["agents/a.rs", "dashboard/src/main.rs", "dashboard/Cargo.toml", "dashboard/Cargo.lock"] {
             fs::write(clone.0.join(source), source).unwrap();
         }
-        fs::create_dir_all(clone.0.join("dashboard/src/settings")).unwrap();
-        fs::write(clone.0.join("dashboard/src/settings/mod.rs"), "").unwrap();
         symlink("../../bin/starter.sh", clone.0.join("skills/heel-watch/topic.sh")).unwrap();
         symlink("../bin/starter.sh", clone.0.join("dashboard/show.sh")).unwrap();
         clone
