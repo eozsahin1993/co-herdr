@@ -241,6 +241,24 @@ mod tests {
         assert_eq!((then, words_of(&BTreeSet::new())), (None, Some(vec![])));
     }
 
+    /// On Linux, each of this user's with what it says of itself to all.
+    fn who_lets_nobody_look() -> String {
+        let mut all = String::new();
+        for process in fs::read_dir("/proc").into_iter().flatten().flatten().map(|one| one.path()) {
+            let is_mine = || Some(fs::metadata(&process).ok()?.uid() == fs::metadata("/proc/self/status").ok()?.uid());
+            let is_process = process.join("stat").exists() && !process.ends_with("self") && !process.ends_with("thread-self");
+            if let (true, Some(true), Err(error)) = (is_process, is_mine(), open_by(&process)) {
+                let its = |name: &str| fs::read_to_string(process.join(name)).unwrap_or_default().replace('\0', " ");
+                let status = its("status");
+                let says = status
+                    .lines()
+                    .filter(|line| ["Name:", "State:", "Uid:", "CapPrm:"].iter().any(|name| line.starts_with(name)));
+                all += &format!("{error}: {} {}\n", its("cmdline"), says.collect::<Vec<_>>().join(" "));
+            }
+        }
+        all
+    }
+
     /// With the real lsof, or the files of a Linux.
     #[test]
     fn what_a_process_has_as_its_folder_or_has_open_is_known() {
@@ -254,7 +272,7 @@ mod tests {
         let mut both = [sleeps(&folder.join("at"), Stdio::null()), sleeps(Path::new("/"), file.into())];
         let open = || {
             // On a full machine one can take long to end.
-            let all = (0..20).find_map(|_| open_files()).unwrap();
+            let all = (0..20).find_map(|_| open_files()).unwrap_or_else(|| panic!("{}", who_lets_nobody_look()));
             ["at", "has/file", "none"].map(|one| all.iter().any(|open| Path::new(open) == folder.join(one)))
         };
         let meanwhile = open();
