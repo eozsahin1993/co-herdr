@@ -85,11 +85,12 @@ impl Mark {
     }
 
     /// Whether the hook that left it is still there, and will write it down itself: hook.sh names itself in it, and goes on as this program.
-    /// Claude Code ends each after 20 seconds.
+    /// Claude Code ends each after 20 seconds. Not one from a time to come, by more than `written` adds: the clock was set back, and nobody
+    /// can tell what was first.
     fn waits(&self) -> bool {
         let name = self.path.as_os_str().to_string_lossy();
         let pid = name.rsplit_once(".unknown.waits-").and_then(|(_, by)| by.split('.').next()?.parse().ok());
-        (now() - self.at).abs() < 30.0 && pid.and_then(number).is_some_and(runs)
+        (-1.0..30.0).contains(&(now() - self.at)) && pid.and_then(number).is_some_and(runs)
     }
 }
 
@@ -108,12 +109,12 @@ impl Since {
         Since { at: now(), mark: None }
     }
 
-    /// Given what the name of its mark ends with.
+    /// Given what the name of its mark ends with. It's never from a time to come, if the clock was set back: what the user writes next is later.
     pub fn mark(file: &Path, end: &str) -> Self {
         let mut mark = file.as_os_str().to_owned();
         mark.push(format!("{MARK}{end}"));
         let mark = PathBuf::from(mark);
-        Since { at: written(&mark).unwrap_or_else(now), mark: Some(mark) }
+        Since { at: written(&mark).unwrap_or_else(now).min(now()), mark: Some(mark) }
     }
 
     fn is(&self, mark: &Mark) -> bool {
@@ -756,7 +757,7 @@ mod tests {
         let unknown = |branches: &str, lead: &str, agent: &str, file: &str| {
             let file = git.join(file).join(format!("turns/{agent}.json"));
             let when = fs::metadata(&file).unwrap().modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_secs() as f64;
-            let said = format!("nobody knows whether the user wrote to {agent}, as what its hook wrote down can't be read: ");
+            let said = format!("nobody knows whether the user wrote to {agent}, as what its hook had to write down is missing or can't be read: ");
             line(branches, lead, agent, when, said + &file.to_string_lossy())
         };
         let (feat, there) = ("feat/x feat/three feat/two", "worktrees/feat-x");
@@ -1077,10 +1078,11 @@ mod tests {
         let mut gone = Command::new("true").spawn().unwrap();
         gone.wait().unwrap();
         let (here, gone) = (process::id(), gone.id());
-        for (by, ago, stays) in [(here, 0, true), (here, 40, false), (gone, 0, false), (0, 0, false)] {
+        for (by, ago, stays) in [(here, 0, true), (here, 40, false), (here, -10, false), (gone, 0, false), (0, 0, false)] {
             change(&file, |record| record.ordered = Some(5.0)).unwrap();
             let mark = folder.0.join(format!("turns/feat-x.json.unknown.waits-{by}.a"));
-            fs::File::create(&mark).unwrap().set_modified(SystemTime::now() - Duration::from_secs(ago)).unwrap();
+            let at = UNIX_EPOCH + Duration::from_secs_f64(now() - f64::from(ago));
+            fs::File::create(&mark).unwrap().set_modified(at).unwrap();
             // What is changed meanwhile comes before it, and counts.
             let before = now() - 1.0;
             let waits = |at: f64| {
