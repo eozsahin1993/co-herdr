@@ -96,6 +96,13 @@ fn passes(home: &Home, command: &mut Command) -> Said {
     ends(home, command, 0)
 }
 
+/// All that it says, where it goes wrong too.
+#[track_caller]
+fn says(home: &Home, command: &mut Command) -> String {
+    let said = passes(home, command);
+    [said.out, said.words].concat()
+}
+
 #[track_caller]
 fn ends(home: &Home, command: &mut Command, status: i32) -> Said {
     let said = home.ends(command);
@@ -152,11 +159,16 @@ fn beside(mut command: Command) -> Beside {
 
 impl Beside {
     /// What it said, once it has ended.
-    fn said(mut self) -> String {
+    fn said(self) -> String {
+        self.ends().0
+    }
+
+    /// With whether it went well.
+    fn ends(mut self) -> (String, bool) {
         let mut said = String::new();
         self.0.stdout.take().unwrap().read_to_string(&mut said).unwrap();
         self.0.stderr.take().unwrap().read_to_string(&mut said).unwrap();
-        said
+        (said, self.0.wait().unwrap().success())
     }
 
     fn has_ended(&mut self) -> bool {
@@ -210,10 +222,11 @@ fn a_new_limit_says_what_can_start() {
         passes(&home, &mut starts(&home, branch));
     }
     let set = |words: &[&str]| passes(&home, &mut settings(&home, words));
+    let picks = |limit: &str| says(&home, &mut settings(&home, &["pick", "Workers", limit]));
     set(&["set", "Busy at once", "3"]).has("start fix/x").has("start fix/y").lacks("fix/z");
     set(&["set", "Workers", "1"]).lacks("start fix");
-    assert_eq!(set(&["pick", "Workers", "2"]).out, "fix/x can start now: tell the coordinator");
-    assert_eq!(set(&["pick", "Workers", "no limit"]).out, "fix/x and 2 more can start now: tell the coordinator");
+    assert_eq!(picks("2"), "fix/x can start now: tell the coordinator");
+    assert_eq!(picks("no limit"), "fix/x and 2 more can start now: tell the coordinator");
     set(&["set", "Workers", "1"]);
     set(&["--shared", "set", "Workers", "9"]).lacks("start fix");
     set(&["remove", "Workers"]).has("start fix/z");
@@ -229,6 +242,8 @@ fn a_lead_that_is_gone_says_what_can_start() {
     passes(&home, &mut starts(&home, "fix/x"));
     home.tree("web-coord");
     home.goes_to("worktrees/web-coord");
+    // That lead's folder is gone too, or at least no repository any more.
+    home.changes("agents", |all| all[0]["cwd"] = json!(home.path("")));
     let agents = home.text_of("fake/agents");
     // It's gone while this waits for its turn to end.
     let gone =
@@ -295,7 +310,7 @@ fn a_start_that_is_killed_is_not_lost() {
         has_begun(&home);
         // While it runs, nobody else starts it, and it has a place.
         passes(&home, &mut queue(&home, &[])).has("it's being started now");
-        assert_eq!(passes(&home, &mut queue(&home, &["--next"])).out, "");
+        assert_eq!(says(&home, &mut queue(&home, &["--next"])), "");
         ends(&home, &mut start(&home, "fix/x", &[]), 1).has("fix/x is being started already");
         passes(&home, &mut starts(&home, "fix/y")).has("queued fix/y");
         // SAFETY: this test started it, and has not waited for it yet.
@@ -348,8 +363,7 @@ fn the_queue_is_this_repositorys_alone() {
     is(&home, "feat-a", "idle");
     home.git(&format!("clone -q {} {}", home.path("origin.git").display(), home.path("other/app").display()));
     home.goes_to("other/app");
-    let said = passes(&home, &mut queue(&home, &[]));
-    assert_eq!([said.out, said.words].concat(), "");
+    assert_eq!(says(&home, &mut queue(&home, &[])), "");
     passes(&home, &mut home.heel(&["quiet"])).lacks("fix/x");
     passes(&home, &mut start(&home, "fix/x", &["--brief", &brief(&home, "other")])).has("lead fix-x");
     let its = home.git(&format!("-C {} rev-parse --path-format=absolute --git-common-dir", tree(&home, "fix-x").display()));
@@ -381,7 +395,6 @@ fn the_queue_gets_a_name_of_its_own() {
         "git",
         &format!("#!/bin/sh\ncase \"$*\" in *\"--replace-all coord.queue\"*) exit 1 ;; esac\nexec '{git}' \"$@\"\n"),
     );
-    home.write("fake/calls", "");
     ends(&home, &mut starts(&home, "fix/y"), 1).has("can't keep fix/y in the queue. Nothing was started");
     assert_eq!(home.git("status --porcelain"), "");
     assert!(!home.text_of("fake/calls").contains("agent start"));
@@ -432,7 +445,7 @@ fi
 exec /bin/ln "$@"
 "#;
     home.has_command("ln", ln);
-    let script = r#"source "$1"; data="$HOME/.config/heel"; die() { echo "$*"; exit 1; }
+    let script = r#"set -uo pipefail; source "$1"; data="$HOME/.config/heel"; die() { echo "$*"; exit 1; }
         locked "$(basename "$LOCK" .lock)" rm "${LOCK%.lock}.json""#;
     let mut takes = home.command("bash");
     takes.args(["-c", script, "_", concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/lock.sh")]);
@@ -443,7 +456,7 @@ exec /bin/ln "$@"
     assert_eq!(fs::read_link(&lock).unwrap().to_str().unwrap(), mine);
     assert_eq!(queued(&home), ["fix/x"]);
     fs::remove_file(&lock).unwrap();
-    assert_eq!(takes.said(), "");
+    assert_eq!(takes.ends(), (String::new(), true));
     assert_eq!(queued(&home), Vec::<String>::new());
     assert_eq!(locks(&home), Vec::<String>::new());
 }
@@ -455,6 +468,15 @@ fn wrong_calls_print_the_usage() {
     ends(&home, &mut queue(&home, &["drop"]), 2).has("queue.sh drop <branch>");
     let said = ends(&home, &mut queue(&home, &["drop", "fix/x"]), 1);
     assert_eq!([said.out, said.words].concat(), "queue.sh: fix/x isn't queued");
+    // Its script gives it all words, and its status.
+    let script = |words: &[&str]| {
+        let mut script = home.command(home.path("heel/skills/heel-kickoff/queue.sh"));
+        script.args(words);
+        script
+    };
+    ends(&home, &mut script(&["drop"]), 2).has("queue.sh drop <branch>");
+    ends(&home, &mut script(&["drop", "fix/x"]), 1).has("queue.sh: fix/x isn't queued");
+    assert_eq!(says(&home, &mut script(&[])), "");
     // As git says it, outside of any repository.
     home.goes_to("home");
     ends(&home, &mut queue(&home, &[]), 128).has("not a git repository");
@@ -467,9 +489,9 @@ fn what_can_start_is_said_after_a_change() {
     for branch in ["fix/x", "fix/y"] {
         passes(&home, &mut starts(&home, branch));
     }
-    assert_eq!(passes(&home, &mut queue(&home, &["first", "fix/y"])).out, "fix/y goes first");
+    assert_eq!(says(&home, &mut queue(&home, &["first", "fix/y"])).trim_end(), "fix/y goes first");
     is(&home, "feat-a", "idle");
-    let said = passes(&home, &mut queue(&home, &["drop", "fix/y"])).out;
+    let said = says(&home, &mut queue(&home, &["drop", "fix/y"]));
     let lines: Vec<&str> = said.lines().collect();
     assert_eq!((lines.len(), lines[0]), (2, "fix/y isn't queued any more"));
     assert!(lines[1].contains("start fix/x"), "{said}");
