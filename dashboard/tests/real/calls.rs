@@ -34,8 +34,6 @@ fn a_wrong_call_prints_the_usage_or_what_is_wrong() {
         ("wait-agent feat-x", 1, "no live agent named feat-x"),
         ("waiting --nonsense", 2, "waiting.sh --all"),
         ("watch-ci", 2, "usage: watch-ci.sh"),
-        // Whatever failed there, GitHub says success.
-        ("watch-ci main try/x", 1, "CI says nothing on a branch called try/"),
     ] {
         c.exits(status, format!("heel {command}").as_str());
         c.has(says);

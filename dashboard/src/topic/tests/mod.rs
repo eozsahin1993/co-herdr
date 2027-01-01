@@ -8,11 +8,13 @@ use crate::start::Stop;
 use crate::starter::is_at_the_top;
 use crate::world::{World, MAIN};
 
-/// With the branch feat/x. `merge`: who merges, as the settings have it.
+/// With the branch feat/x. `merge`: who merges, as the settings have it. "": they say nothing of it.
 fn world(merge: &str) -> World {
     let w = World::new();
     w.new_branch("feat/x");
-    w.settings(&format!("- Merge: {merge}"));
+    if !merge.is_empty() {
+        w.settings(&format!("- Merge: {merge}"));
+    }
     w
 }
 
@@ -54,10 +56,12 @@ fn where_the_coordinator_merges_a_review_needs_the_users_words() {
 
 #[test]
 fn where_the_user_merges_it_needs_none() {
-    let w = world("you");
-    says(&["review"]);
-    keeps(&w, &[("Review", "you")]);
-    assert_eq!(says(&[]), "the user reviews it: nobody wrote down where they asked for that");
+    for merge in ["you", ""] {
+        let w = world(merge);
+        says(&["review"]);
+        keeps(&w, &[("Review", "you")]);
+        assert_eq!(says(&[]), "the user reviews it: nobody wrote down where they asked for that");
+    }
 }
 
 #[test]
@@ -74,13 +78,18 @@ fn their_word_to_merge_and_their_review_end_each_other() {
     keeps(&w, &[("Review", "you"), ("ReviewWords", "wait, let me read it again")]);
 }
 
-/// A commit that its lead hasn't pushed yet can't be what they meant.
+/// As it was pushed, if it was: dashboard/tests/real/topic.rs has one that went on since.
 #[test]
-fn their_word_is_about_what_was_pushed() {
+fn their_word_is_about_its_last_commit() {
     let w = world("me");
-    w.commit("feat/x");
-    says(&["merge", "merge it"]);
-    assert_eq!(w.marked("feat/x", "coordMergeAt").as_deref(), Some("feat/x@1"));
+    for (commit, is_pushed) in [("feat/x@1", false), ("feat/x@2", true)] {
+        w.commit("feat/x");
+        if is_pushed {
+            w.push("feat/x");
+        }
+        says(&["merge", "merge it"]);
+        assert_eq!(w.marked("feat/x", "coordMergeAt").as_deref(), Some(commit));
+    }
 }
 
 #[test]
