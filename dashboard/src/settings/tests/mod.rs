@@ -7,7 +7,7 @@ mod table;
 
 use super::data::agents::Agents;
 use super::data::editor::{called, Editor};
-use super::data::files::{change_places, IN_STEPS, TRIES};
+use super::data::files::{change_places, IN_STEPS, IS_LATER, TRIES};
 use super::data::place::Place;
 use super::logic::catalog::{Key, KEYS};
 use super::logic::commands::{Told, Wrong};
@@ -1498,6 +1498,186 @@ fn a_file_that_is_gone_for_a_moment_moves_once_its_back() {
     }
 }
 
+/// The same while the notes are written, or right before this one makes its own beside the file. It comes back soon or late, as it was or
+/// with more.
+#[test]
+fn a_file_that_goes_before_the_new_one_is_made_moves_once_its_back() {
+    for when in ["the look at the notes", "after it", "the copy"] {
+        for (more, soon) in [("", false), ("", true), ("- rule of the first\n", false), ("- rule of the first\n", true)] {
+            let mut app = App::new();
+            app.write(&app.file(), ONE_RULE);
+            app.write(&app.notes(), "# app\n\n- a rule from before\n");
+            let (file, notes, copied) = (app.file(), app.notes(), format!("copies {}", app.file()));
+            let (mut is_there, mut is_done) = (true, false);
+            let wrong = app.tidy_with(move |name, before_the_look| {
+                let goes = match when {
+                    "the copy" => name == copied,
+                    _ => name == notes && before_the_look == (when == "the look at the notes"),
+                };
+                if goes && !is_done {
+                    fs::remove_file(&file).unwrap();
+                    (is_there, is_done) = (false, true);
+                } else if !is_there && name == if soon { &copied } else { &file } {
+                    fs::write(&file, format!("{ONE_RULE}{more}")).unwrap();
+                    is_there = true;
+                }
+            });
+            assert_eq!(wrong, None, "{when} {more} {soon}");
+            assert_eq!(left_beside(&app), [""; 0].map(PathBuf::from), "{when} {more} {soon}");
+            for _ in 0..2 {
+                assert_eq!(app.noted(), format!("- a rule from before\n- a rule\n{more}").trim_end(), "{when} {more} {soon}");
+                assert_eq!(app.lines(), "- Merge: me", "{when} {more} {soon}");
+                app.passes("tidy");
+            }
+        }
+    }
+}
+
+/// The notes themselves go, right before they are read, right after that, or once they're written, and come back soon or late. Also if
+/// this one has just made them.
+#[test]
+fn notes_that_are_gone_for_a_moment_get_the_rules_once_theyre_back() {
+    let before = "- a rule from before\n";
+    for (when, noted, soon) in [
+        ("backed up", before, false),
+        ("read", before, false),
+        ("read", before, true),
+        ("written", before, false),
+        ("written", "", false),
+    ] {
+        for more in ["", "- a rule of theirs\n"] {
+            let way = format!("{when} {noted} {soon} {more}");
+            let mut app = App::new();
+            app.write(&app.file(), ONE_RULE);
+            if !noted.is_empty() {
+                app.write(&app.notes(), &format!("# app\n\n{noted}"));
+            }
+            let (notes, copied, swapped) = (app.notes(), format!("copies {}", app.notes()), format!("copies {}", app.file()));
+            let goes = match when {
+                "backed up" => format!("{}/backup/projects/app.md", app.place.data),
+                "read" => copied.clone(),
+                _ => format!("checks {}", app.notes()),
+            };
+            let (mut is_there, mut is_done, mut is_late) = (true, false, false);
+            let wrong = app.tidy_with(move |name, _| {
+                // If new ones were made meanwhile, it comes over those, and the rules were only there.
+                is_late |= !is_there && when != "read" && name == copied;
+                let comes = if soon {
+                    &copied
+                } else if is_late {
+                    &swapped
+                } else {
+                    &notes
+                };
+                if !is_done && name == goes {
+                    fs::remove_file(&notes).unwrap();
+                    (is_there, is_done) = (false, true);
+                } else if !is_there && name == comes {
+                    fs::write(&notes, format!("# app\n\n{noted}{more}")).unwrap();
+                    is_there = true;
+                }
+            });
+            assert_eq!(wrong, None, "{way}");
+            assert_eq!(app.noted(), format!("{noted}{more}- a rule"), "{way}");
+            assert_eq!(app.lines(), "- Merge: me", "{way}");
+        }
+    }
+}
+
+/// And if they never come back, it says so, and all of it is still in the project's file.
+#[test]
+fn notes_that_someone_takes_away_for_good_are_named() {
+    let mut app = App::new();
+    app.write(&app.file(), ONE_RULE);
+    app.write(&app.notes(), "# app\n\n- a rule from before\n");
+    let (notes, copies) = (app.notes(), format!("{}/backup", app.place.data));
+    let wrong = app.tidy_with(move |name, _| {
+        if name.starts_with(&copies) {
+            fs::remove_file(&notes).unwrap();
+        }
+    });
+    let said = format!("{} keeps changing, so it wasn't tidied up", app.notes());
+    assert_eq!(wrong, Some(Wrong::Said(said)));
+    assert_eq!(app.read(&app.file()), ONE_RULE);
+    app.passes("tidy");
+    assert_eq!((app.noted(), app.lines()), ("- a rule".to_owned(), "- Merge: me".to_owned()));
+}
+
+/// The notes come back, but then the project's file goes for good: that one is named.
+#[test]
+fn a_file_that_goes_for_good_after_the_notes_did_is_named() {
+    let mut app = App::new();
+    app.write(&app.file(), ONE_RULE);
+    app.write(&app.notes(), "# app\n\n- a rule from before\n");
+    let (file, notes, copies) = (app.file(), app.notes(), format!("{}/backup", app.place.data));
+    let wrong = app.tidy_with(move |name, _| {
+        if name.starts_with(&copies) {
+            fs::rename(&notes, format!("{notes}~")).unwrap();
+        } else if name == notes && !Path::new(&notes).exists() {
+            fs::rename(format!("{notes}~"), &notes).unwrap();
+            fs::remove_file(&file).unwrap();
+        }
+    });
+    assert_eq!(wrong, Some(Wrong::Said(format!("{} keeps changing, so it wasn't tidied up", app.file()))));
+    assert_eq!(app.noted(), "- a rule from before");
+}
+
+/// An editor that writes in the file itself has it empty for a moment. That is no file without rules.
+#[test]
+fn a_file_that_is_empty_for_a_moment_moves_once_its_written() {
+    let mut app = App::new();
+    app.write(&app.file(), ONE_RULE);
+    app.write(&app.notes(), "# app\n\n- a rule from before\n");
+    let (file, mut step) = (app.file(), 0);
+    let wrong = app.tidy_with(move |name, _| {
+        if name == file {
+            step += 1;
+            match step {
+                1 => fs::write(&file, "").unwrap(),
+                2 => fs::write(&file, format!("{ONE_RULE}- rule of the first\n")).unwrap(),
+                _ => {}
+            }
+        }
+    });
+    assert_eq!(wrong, None);
+    assert_eq!(app.noted(), "- a rule from before\n- a rule\n- rule of the first");
+    let copies = fs::read_dir(format!("{}/backup/projects", app.place.data)).unwrap();
+    assert_eq!(copies.count(), 2, "there is a copy of nothing");
+}
+
+/// Or before the next round, which can't keep a copy. Once it's back, all of its rules are in it, and none of them in the notes too.
+#[test]
+fn a_file_that_goes_right_before_an_error_has_its_rules_alone() {
+    if is_root() {
+        return;
+    }
+    let mut app = App::new();
+    app.write(&app.file(), ONE_RULE);
+    app.write(&app.notes(), "# app\n\n- a rule from before\n");
+    let copies = format!("{}/backup/projects", app.place.data);
+    let (file, closed, mut step) = (app.file(), copies.clone(), 0);
+    let wrong = app.tidy_with(move |name, _| {
+        if name == file && step == 0 {
+            // So there is a second round.
+            fs::write(&file, format!("{ONE_RULE}- rule of the first\n")).unwrap();
+            step = 1;
+        } else if name.starts_with(&closed) && step == 1 {
+            // And this one can't keep a copy.
+            mode(&closed, 0o500);
+            fs::remove_file(&file).unwrap();
+            step = 2;
+        } else if name == file && step == 2 {
+            fs::write(&file, format!("{ONE_RULE}- rule of the first\n- another one\n")).unwrap();
+            step = 3;
+        }
+    });
+    mode(&copies, 0o700);
+    assert!(matches!(&wrong, Some(Wrong::Said(why)) if why.contains("couldn't keep a copy")), "{wrong:?}");
+    assert_eq!(app.noted(), "- a rule from before");
+    app.passes("tidy");
+    assert_eq!(app.noted(), "- a rule from before\n- a rule\n- rule of the first\n- another one");
+}
+
 /// The same, and a second one writes in the new file, right before the old one comes back. Or in the text that they had open before.
 #[test]
 fn a_second_one_who_writes_meanwhile_finds_their_words_where_it_says() {
@@ -1520,9 +1700,15 @@ fn a_second_one_who_writes_meanwhile_finds_their_words_where_it_says() {
         let said = format!("{} was written twice at once: what came second is in {}", app.file(), left[0].display());
         assert!(matches!(&wrong, Some(Wrong::Said(why)) if *why == said), "{way}: {wrong:?}");
         assert!(!Path::new(&app.notes()).exists(), "{way}: what is still in the file is in the notes too");
-        // And there they stay, whatever is written after that.
+        // And there they stay, whatever is written after that, also once this process is gone.
+        let gone = format!("{}.new-{}", app.file(), disk::gone());
+        fs::rename(&left[0], &gone).unwrap();
+        let left = [PathBuf::from(gone)];
+        IS_LATER.set(true);
         app.passes("tidy");
         app.passes("set | Review | skim");
+        app.passes("tidy");
+        IS_LATER.set(false);
         assert_eq!(left_beside(&app), left, "{way}");
         assert!(fs::read_to_string(&left[0]).unwrap().ends_with("- rule of the second\n"), "{way}");
         assert_eq!(app.noted(), "- a rule\n- rule of the first", "{way}");
