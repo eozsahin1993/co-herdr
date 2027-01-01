@@ -56,12 +56,7 @@ impl Config {
     /// stay, too, where the user added a setting right below them: without ours, that would be in the table above.
     pub fn without(&self, lines: &str) -> Option<String> {
         let (ours, all): (Vec<&str>, Vec<&str>) = (lines.split('\n').collect(), split(self.text.as_deref()?));
-        let is_ours = |from: &[&str]| {
-            let below = from.get(ours.len()..).unwrap_or_default();
-            let next =
-                below.iter().map(|line| line.trim_start_matches(BLANK)).find(|line| !line.is_empty() && !line.starts_with('#'));
-            from.starts_with(&ours) && next.is_none_or(|line| line.starts_with('['))
-        };
+        let is_ours = |from: &[&str]| from.starts_with(&ours) && ends_a_table(from.get(ours.len()..).unwrap_or_default());
         let (mut left, mut at, mut is_there) = (Vec::new(), 0, false);
         while at < all.len() {
             if is_ours(&all[at..]) {
@@ -80,6 +75,12 @@ impl Config {
 }
 
 const BLANK: [char; 2] = [' ', '\t'];
+
+/// Whether no setting comes next, which would be in the table that is above these lines.
+fn ends_a_table(below: &[&str]) -> bool {
+    let next = below.iter().map(|line| line.trim_start_matches(BLANK)).find(|line| !line.is_empty() && !line.starts_with('#'));
+    next.is_none_or(|line| line.starts_with('['))
+}
 
 /// Its lines, each with the \r that it may end with.
 fn split(text: &str) -> Vec<&str> {

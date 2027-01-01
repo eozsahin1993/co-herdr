@@ -1,6 +1,6 @@
 //! `heel sidebar`
 
-use super::super::logic::sidebar::{lines, Old, BEGINS, NAMES, STATUS, STUCK, WIDTH, WORKING};
+use super::super::logic::sidebar::{lines, Left, Old, BEGINS, ENDS, NAMES, STATUS, STUCK, WIDTH, WORKING};
 use super::{Cant, Unwritten, RELOAD};
 use std::fmt::Display;
 
@@ -23,7 +23,20 @@ pub fn cant_remove(path: &str, cant: Cant) -> String {
 }
 
 pub fn were_changed(path: &str) -> String {
-    format!("sidebar: Heel's lines in {path} were changed since, so they stay. Take them out by hand, from \"{BEGINS}\" on")
+    format!("sidebar: Heel's lines in {path} were changed since, so they stay")
+}
+
+/// How the user takes them out. Never a whole range with a line of their own in it: no copy may have that.
+pub fn taken_out_by_hand(left: &Left) -> String {
+    let lines = if left.is_one_piece {
+        format!("Take it out by hand: the lines from \"{BEGINS}\" to \"{ENDS}\". ")
+    } else {
+        format!(
+            "Take these lines out by hand, but for those that are your own, then each table and bracket that is empty:\n  {}\n",
+            left.lines.join("\n  ")
+        )
+    };
+    format!("{lines}Then run: {RELOAD}")
 }
 
 pub fn are_there(path: &str) -> String {

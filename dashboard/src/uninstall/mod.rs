@@ -13,7 +13,7 @@ use crate::herdr_config;
 use crate::installed::{self, Places};
 use crate::resume::Said;
 use crate::start::Stop;
-use crate::system::{all_kept, Calm, Stops};
+use crate::system::{all_kept, first_kept, Calm, Stops};
 use crate::text::quoted;
 use data::Left;
 use std::path::{Path, PathBuf};
@@ -90,7 +90,7 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
     let mut in_herdr = Vec::new();
     let mut is_out = config.hidden.is_none();
     // As it was when Heel first changed it. Without that and the look, what is as in the look is the user's own.
-    let before = all_kept(Path::new(&config.path)).ok().and_then(|copies| copies.into_iter().next());
+    let before = first_kept(Path::new(&config.path));
     if let Err(why) = if there.key { config.removes_key() } else { Ok(()) } {
         is_out = false;
         said.adds(view::key_stays(&why));
@@ -103,10 +103,10 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
         }
     }
     // It only goes as a whole, and the user may have taken a part of it out.
-    let look = herdr_config::look(before.as_deref().unwrap_or(Path::new("")));
-    if (there.look || before.is_some()) && !look.lines.is_empty() {
+    let look = herdr_config::look(before.as_deref()).filter(|_| there.look || before.is_some());
+    if let Some(look) = look {
         is_out = false;
-        said.adds(view::look_stays(&to.short(Path::new(&config.path)), &look.lines, look.has_bar));
+        said.adds(view::look_stays(&to.short(Path::new(&config.path)), look.has_bar, &look.by_hand));
         in_herdr.push(view::LOOK.to_owned());
     }
     herdr::reload_config();
