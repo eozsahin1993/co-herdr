@@ -7,7 +7,7 @@ mod table;
 
 use super::data::agents::Agents;
 use super::data::editor::{called, Editor};
-use super::data::files::{swap, swap_in_steps, TRIES};
+use super::data::files::{change_places, IN_STEPS, TRIES};
 use super::data::place::Place;
 use super::logic::catalog::{Key, KEYS};
 use super::logic::commands::{Told, Wrong};
@@ -1336,7 +1336,11 @@ fn a_move_that_ends_with_an_error_leaves_each_rule_in_one_place() {
             matches!(&wrong, Some(Wrong::Said(why)) if why.contains(if comes_back { "so it stays as it is" } else { "couldn't put" })),
             "{wrong:?}"
         );
-        assert_eq!(matches!(&wrong, Some(Wrong::Said(why)) if why.contains(". And couldn't write ")), !can_note, "{wrong:?}");
+        assert_eq!(
+            matches!(&wrong, Some(Wrong::Said(why)) if why.contains(". And couldn't write ") && why.ends_with(". What was moved there is in both")),
+            !can_note,
+            "{wrong:?}"
+        );
         assert_eq!(app.noted().lines().any(|line| line == "- a rule"), !(comes_back && can_note), "{}", app.noted());
         assert_eq!(app.read(&app.file()).lines().any(|line| line == "- a rule"), comes_back);
         // What was written meanwhile is in the file, or else in the one that it names.
@@ -1348,6 +1352,38 @@ fn a_move_that_ends_with_an_error_leaves_each_rule_in_one_place() {
             let count = app.noted().lines().filter(|line| line.strip_prefix("- ") == Some(rule)).count();
             assert!(count == 1 || count > 1 && !can_note, "{rule}: {}", app.noted());
         }
+    }
+}
+
+/// The only rule there is gets other words meanwhile, and the next round can't write. The notes don't keep the one of before. And if
+/// someone took them away by then, there is nothing to say about them.
+#[test]
+fn a_rule_that_changes_before_an_error_isnt_in_the_notes_as_it_was() {
+    if is_root() {
+        return;
+    }
+    for notes_go in [false, true] {
+        let mut app = App::new();
+        app.write(&app.file(), ONE_RULE);
+        let folder = format!("{}/projects", app.place.data);
+        let (file, notes, closed) = (app.file(), app.notes(), folder.clone());
+        let mut better = Some("# app\n\n- Merge: me\n- a better rule\n");
+        let wrong = app.tidy_with(move |name, before_the_look| {
+            if better.is_none() && !name.contains(".new-") {
+                mode(&closed, 0o500);
+                if notes_go && name == notes {
+                    let _ = fs::remove_file(&notes);
+                }
+            } else if let Some(text) = better.take_if(|_| name == file && !before_the_look) {
+                saves(&file, text);
+            }
+        });
+        mode(&folder, 0o700);
+        let is_all = |why: &str| why.ends_with("so it stays as it is") && !why.contains(". And ");
+        assert!(matches!(&wrong, Some(Wrong::Said(why)) if is_all(why)), "{wrong:?}");
+        assert!(!Path::new(&app.notes()).exists(), "{}", app.noted());
+        app.passes("tidy");
+        assert_eq!(app.noted(), "- a better rule");
     }
 }
 
@@ -1367,6 +1403,11 @@ fn saves(file: &str, text: &str) {
 /// How the first one wrote, or the second: at the end of the file, all of it once more, or as an editor saves.
 const WAYS: [&str; 3] = ["at the end", "in place", "as an editor"];
 
+/// Each of them on a disk that can have two files change places at once, and on one that can't.
+fn everywhere() -> impl Iterator<Item = &'static str> {
+    [false, true].into_iter().flat_map(|in_steps| WAYS.into_iter().inspect(move |_| IN_STEPS.set(in_steps)))
+}
+
 fn writes(way: &str, file: &str, before: &str, words: &str) {
     match way {
         "at the end" => fs::write(file, fs::read_to_string(file).unwrap() + words).unwrap(),
@@ -1380,7 +1421,7 @@ const ONE_RULE: &str = "# app\n\n- Merge: me\n- a rule\n";
 /// Right before the new file takes the old one's place.
 #[test]
 fn whoever_writes_while_the_file_changes_places_keeps_their_words() {
-    for way in WAYS {
+    for way in everywhere() {
         let mut app = App::new();
         app.write(&app.file(), ONE_RULE);
         let (file, mut words) = (app.file(), Some("- rule of the first\n"));
@@ -1395,10 +1436,34 @@ fn whoever_writes_while_the_file_changes_places_keeps_their_words() {
     }
 }
 
+/// Some editors take the old file away, and only then write the new one.
+#[test]
+fn a_file_that_is_gone_for_a_moment_moves_once_its_back() {
+    for in_steps in [false, true] {
+        IN_STEPS.set(in_steps);
+        let mut app = App::new();
+        app.write(&app.file(), ONE_RULE);
+        let (file, mut is_there, mut is_done) = (app.file(), true, false);
+        let wrong = app.tidy_with(move |name, before_the_look| {
+            if !is_there {
+                fs::write(&file, format!("{ONE_RULE}- rule of the first\n")).unwrap();
+                (is_there, is_done) = (true, true);
+            } else if !is_done && name == file && !before_the_look {
+                fs::remove_file(&file).unwrap();
+                is_there = false;
+            }
+        });
+        assert_eq!(wrong, None, "{in_steps}");
+        assert_eq!(left_beside(&app), [""; 0].map(PathBuf::from), "{in_steps}");
+        assert_eq!(app.noted(), "- a rule\n- rule of the first", "{in_steps}");
+        assert!(!app.read(&app.file()).contains("- a rule"), "{in_steps}: {}", app.read(&app.file()));
+    }
+}
+
 /// The same, and a second one writes in the new file, right before the old one comes back. Or in the text that they had open before.
 #[test]
 fn a_second_one_who_writes_meanwhile_finds_their_words_where_it_says() {
-    for way in WAYS {
+    for way in everywhere() {
         let mut app = App::new();
         app.write(&app.file(), ONE_RULE);
         let (file, mut first, mut second) = (app.file(), Some("- rule of the first\n"), Some("- rule of the second\n"));
@@ -1457,26 +1522,29 @@ fn two_who_write_in_the_notes_at_once_keep_their_words_too() {
     }
 }
 
-/// At once, or one after the other where the disk can't. It's all or nothing, and nothing else is left there.
+/// It's all or nothing, and nothing else is left there.
 #[test]
 fn two_files_change_places() {
-    for (how, change) in [("at once", swap as fn(&str, &str) -> std::io::Result<()>), ("in steps", swap_in_steps)] {
+    for in_steps in [false, true] {
+        IN_STEPS.set(in_steps);
         let app = App::new();
-        let [one, other] = ["one", "other"].map(|name| format!("{}/places/{name}", app.place.data));
-        let names = || {
-            let folder = fs::read_dir(Path::new(&one).parent().unwrap()).unwrap();
-            let mut names: Vec<_> = folder.map(|one| one.unwrap().file_name()).collect();
-            names.sort();
-            names
+        let [new, to] = ["new", "to"].map(|name| format!("{}/places/{name}", app.place.data));
+        let files = || {
+            let folder = fs::read_dir(Path::new(&new).parent().unwrap()).unwrap();
+            let mut all: Vec<_> = folder.map(|one| one.unwrap().path().to_str().unwrap().to_owned()).collect();
+            all.sort();
+            all
         };
-        app.write(&one, "1");
-        app.write(&other, "2");
-        change(&one, &other).unwrap();
-        assert_eq!((app.read(&one), app.read(&other)), ("2".to_owned(), "1".to_owned()), "{how}");
-        assert_eq!(names(), ["one", "other"], "{how}");
-        fs::remove_file(&one).unwrap();
-        assert!(change(&one, &other).is_err() && change(&other, &one).is_err(), "{how}");
-        assert_eq!((app.read(&other), names()), ("1".to_owned(), vec!["other".into()]), "{how}");
+        app.write(&new, "1");
+        app.write(&to, "2");
+        let old = change_places(&new, &to).unwrap();
+        assert_eq!((app.read(&to), app.read(&old)), ("1".to_owned(), "2".to_owned()), "{in_steps}");
+        assert_eq!((files().len(), old == new), (2, !in_steps));
+        fs::remove_file(&old).unwrap();
+        for (new, to) in [(&new, &to), (&to, &new)] {
+            assert!(change_places(new, to).is_err(), "{in_steps}");
+        }
+        assert_eq!((app.read(&to), files()), ("1".to_owned(), vec![to.clone()]), "{in_steps}");
     }
 }
 
