@@ -74,6 +74,12 @@ impl<const N: usize> Words for [&str; N] {
     }
 }
 
+impl<const N: usize> Words for [&String; N] {
+    fn words(self) -> Vec<String> {
+        self.map(String::to_owned).into()
+    }
+}
+
 impl Words for &[&str] {
     fn words(self) -> Vec<String> {
         self.iter().map(|word| (*word).to_owned()).collect()
@@ -205,6 +211,15 @@ impl Check {
         self.set.borrow_mut().insert(name.to_owned(), value.into());
     }
 
+    pub fn unset(&self, name: &str) {
+        self.set.borrow_mut().remove(name);
+    }
+
+    /// What is set to that for the commands.
+    pub fn var(&self, name: &str) -> String {
+        self.set.borrow().get(name).cloned().unwrap_or_default()
+    }
+
     /// A file in its folder, or by its whole path, with the folders that it's in.
     pub fn write(&self, name: impl AsRef<Path>, text: impl AsRef<[u8]>) {
         let file = self.t.join(name);
@@ -297,6 +312,21 @@ impl Check {
     pub fn asks(&self, words: impl Words) -> String {
         self.passes(words);
         self.out()
+    }
+
+    /// The same, and `out()` stays what the last one said: for a look at what that one did.
+    #[track_caller]
+    pub fn tells(&self, words: impl Words) -> String {
+        let before = self.out();
+        let said = self.asks(words);
+        self.out.replace(before);
+        said
+    }
+
+    pub fn git(&self, folder: impl AsRef<Path>, words: impl Words) -> String {
+        let (folder, words) = (self.t.join(folder).to_string_lossy().into_owned(), words.words());
+        let words: Vec<&str> = ["git", "-C", &folder].into_iter().chain(words.iter().map(String::as_str)).collect();
+        self.tells(&words[..])
     }
 
     // --- What came of it ---
