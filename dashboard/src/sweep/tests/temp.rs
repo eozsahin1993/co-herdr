@@ -746,7 +746,7 @@ fn a_commit_counts_if_no_remote_has_it() {
 fn a_commit_counts_if_the_one_that_it_came_from_has_lost_it() {
     type Does = fn(&Topic, &str);
     // The clone of a clone that had it: that one is deleted, or has another address by now.
-    let all: [Does; 21] = [
+    let all: [Does; 26] = [
         |its, copy| {
             commits(its, copy);
             its.git(&format!("clone -q {copy} {copy}-2"));
@@ -812,6 +812,45 @@ fn a_commit_counts_if_the_one_that_it_came_from_has_lost_it() {
             its.git(&format!("-C {copy} push -q {copy}.git HEAD"));
             its.git(&format!("-C {copy} remote add trial {copy}.git"));
             its.git(&format!("fetch -q {copy} HEAD"));
+        },
+        // It has the commits of a clone that is gone by now, whatever git's log says of how they came.
+        |its, copy| {
+            its.git(&format!("clone -q {copy} {copy}-2"));
+            commits(its, copy);
+            its.git(&format!("-C {copy}-2 fetch -q origin"));
+            fs::remove_dir_all(copy).unwrap();
+        },
+        |its, copy| {
+            its.git(&format!("clone -q {copy} {copy}-2"));
+            commits(its, copy);
+            its.git(&format!("-C {copy}-2 pull -q origin"));
+            fs::remove_dir_all(copy).unwrap();
+        },
+        |its, copy| {
+            let one = its.cloned(&its.main(), Path::new(&format!("{copy}-2")));
+            commits(its, &one);
+            its.git(&format!("-C {copy} remote add worker {one}"));
+            its.git(&format!("-C {copy} fetch -q worker"));
+            its.git(&format!("-C {copy} merge -q worker/main"));
+            fs::remove_dir_all(one).unwrap();
+        },
+        |its, copy| {
+            let one = its.cloned(&its.main(), Path::new(&format!("{copy}-2")));
+            commits(its, &one);
+            its.git(&format!("-C {copy} remote add worker {one}"));
+            its.git(&format!("-C {copy} fetch -q worker"));
+            its.git(&format!("-C {copy} merge -q worker/main"));
+            its.git(&format!("-C {copy} remote remove worker"));
+            its.git(&format!("-C {copy} fetch -q"));
+            fs::remove_dir_all(one).unwrap();
+        },
+        |its, copy| {
+            let one = its.cloned(&its.main(), Path::new(&format!("{copy}-2")));
+            commits(its, &one);
+            let since = "--shallow-since=2001-01-01 10:00:00";
+            assert!(now(copy, &["fetch", "-q", since, &format!("file://{one}"), "HEAD:refs/heads/x"]));
+            its.git(&format!("-C {copy} fetch -q"));
+            fs::remove_dir_all(one).unwrap();
         },
         // A branch of the clone that is gone, set by a fetch that says more than it has to, and then there was another one.
         |its, copy| {
@@ -974,6 +1013,10 @@ fn what_a_log_says_is_read_as_git_writes_it() {
         ("fetch --depth=1 --no-recurse-submodules -u origin x:x: storing head", Some("origin")),
         ("fetch https://example.com/app.git x:x: storing head", Some("https://example.com/app.git")),
         ("pull --ff-only ../copy HEAD: Fast-forward", Some("../copy")),
+        ("fetch -q origin: fast-forward", Some("origin")),
+        ("pull -q origin: Fast-forward", Some("origin")),
+        ("fetch -q: fast-forward", None),
+        ("fetch -q --shallow-since=2001-01-01 10:00:00 ../copy x:x: storing head", None),
         ("pull origin main: Merge made by the 'ort' strategy.", None),
         // The word after such an option can be a part of it.
         ("fetch --filter blob:none ../copy x:x: storing head", None),
@@ -1245,6 +1288,31 @@ fn nothing_goes_that_another_one_has_its_commits_in() {
         its.passes("--remove w1").has(&format!("{} has something from it, and stays", worker.display()));
         its.git(&format!("-C {} log -1", worker.join("copy").display()));
         assert!(lead.exists());
+    }
+}
+
+/// At first none of them may go: one for good, and the other one until its session has ended.
+#[test]
+fn what_one_needs_is_known_though_none_may_go_yet() {
+    for lead_is in [1, 2] {
+        let (its, lead, worker) = two(lead_is, |its, origin, copy| {
+            its.cloned(&its.main(), Path::new(origin));
+            its.git(&format!("clone -q --shared {origin} {copy}"));
+        });
+        its.begins("w2", "feat/y");
+        its.notes("feat/y", "feat-y", &notes(WORKER).to_string());
+        its.is_open(700, LEAD);
+        let (session, mut looks) = (its.folder().join(".claude/sessions/700.json"), 0);
+        its.meanwhile(move |_| {
+            looks += 1;
+            if looks == 3 {
+                fs::remove_file(&session).unwrap();
+            }
+        });
+        let said = its.passes("--remove w1");
+        said.has(&format!("{} stays: its conversation goes on in another worktree", worker.display()));
+        said.has(&format!("{} stays: {} has something from it, and stays", lead.display(), worker.display()));
+        its.git(&format!("-C {} log -1", worker.join("copy").display()));
     }
 }
 
@@ -1599,7 +1667,7 @@ fn nobody_is_asked_about_the_packages_of_a_build() {
         fs::write(format!("{git}/info/exclude"), ".build/\n").unwrap();
     }
     type Does = fn(&Topic, &str);
-    let all: [(Does, bool); 6] = [
+    let all: [(Does, bool); 7] = [
         (
             |its, copy| {
                 let tree = its.tree("feat/x");
@@ -1619,6 +1687,15 @@ fn nobody_is_asked_about_the_packages_of_a_build() {
         ),
         // It isn't ignored there.
         (|its, copy| builds(its, copy), true),
+        (
+            |its, copy| {
+                let (other, one) = (other(its), format!("{copy}/lib"));
+                its.git(&format!("clone -q file://{other} {one}"));
+                is_from_afar(&other, &one);
+                commits(its, &one);
+            },
+            true,
+        ),
         // Or it has files elsewhere.
         (
             |its, copy| {

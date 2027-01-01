@@ -221,6 +221,8 @@ impl Place {
         // A link that is there by now is no more than that.
         fs::rename(folder, &aside).map_err(cant_be_deleted)?;
         one.folder = aside.clone();
+        // Another sweep can have written there meanwhile, and there was no such folder then.
+        let _ = self.keep(left);
         delete_aside(&aside)?;
         left.going.retain(|one| *one != shown(&aside));
         Ok(size.on_disk)

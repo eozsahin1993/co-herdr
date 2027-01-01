@@ -549,10 +549,13 @@ impl Did {
         ];
         let pull = || self.what.strip_prefix("pull ").filter(|_| self.what.ends_with(": Fast-forward"));
         let words = self.what.strip_prefix("fetch ").or_else(pull)?;
-        // As in "fetch -q --depth 1 origin pull/12/head:tried: storing head".
-        let mut words = words.split(' ').skip_while(|word| {
-            ALONE.contains(word) || word.starts_with("--") && word.contains('=') || word.bytes().all(|c| c.is_ascii_digit())
-        });
+        // As in "fetch -q --depth 1 origin pull/12/head:tried: storing head", and "fetch origin: fast-forward".
+        let (words, _) = words.rsplit_once(": ")?;
+        // Any other value can have a space in it.
+        let is_whole = |word: &str| ["--depth=", "--filter="].iter().any(|option| word.starts_with(option));
+        let mut words = words
+            .split(' ')
+            .skip_while(|word| ALONE.contains(word) || is_whole(word) || word.bytes().all(|c| c.is_ascii_digit()));
         words.next().filter(|word| !word.starts_with('-'))
     }
 }

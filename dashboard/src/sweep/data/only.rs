@@ -292,8 +292,9 @@ impl Elsewhere<'_> {
                 _ => {}
             }
         }
-        // By a name of its own, as for a pull request.
-        let is_afar = |from: &str| remotes.contains(&from) || from.contains(':') && on_this_computer(from).is_none();
+        // By a name of its own, as for a pull request. What isn't surely the address of another computer isn't taken for one.
+        let is_address = |from: &str| from.contains("://") || from.split_once(':').is_some_and(|(host, _)| host.contains('@'));
+        let is_afar = |from: &str| remotes.contains(&from) || is_address(from) && on_this_computer(from).is_none();
         came.extend(log.iter().filter(|did| did.from().is_some_and(is_afar)).map(|did| did.commit.clone()));
         // A tag can have a name of its own, which isn't that of its commit.
         let came: Vec<String> = came.iter().map(|one| format!("{one}^{{commit}}")).collect();
