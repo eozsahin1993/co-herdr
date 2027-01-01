@@ -207,13 +207,14 @@ that's published. So before such a pull request, run it on a Mac if you have one
 and a stop if it still finds another `heel`. Source it first, before anything goes by `HOME`.
 
 ```bash
-tests/perf.sh                       # what the report and usage panes cost, in two minutes
-tests/perf.sh --main <checkout>     # the same, beside those of main
+tools/run.sh perf                   # what the report and usage panes cost, in two minutes
+tools/run.sh perf --main <checkout> # the same, beside those of main
 ```
 
 CI runs this one on pull requests alone, as it compares with their base: as the job `perf`, with the numbers on the run's
 summary page. With 20 made-up topics, it counts what the panes redraw and write, the
-commands they start and what they send to herdr, and fails over a limit in `tests/perf.py`.
+commands they start and what they send to herdr, and fails over a limit in
+`dashboard/src/tests/perf/limits.rs`.
 Without animations, nothing may be redrawn when nothing changes. Nor may usage while its tab is
 hidden; the report stays up to date there, within the same limits. With animations, a shown pane
 has limits of its own, and a hidden one those without. CPU time and memory are only shown beside

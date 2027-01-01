@@ -19,6 +19,16 @@ sha2 = "0.10"
 name = "stand-in"
 path = "src/tests/stand_in/main.rs"
 
+# What the panes cost to run: `tools/run.sh perf` builds and runs it.
+[[example]]
+name = "perf"
+path = "src/tests/perf/main.rs"
+
+# From nothing to a coordinator that says hello: `tools/run.sh from-nothing`.
+[[example]]
+name = "from-nothing"
+path = "src/tests/from_nothing/main.rs"
+
 # For work on Heel. Without debug info: on a Mac each build would leave the files that it's in, hundreds of megabytes of them, and nothing
 # removes those of the builds before. A panic names its file and line all the same, only a backtrace has none. For that, or for a
 # debugger: CARGO_PROFILE_DEV_DEBUG=2.

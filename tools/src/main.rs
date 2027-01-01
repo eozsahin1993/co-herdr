@@ -8,12 +8,14 @@
 //!     tools/run.sh try [<commit> [<remote>]]      at_github.rs: all checks at GitHub before a push. By hand it's tests/try.sh
 //!     tools/run.sh tried [--commit <commit>]      tried.rs, for the workflows: whether the try before a push has checked it all
 //!     tools/run.sh ran-at-push                    ran_at_push.rs, for perf.yml: whether the push of a pull request was checked
+//!     tools/run.sh perf [--main <path>] [<path>]  perf.rs: what the report and usage panes cost, in two minutes
 //!     tools/run.sh program publish|newest         program.rs, for panes.yml: the ready-made program, and which one is main's
 
 mod as_merged;
 mod at_github;
 mod before_push;
 mod checks;
+mod perf;
 mod program;
 mod ran_at_push;
 mod release;
@@ -36,6 +38,7 @@ fn main() -> ExitCode {
         ["tried"] => tried::run(),
         ["tried", "--commit", commit] => tried::prints_commit(commit),
         ["ran-at-push"] => ran_at_push::run(),
+        ["perf", ref words @ ..] => perf::run(words),
         ["program", "publish", folder] => program::publish(folder),
         ["program", "newest"] => program::newest(),
         _ => Err(Stop::new("tools/run.sh: there is no such command. tools/src/main.rs says what there is", 2)),
