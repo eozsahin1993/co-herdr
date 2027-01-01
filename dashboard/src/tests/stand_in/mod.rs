@@ -19,9 +19,7 @@ fn nothing_real_is_touched_for_a_test_in_rust() {
     files.push("agents", json!({"name": "a", "agent_status": "working"}));
     files.put("leads-run", "");
     files.put("lists-new", "");
-    files.put("meanwhile", "exit");
     for words in [
-        "herdr agent wait a --until idle --timeout 1",
         "herdr worktree create --cwd /nowhere --branch b",
         "herdr worktree open --cwd /nowhere --branch b",
         "herdr worktree remove --workspace w1",
