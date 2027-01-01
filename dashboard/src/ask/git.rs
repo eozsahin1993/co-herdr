@@ -1,9 +1,11 @@
 //! git: the repository, its worktrees and branches, and what the skills keep with a branch in its settings.
 
-use super::{Failed, Group, Result, Why, DAY};
+use super::{harmless, Failed, Group, Result, Why, DAY};
 use crate::shared::topic::Branch;
+use crate::system::is_nothing;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -476,7 +478,11 @@ impl At<'_> {
 
 /// The git folder of a repository that is asked only what would be lost with another folder: mostly one that somebody made there for a
 /// while. Nothing is written to it, no hook of it starts, and it gets nothing from its remote: one with only a part of all commits would.
-pub struct Stray<'a>(pub &'a str);
+pub struct Stray<'a> {
+    git: &'a str,
+    /// Anybody can have written its settings, and git runs programs that those name.
+    is_found: bool,
+}
 
 /// A remote of such a one.
 #[derive(Debug, Default, PartialEq)]
@@ -517,6 +523,11 @@ impl Did {
             || !did.ends_with(')') && fetched.iter().any(|one| how.to_ascii_lowercase().starts_with(one));
         let on_its_way = ["rebase", "pull"].iter().any(|one| did.starts_with(one)) && !is_old;
         on_its_way || is_made(&self.commit, &self.what) || how.starts_with("Merge made by")
+    }
+
+    /// Whether it's something that was put aside then: a stash.
+    pub fn was_put_aside(&self) -> bool {
+        ["WIP on ", "On "].iter().any(|one| self.what.starts_with(one))
     }
 
     /// Where it came from just as it is, in the words of whoever fetched it. None if they say more than is known here: the word after an
@@ -565,15 +576,50 @@ impl Did {
 /// Goes through git's logs, whatever the user's settings say of `git log`.
 const WALK: [&str; 5] = ["log", "--walk-reflogs", "--ignore-missing", "--no-show-signature", "--date=unix"];
 
-impl Stray<'_> {
+impl<'a> Stray<'a> {
+    /// The project's, or another one that stays: its settings are the user's.
+    pub fn known(git: &'a str) -> Self {
+        Stray { git, is_found: false }
+    }
+
+    /// One in a temporary folder. Nothing is asked of it if its settings have anything that isn't known to be harmless.
+    pub fn found(git: &'a str) -> Self {
+        Stray { git, is_found: true }
+    }
+
+    /// Looks at all files that git has its settings from, before each time it's asked.
+    pub fn is_harmless(&self) -> Result<()> {
+        let git = Path::new(self.git);
+        let failed = |file: &Path, why: String| Failed::new(file.to_string_lossy(), Why::Broken(why));
+        let read = |file: PathBuf| match fs::metadata(&file) {
+            Err(error) if is_nothing(&error) => Ok(None),
+            // Reading a pipe would never end.
+            Ok(about) if !about.is_file() => Err(failed(&file, "it's no file".to_owned())),
+            _ => fs::read(&file).map(Some).map_err(|error| failed(&file, error.to_string())),
+        };
+        let of_all = |path: Vec<u8>| git.join(OsStr::from_bytes(path.trim_ascii_end()));
+        let common = read(git.join("commondir"))?.map(of_all).unwrap_or_else(|| git.to_owned());
+        for file in [common.join("config"), git.join("config"), git.join("config.worktree")] {
+            if let Some(odd) = read(file)?.and_then(|text| harmless::odd_one(&text)) {
+                let why = format!("{} isn't known here, and git could run a program by it", crate::text::clean(&odd));
+                return Err(Failed::new("its settings", Why::Broken(why)));
+            }
+        }
+        Ok(())
+    }
+
     /// With that to read. Without a worktree it's about no files: but where a repository says where its own are, and they are gone, as with
     /// one in a folder of another one, git would fail.
     fn ask(&self, input: Option<&str>, more: &[&str], args: &[&str]) -> Result<String> {
-        // Where a git doesn't know the variable, it fails in place of a fetch.
-        const QUIET: [&str; 7] =
-            ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never"];
-        let more = if more.is_empty() { &["--work-tree", self.0] } else { more };
-        let all = [&["GIT_NO_LAZY_FETCH=1", "git", "--git-dir", self.0], more, &QUIET, args].concat();
+        // Where a git doesn't know the first one, it fails in place of a fetch: by the other one no way to fetch is allowed, whatever
+        // its settings say.
+        const NO_FETCH: [&str; 2] = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"];
+        const QUIET: [&str; 5] = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+        if self.is_found {
+            self.is_harmless()?;
+        }
+        let more = if more.is_empty() { &["--work-tree", self.git] } else { more };
+        let all = [&NO_FETCH[..], &["git", "--git-dir", self.git], more, &QUIET, args].concat();
         let end = super::end_within(DAY, Group::Ours, input, "env", &all)?;
         Ok(super::text(&super::passed("git", args, end)?))
     }
@@ -670,7 +716,7 @@ impl Stray<'_> {
     /// The commits with a tag that came with a clone made in that second: not one that was set later, which has a file of its own.
     pub fn tagged_before(&self, when: i64) -> Result<Vec<String>> {
         let all = self.run(&["for-each-ref", "--format=%(objectname) %(refname)", "refs/tags"])?;
-        let all = all.lines().filter_map(|line| line.split_once(' ')).filter(|(_, tag)| !Path::new(self.0).join(tag).exists());
+        let all = all.lines().filter_map(|line| line.split_once(' ')).filter(|(_, tag)| !Path::new(self.git).join(tag).exists());
         let all: String = all.map(|(its, _)| format!("{its}\n")).collect();
         if all.is_empty() {
             return Ok(vec![]);
@@ -708,7 +754,7 @@ impl Stray<'_> {
 
     /// Those of these folders in that worktree of it that are no repositories of their own for it: git ignores them, or has all that is in
     /// one as its own files.
-    pub fn passes_over<'a>(&self, worktree: &str, these: &[&'a str]) -> Result<Vec<&'a str>> {
+    pub fn passes_over<'b>(&self, worktree: &str, these: &[&'b str]) -> Result<Vec<&'b str>> {
         let ask = |input: Option<&str>, args: &[&str]| self.ask(input, &["--work-tree", worktree], args);
         let ignored = said_or_no(ask(Some(&(these.join("\0") + "\0")), &["check-ignore", "-z", "--stdin"]))?.unwrap_or_default();
         let ignored: HashSet<&str> = ignored.split_terminator('\0').collect();
@@ -724,7 +770,9 @@ impl Stray<'_> {
     /// What isn't committed in that worktree of it, each file by itself. Not that one is gone: there is nothing to lose.
     pub fn uncommitted(&self, worktree: &str) -> Result<Vec<Change>> {
         let ask = |args: &[&str]| self.ask(None, &["--work-tree", worktree], args);
-        let all = ask(&["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])?;
+        // For what has changed in a repository in there, git would start another one by that one's settings. It's looked at by itself.
+        let status = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty"];
+        let all = ask(&status)?;
         let is_gone = |line: &str| line.bytes().take(2).all(|c| c == b' ' || c == b'D');
         let all: Vec<&str> = all.split_terminator('\0').filter(|line| !is_gone(line)).collect();
         // By the first letter something was added, and by the second one that isn't what the file has now.

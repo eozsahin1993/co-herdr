@@ -68,6 +68,17 @@ pub fn open_files() -> Result<Vec<String>, String> {
     sees.then(|| list.lines().filter_map(|line| line.strip_prefix('n')).map(str::to_owned).collect()).ok_or_else(String::new)
 }
 
+/// Where something is mounted, on Linux: another folder of the same disk looks like a plain one there. None if that can't be told.
+pub fn mounts() -> Option<Vec<String>> {
+    let its = proc().join("self");
+    if fs::read(its.join("status")).is_err() {
+        return Some(vec![]);
+    }
+    // "36 35 98:0 /from /to rw - ext4 /dev/sda1 rw", and a space in a name is written as \040.
+    let all = fs::read(its.join("mountinfo")).ok()?;
+    Some(String::from_utf8_lossy(&all).lines().filter_map(|line| line.split(' ').nth(4)).map(str::to_owned).collect())
+}
+
 /// Those that let nobody look at them, not even their own user, as they keep the keys or the login, or may do more than the user: systemd's
 /// of each user can wake the computer up, and KDE's desktop goes before others. No agent starts them, and none of them works in a folder.
 const KEEPERS: [&str; 8] =

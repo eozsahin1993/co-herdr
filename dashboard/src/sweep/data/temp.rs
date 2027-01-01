@@ -340,11 +340,12 @@ fn change(change: impl FnOnce(&mut Vec<Left>)) -> Result<()> {
 struct Used {
     by_sessions: Result<Vec<PathBuf>>,
     open: std::result::Result<Vec<String>, String>,
+    mounts: Option<Vec<String>>,
 }
 
 impl Used {
     fn now() -> Self {
-        Used { by_sessions: agents::seen(None).temp_in_use(), open: processes::open_files() }
+        Used { by_sessions: agents::seen(None).temp_in_use(), open: processes::open_files(), mounts: processes::mounts() }
     }
 
     /// Whether that folder is free: no session that runs has it, and no process is in it or has a file open there.
@@ -363,6 +364,10 @@ impl Used {
         }
         if open.iter().any(|file| Path::new(file).starts_with(folder)) {
             return Err(Stays::Open);
+        }
+        let mounts = self.mounts.as_ref().ok_or_else(|| Stays::Unsure("nobody can tell what is mounted there".to_owned()))?;
+        if let Some(one) = mounts.iter().find(|one| Path::new(one).starts_with(folder)) {
+            return Err(Stays::Unsure(format!("{one} is mounted there")));
         }
         Ok(())
     }

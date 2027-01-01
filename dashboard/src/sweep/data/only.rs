@@ -89,7 +89,8 @@ impl Elsewhere<'_> {
     /// All that a repository says of where its commits came from.
     fn sources(&self, git: &Path) -> Told<Vec<(Source, How)>> {
         let failed = |failed: Failed| format!("{}: {failed}", git.display());
-        let (remotes, log) = (Stray(text(git)?).remotes().map_err(failed)?, Stray(text(git)?).log().map_err(failed)?);
+        let stray = Stray::found(text(git)?);
+        let (remotes, log) = (stray.remotes().map_err(failed)?, stray.log().map_err(failed)?);
         let mut all = vec![];
         for (n, remote) in remotes.into_iter().enumerate() {
             let sources = remote.addresses.iter().map(|address| self.source(address, top(git)));
@@ -112,14 +113,14 @@ impl Elsewhere<'_> {
             return Ok(true);
         }
         let failed = |failed: Failed| format!("{}: {failed}", git.display());
-        let first = Stray(text(git)?).first_commits().map_err(failed)?;
+        let first = Stray::found(text(git)?).first_commits().map_err(failed)?;
         // One that somebody has copied there is older. Some ways to copy set back when the folder itself was made.
         let began = self.folder_of(git).and_then(|folder| born(folder).max(folder.parent().and_then(born)));
         if !first.iter().all(|(_, when)| began.is_some_and(|began| *when >= began)) {
             return Ok(false);
         }
         let first: Vec<&str> = first.iter().map(|(commit, _)| commit.as_str()).collect();
-        if Stray(self.project).has(&first, "commit").map_err(failed)?.contains(&true) {
+        if Stray::known(self.project).has(&first, "commit").map_err(failed)?.contains(&true) {
             return Ok(false);
         }
         for (source, _) in self.sources(git)? {
@@ -153,10 +154,11 @@ impl Elsewhere<'_> {
     pub fn only_in(&self, folder: &Path) -> Found {
         let Inside { repos, trees, copies, unsure } = look(folder, self.project);
         let needs = self.needed(folder, &repos);
-        let (mut found, mut passed) = (Found { unsure, needs, ..Found::default() }, HashSet::new());
-        let around = trees.iter().map(|(tree, git)| (tree, text(git))).chain(copies.iter().map(|copy| (copy, Ok(self.project))));
+        let (mut found, mut passed, mut odd) = (Found { unsure, needs, ..Found::default() }, HashSet::new(), HashSet::new());
+        let around = trees.iter().map(|(tree, git)| (tree, text(git).map(Stray::found)));
+        let around = around.chain(copies.iter().map(|copy| (copy, Ok(Stray::known(self.project)))));
         for (tree, git) in around {
-            passed.extend(git.map(|git| self.passed_over(tree, git, &repos)).unwrap_or_default());
+            passed.extend(git.map(|git| self.passed_over(tree, &git, &repos)).unwrap_or_default());
         }
         for git in &repos {
             let worktrees = worktrees(git).unwrap_or_else(|why| found.cant_tell(why));
@@ -173,7 +175,10 @@ impl Elsewhere<'_> {
             match self.commits_only_in(git, &[]) {
                 Ok(Some(commits)) => found.only.extend(commits.into_iter().map(only)),
                 Ok(None) => drop(passed.insert(git.clone())),
-                Err(why) => found.unsure.push(why),
+                Err(why) => {
+                    found.unsure.push(why);
+                    odd.extend(text(git).ok().filter(|git| Stray::found(git).is_harmless().is_err()).map(|_| git));
+                }
             }
         }
         for (tree, git) in &trees {
@@ -185,10 +190,11 @@ impl Elsewhere<'_> {
                 Ok(common) if !repos.contains(&common) => {
                     found.unsure.push(format!("{}: its repository can't be read", tree.display()))
                 }
-                Ok(common) if passed.contains(&common) => {}
+                // Of one with odd settings it's said already.
+                Ok(common) if passed.contains(&common) || odd.contains(&common) => {}
                 Ok(_) => match text(git).and_then(|git| Ok((git, text(tree)?))) {
                     Ok((its, at)) => {
-                        found.add_files(tree, Stray(its).uncommitted(at), false, self.project);
+                        found.add_files(tree, Stray::found(its).uncommitted(at), false, self.project);
                         // Commits that aren't there yet, or changes that were put aside for that, have no other name.
                         for name in
                             ["rebase-merge", "rebase-apply", "MERGE_AUTOSTASH"].iter().filter(|name| git.join(name).exists())
@@ -204,7 +210,7 @@ impl Elsewhere<'_> {
         // What git itself would say in such a copy goes by the worktree that it was made from: that can have gone on since then, or be gone.
         // The project says what is new there, and the topic's commit what else it has. That can be a file that is ignored but for that.
         for copy in &copies {
-            let (project, commit) = (Stray(self.project), self.commits.first());
+            let (project, commit) = (Stray::known(self.project), self.commits.first());
             match text(copy) {
                 Ok(at) => {
                     let all = project.uncommitted(at).and_then(|mut all| {
@@ -225,8 +231,8 @@ impl Elsewhere<'_> {
     }
 
     /// Those in that clone or copy that git passes over there, as the packages that a build has got. They go like other files that it ignores,
-    /// as they do with the topic's own worktree. But not one with a commit of the project, or with files elsewhere.
-    fn passed_over(&self, tree: &Path, git: &str, repos: &[PathBuf]) -> Vec<PathBuf> {
+    /// as they do with the topic's own worktree. But not one with a commit of the project or one that was made in it, or with files elsewhere.
+    fn passed_over(&self, tree: &Path, its: &Stray, repos: &[PathBuf]) -> Vec<PathBuf> {
         let is_inner = |git: &&PathBuf| top(git).starts_with(tree) && top(git) != tree && !git.starts_with(tree.join(".git"));
         let inner: Vec<&PathBuf> = repos.iter().filter(is_inner).collect();
         let (Some(at), names) = (tree.to_str(), inner.iter().filter_map(|git| top(git).to_str()).collect::<Vec<_>>()) else {
@@ -236,17 +242,22 @@ impl Elsewhere<'_> {
             return vec![];
         }
         // Where git can't tell, each is looked at.
-        let passed = Stray(git).passes_over(at, &names).unwrap_or_default();
+        let passed = its.passes_over(at, &names).unwrap_or_default();
         // What a shallow one begins with can be any commit.
         let is_whole = |git: &Path| !git.join("shallow").exists();
-        let is_another = |git: &PathBuf| match text(git).map(|git| Stray(git).first_commits()) {
-            _ if !is_whole(git) || !is_whole(Path::new(self.project)) || git_folders(git).len() > 1 => false,
-            Ok(Ok(first)) => {
-                let first: Vec<&str> = first.iter().map(|(commit, _)| commit.as_str()).collect();
-                Stray(self.project).has(&first, "commit").is_ok_and(|its| !its.contains(&true))
+        let is_another = |git: &PathBuf| {
+            let Ok(its) = text(git).map(Stray::found) else { return false };
+            let was_made_in = its.log().map(|log| log.iter().any(|did| did.was_made() || did.was_put_aside()));
+            match its.first_commits() {
+                _ if matches!(was_made_in, Ok(true)) || its.is_harmless().is_err() => false,
+                _ if !is_whole(git) || !is_whole(Path::new(self.project)) || git_folders(git).len() > 1 => false,
+                Ok(first) => {
+                    let first: Vec<&str> = first.iter().map(|(commit, _)| commit.as_str()).collect();
+                    was_made_in.is_ok() && Stray::known(self.project).has(&first, "commit").is_ok_and(|its| !its.contains(&true))
+                }
+                // In a copy of the worktree one can have its commits from there. It was looked at when that was there still.
+                Err(_) => borrows(git).iter().any(|from| !from.exists() && self.trees.iter().any(|tree| from.starts_with(tree))),
             }
-            // In a copy of the worktree one can have its commits from there. It was looked at when that was there still.
-            _ => borrows(git).iter().any(|from| !from.exists() && self.trees.iter().any(|tree| from.starts_with(tree))),
         };
         let is_passed = |git: &&PathBuf| top(git).to_str().is_some_and(|name| passed.contains(&name)) && is_another(git);
         inner.into_iter().filter(is_passed).cloned().collect()
@@ -269,7 +280,7 @@ impl Elsewhere<'_> {
         if !sources.is_empty() && sources.iter().all(is_from_afar) && is_as_cloned(git) {
             return Ok(Some(vec![]));
         }
-        let (stray, failed) = (Stray(text(git)?), |failed: Failed| format!("{}: {failed}", git.display()));
+        let (stray, failed) = (Stray::found(text(git)?), |failed: Failed| format!("{}: {failed}", git.display()));
         let log = stray.log().map_err(failed)?;
         // Then the names of its first remote can be from before that got the address of another one.
         let is_from_here = |(from, how): &(Source, How)| matches!(how, How::Cloned { .. }) && !matches!(from, Source::Network);
@@ -314,13 +325,14 @@ impl Elsewhere<'_> {
                 return Err(format!("{other} has something from {}", from.display()));
             }
             let all: Vec<&str> = commits.iter().map(|(commit, _)| commit.as_str()).collect();
-            let there = Stray(&other).has(&all, "commit").map_err(failed)?;
+            let there = Stray::known(&other).has(&all, "commit").map_err(failed)?;
             if !there.contains(&true) {
                 continue;
             }
             // One that nothing leads to there goes too, after a while. That is fine if it came from there, and somebody has dropped it since
             // then. But it can also have been fetched from here, only to look at it.
-            let led_to = Stray(&other).all_commits(if other == self.project { self.commits } else { &[] }).map_err(failed)?;
+            let led_to =
+                Stray::known(&other).all_commits(if other == self.project { self.commits } else { &[] }).map_err(failed)?;
             let mut there = there.into_iter();
             commits.retain(|(commit, _)| {
                 let (is_there, is_left) =
@@ -410,10 +422,10 @@ impl Found {
             })
         };
         let paths: Vec<String> = files.iter().map(|(file, _)| shown(file)).collect();
-        let there = look_up(&paths, &|all| Stray(project).has_files(all));
+        let there = look_up(&paths, &|all| Stray::known(project).has_files(all));
         new.extend(files.into_iter().zip(there).filter(|(_, there)| !there).map(|(file, _)| file));
         let names: Vec<String> = added.iter().map(|(its, _)| its.clone()).collect();
-        let there = look_up(&names, &|all| Stray(project).has(all, "blob"));
+        let there = look_up(&names, &|all| Stray::known(project).has(all, "blob"));
         for (file, what) in new {
             let state = state(&file).unwrap_or_else(|why| self.cant_tell(why));
             self.only.push(Only { repo: shown(tree), what, state });
@@ -439,7 +451,7 @@ fn git_folders(git: &Path) -> Vec<PathBuf> {
 fn commits_in(git: &Path, kept: &[&str], came: &[String]) -> Told<Vec<(String, String)>> {
     let (mut all, mut seen) = (vec![], HashSet::new());
     for git in git_folders(git) {
-        let its = Stray(text(&git)?).commits(kept, came).map_err(|failed| format!("{}: {failed}", git.display()))?;
+        let its = Stray::found(text(&git)?).commits(kept, came).map_err(|failed| format!("{}: {failed}", git.display()))?;
         all.extend(its.into_iter().filter(|(commit, _)| seen.insert(commit.clone())));
     }
     Ok(all)

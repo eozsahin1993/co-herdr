@@ -85,6 +85,11 @@ impl Topic {
         to
     }
 
+    /// The same in that folder, where a word can have spaces.
+    fn git_with(&self, at: &str, args: &[&str]) {
+        assert!(now(at, args), "{args:?}");
+    }
+
     /// What is written down of those that aren't gone yet.
     fn waits_for(&self) -> String {
         fs::read_to_string(crate::state().join("temp-folders.json")).unwrap_or_default()
@@ -233,10 +238,27 @@ fn they_stay_where_nobody_can_tell_whether_they_are_used() {
 fn it_names_the_process_that_lets_nobody_look_at_it() {
     let (its, scratchpad) = finished();
     its.write("proc/self/status", "");
+    its.write("proc/self/mountinfo", "");
     its.write("proc/8/stat", "8 (kwin_x11) S 1 1");
     its.passes("--remove w1").has("uses it, as kwin_x11 lets nobody look at it").lacks("freed");
     assert!(scratchpad.exists());
     its.write("proc/8/stat", "8 (kwin_wayland) S 1 1");
+    its.passes("--remove-done").has(FREED);
+    assert!(!scratchpad.exists());
+}
+
+/// On Linux another folder of the same disk can be there like that, and nothing else tells it from a plain one.
+#[test]
+fn one_with_something_mounted_in_it_stays() {
+    let (its, scratchpad) = finished();
+    let mount = |at: &Path| format!("36 35 98:0 /from {} rw - ext4 /dev/sda1 rw\n", at.display());
+    its.write("proc/self/status", "");
+    its.write("proc/self/mountinfo", &(mount(Path::new("/")) + &mount(&scratchpad.join("more"))));
+    its.passes("--remove w1").has(&format!("stays: {} is mounted there", scratchpad.join("more").display()));
+    fs::remove_file(its.folder().join("proc/self/mountinfo")).unwrap();
+    its.passes("--remove-done").has("stays: nobody can tell what is mounted there");
+    assert!(scratchpad.exists());
+    its.write("proc/self/mountinfo", &mount(&scratchpad.with_file_name("scratchpad-2")));
     its.passes("--remove-done").has(FREED);
     assert!(!scratchpad.exists());
 }
@@ -402,6 +424,140 @@ fn what_was_added_and_is_not_in_the_file_counts_too() {
 }
 
 /// It's looked at by itself.
+#[test]
+fn a_changed_file_in_a_submodule_counts() {
+    assert!(asks(|its, copy| {
+        let other = other(its);
+        its.git(&format!("-C {copy} -c protocol.file.allow=always submodule add -q {other} lib"));
+        commits(its, copy);
+        its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
+        writes(&format!("{copy}/lib"), "tried");
+    }));
+}
+
+/// Git runs what the settings of a repository name, also to look what has changed there. Anybody can have written these.
+#[test]
+fn nothing_runs_that_a_repository_there_names() {
+    fn has_file(its: &Topic, at: &str) {
+        writes(at, "a.txt");
+        its.git(&format!("-C {at} add a.txt"));
+        commits(its, at);
+    }
+    /// That file is looked at anew, with a filter of that name.
+    fn touches(git: &str, tree: &str) {
+        fs::create_dir_all(format!("{git}/info")).unwrap();
+        fs::write(format!("{git}/info/attributes"), "* filter=x\n").unwrap();
+        writes(tree, "a.txt");
+    }
+    fn other_with_file(its: &Topic) -> String {
+        let other = other(its);
+        has_file(its, &other);
+        other
+    }
+    type Does = fn(&Topic, &str, &str);
+    let all: [(Does, &str); 8] = [
+        (|its, copy, runs| its.git_with(copy, &["config", "filter.x.clean", runs]), "filter.x.clean"),
+        (|its, copy, runs| its.git_with(copy, &["config", "filter.x.process", runs]), "filter.x.process"),
+        (
+            |its, copy, runs| {
+                its.git_with(copy, &["config", "--file", ".git/more", "filter.x.clean", runs]);
+                its.git_with(copy, &["config", "include.path", "more"]);
+            },
+            "include.path",
+        ),
+        (
+            |its, copy, runs| {
+                its.git_with(copy, &["config", "extensions.worktreeConfig", "true"]);
+                its.git_with(copy, &["config", "--worktree", "filter.x.clean", runs]);
+            },
+            "filter.x.clean",
+        ),
+        (
+            |its, copy, runs| {
+                let tree = format!("{copy}-2");
+                its.git_with(copy, &["config", "extensions.worktreeConfig", "true"]);
+                its.git_with(copy, &["worktree", "add", "-q", "--detach", &tree]);
+                its.git_with(&tree, &["config", "--worktree", "filter.x.clean", runs]);
+                touches(&format!("{copy}/.git"), &tree);
+            },
+            "filter.x.clean",
+        ),
+        (
+            |its, copy, runs| {
+                let (other, lib) = (other_with_file(its), format!("{copy}/lib"));
+                its.git(&format!("-C {copy} -c protocol.file.allow=always submodule add -q {other} lib"));
+                commits(its, copy);
+                its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
+                its.git_with(&lib, &["config", "filter.x.clean", runs]);
+                touches(&format!("{copy}/.git/modules/lib"), &lib);
+            },
+            "filter.x.clean",
+        ),
+        // One that the build of a clone has got.
+        (
+            |its, copy, runs| {
+                let (other, lib) = (other_with_file(its), format!("{copy}/.build/lib"));
+                fs::write(format!("{copy}/.git/info/exclude"), ".build/\n").unwrap();
+                its.git(&format!("clone -q {other} {lib}"));
+                its.git_with(&lib, &["config", "filter.x.clean", runs]);
+                touches(&format!("{lib}/.git"), &lib);
+            },
+            "filter.x.clean",
+        ),
+        // That one is known, and turned off.
+        (|its, copy, runs| its.git_with(copy, &["config", "core.fsmonitor", runs]), ""),
+    ];
+    for (n, (does, odd)) in all.into_iter().enumerate() {
+        let (its, scratchpad) = finished();
+        has_file(&its, &its.main());
+        let (copy, ran) = (its.cloned(&its.main(), &scratchpad.join("copy")), its.folder().join("ran"));
+        does(&its, &copy, &format!("touch {}; cat", ran.display()));
+        touches(&format!("{copy}/.git"), &copy);
+        its.passes("");
+        let said = its.passes("--remove w1");
+        assert!(!ran.exists(), "{n}");
+        if odd.is_empty() {
+            said.has(FREED).lacks("stays");
+        } else {
+            let why = format!(": its settings: {odd} isn't known here, and git could run a program by it");
+            said.has(&why);
+            // A worktree of its own says it once more, of its files.
+            let times = said.lines().filter(|line| line.contains(&why)).count();
+            assert_eq!(times, if n == 4 { 2 } else { 1 }, "{n}");
+        }
+        assert_eq!(scratchpad.exists(), !odd.is_empty(), "{n}");
+        // It's as much as git runs by itself.
+        if scratchpad.exists() {
+            let tree = if n == 4 {
+                format!("{copy}-2")
+            } else if n == 6 {
+                format!("{copy}/.build/lib")
+            } else {
+                copy
+            };
+            now(&tree, &["status"]);
+            assert!(ran.exists(), "{n}: this would have shown nothing");
+        }
+    }
+}
+
+#[test]
+fn settings_are_looked_at_wherever_git_has_them_from() {
+    let (its, scratchpad) = finished();
+    let copy = its.cloned(&its.main(), &scratchpad.join("copy"));
+    its.git(&format!("-C {copy} worktree add -q --detach {copy}-2"));
+    let own = format!("{copy}/.git/worktrees/copy-2");
+    assert!(Stray::found(&own).is_harmless().is_ok());
+    its.git(&format!("-C {copy} config gpg.program x"));
+    assert!(Stray::found(&own).is_harmless().is_err() && Stray::found(&own).log().is_err());
+    // Somebody's own can have that.
+    assert!(Stray::known(&own).log().is_ok());
+    // Whoever reads that one waits for ever.
+    fs::remove_file(format!("{copy}/.git/config")).unwrap();
+    assert!(Command::new("mkfifo").arg(format!("{copy}/.git/config")).status().unwrap().success());
+    its.passes("--remove w1").has("stays: ").has("/copy/.git/config: it's no file");
+}
+
 #[test]
 fn a_repository_in_a_clone_that_was_added_to_it_is_no_change() {
     assert!(!asks(|its, copy| {
@@ -674,7 +830,7 @@ fn no_question_goes_to_a_remote() {
     commits(&its, &from);
     let new = its.git("rev-parse HEAD");
     let (git, file) = (format!("{copy}/.git"), format!("{from}/new"));
-    let has = || (Stray(&git).has(&[&new], "commit").unwrap(), Stray(&git).has_files(&[&file]).unwrap());
+    let has = || (Stray::known(&git).has(&[&new], "commit").unwrap(), Stray::known(&git).has_files(&[&file]).unwrap());
     assert_eq!(has(), (vec![false], vec![false]));
     // Anybody else who asks gets it.
     its.git(&format!("-C {copy} cat-file -p {new}:new"));
@@ -857,12 +1013,11 @@ fn a_commit_counts_if_the_one_that_it_came_from_has_lost_it() {
             its.git(&format!("-C {copy} fetch -q"));
             fs::remove_dir_all(one).unwrap();
         },
-        // Its settings have a short name for a folder, which looks like another computer's.
+        // The user's settings have a short name for a folder, which looks like another computer's.
         |its, copy| {
             let one = its.cloned(&its.main(), Path::new(&format!("{copy}-2")));
             commits(its, &one);
-            its.git(&format!("-C {copy} config url.{copy}.insteadOf work:app"));
-            its.git(&format!("-C {copy} fetch -q work:app-2 HEAD:refs/heads/x"));
+            its.git(&format!("-C {copy} -c url.{copy}.insteadOf=work:app fetch -q work:app-2 HEAD:refs/heads/x"));
             its.git(&format!("-C {copy} fetch -q"));
             fs::remove_dir_all(one).unwrap();
         },
@@ -1694,24 +1849,42 @@ fn a_bare_clone_counts_once_something_has_come_into_it() {
     }
 }
 
+/// As SwiftPM does.
+fn builds(its: &Topic, tree: &str) {
+    let (other, all, one) = (other(its), format!("{tree}/.build/repositories/lib"), format!("{tree}/.build/checkouts/lib"));
+    its.git(&format!("clone -q --mirror file://{other} {all}"));
+    is_from_afar(&other, &all);
+    its.git(&format!("clone -q --shared --no-checkout {all} {one}"));
+    its.git(&format!("-C {one} checkout -q --detach v1"));
+    writes(&one, "built");
+}
+
+fn ignores(git: &str) {
+    fs::create_dir_all(format!("{git}/info")).unwrap();
+    fs::write(format!("{git}/info/exclude"), ".build/\n").unwrap();
+}
+
+/// What its settings are like is told first. Else it would count as a package like any other, whose commits went with the worktree.
+#[test]
+fn a_package_with_odd_settings_stays() {
+    let (its, scratchpad) = finished();
+    let (tree, copy) = (its.tree("feat/x"), scratchpad.join("copy"));
+    ignores(&format!("{}/.git", its.main()));
+    builds(&its, &tree);
+    copies(&tree, &copy.to_string_lossy());
+    its.git(&format!("-C {}/.build/checkouts/lib config gpg.program x", copy.display()));
+    its.passes("--remove w1").has("its settings: gpg.program isn't known here");
+    // A later round has said it already.
+    its.passes("--remove-done").is("");
+    assert!(!Path::new(&tree).exists() && copy.exists());
+}
+
 /// They are in a folder that git ignores, as in the topic's own worktree, whose packages nobody asks about either. In a copy of that nothing
 /// says any more that they came over the network, and once it's gone they can't be read.
 #[test]
 fn nobody_is_asked_about_the_packages_of_a_build() {
-    fn builds(its: &Topic, tree: &str) {
-        let (other, all, one) = (other(its), format!("{tree}/.build/repositories/lib"), format!("{tree}/.build/checkouts/lib"));
-        its.git(&format!("clone -q --mirror file://{other} {all}"));
-        is_from_afar(&other, &all);
-        its.git(&format!("clone -q --shared --no-checkout {all} {one}"));
-        its.git(&format!("-C {one} checkout -q --detach v1"));
-        writes(&one, "built");
-    }
-    fn ignores(git: &str) {
-        fs::create_dir_all(format!("{git}/info")).unwrap();
-        fs::write(format!("{git}/info/exclude"), ".build/\n").unwrap();
-    }
     type Does = fn(&Topic, &str);
-    let all: [(Does, bool); 8] = [
+    let all: [(Does, bool); 10] = [
         (
             |its, copy| {
                 let tree = its.tree("feat/x");
@@ -1749,6 +1922,24 @@ fn nobody_is_asked_about_the_packages_of_a_build() {
                 commits(its, copy);
                 its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
                 commits(its, &format!("{copy}/lib"));
+            },
+            true,
+        ),
+        // Or somebody has committed something in it.
+        (
+            |its, copy| {
+                ignores(&format!("{copy}/.git"));
+                builds(its, copy);
+                commits(its, &format!("{copy}/.build/checkouts/lib"));
+            },
+            true,
+        ),
+        // Or has put something aside.
+        (
+            |its, copy| {
+                ignores(&format!("{copy}/.git"));
+                builds(its, copy);
+                its.git(&format!("-C {copy}/.build/checkouts/lib stash push -q --include-untracked"));
             },
             true,
         ),

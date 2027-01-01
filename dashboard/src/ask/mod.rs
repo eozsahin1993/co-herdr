@@ -7,6 +7,7 @@
 pub mod beside;
 pub mod git;
 pub mod github;
+mod harmless;
 pub mod herdr;
 pub mod lock;
 pub mod processes;
