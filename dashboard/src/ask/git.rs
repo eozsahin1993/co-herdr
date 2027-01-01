@@ -127,11 +127,6 @@ impl At<'_> {
         !self.0.is_empty() && matches!(std::fs::exists(self.0), Ok(false))
     }
 
-    /// All commits that something in it leads to.
-    pub fn all_commits(&self) -> Result<HashSet<String>> {
-        Ok(self.run_to_its_end(&["rev-list", "--all"])?.lines().map(str::to_owned).collect())
-    }
-
     /// The commit that a name stands for, if there is one.
     pub fn commit(&self, name: &str) -> Option<String> {
         self.surely_commit(name).ok().flatten()
@@ -490,15 +485,52 @@ pub struct Change {
 }
 
 impl Stray<'_> {
-    fn run(&self, more: &[&str], args: &[&str]) -> Result<String> {
-        super::run_to_its_end("git", &[&["--git-dir", self.0], more, &Self::QUIET, args].concat())
+    /// With that to read.
+    fn ask(&self, input: Option<&str>, more: &[&str], args: &[&str]) -> Result<String> {
+        // Where a git doesn't know the variable, it fails in place of a fetch.
+        const QUIET: [&str; 7] =
+            ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never"];
+        let all = [&["GIT_NO_LAZY_FETCH=1", "git", "--git-dir", self.0], more, &QUIET, args].concat();
+        let end = super::end_within(DAY, Group::Ours, input, "env", &all)?;
+        Ok(super::text(&super::passed("git", args, end)?))
     }
 
-    const QUIET: [&str; 7] =
-        ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never"];
+    fn run(&self, args: &[&str]) -> Result<String> {
+        self.ask(None, &[], args)
+    }
+
+    /// For each of these, whether it's there and of that kind, also if nothing leads to it any more.
+    pub fn has(&self, these: &[&str], kind: &str) -> Result<Vec<bool>> {
+        if these.is_empty() {
+            return Ok(vec![]);
+        }
+        let input = these.join("\n") + "\n";
+        let all = self.ask(Some(&input), &[], &["cat-file", "--batch-check=%(objecttype)"])?;
+        let all: Vec<bool> = all.lines().map(|its| its == kind).collect();
+        if all.len() == these.len() {
+            Ok(all)
+        } else {
+            Err(Failed::new("git cat-file", Why::Odd))
+        }
+    }
+
+    /// For each of these files, whether it has one with just that in it, under any name. Of a name with two lines nobody can ask.
+    pub fn has_files(&self, files: &[&str]) -> Result<Vec<bool>> {
+        if files.is_empty() {
+            return Ok(vec![]);
+        }
+        let input = files.join("\n") + "\n";
+        let all = self.ask(Some(&input), &[], &["hash-object", "--no-filters", "--stdin-paths"])?;
+        let all: Vec<&str> = all.lines().collect();
+        if all.len() == files.len() {
+            self.has(&all, "blob")
+        } else {
+            Err(Failed::new("git hash-object", Why::Odd))
+        }
+    }
 
     pub fn remotes(&self) -> Result<Vec<Remote>> {
-        let all = self.run(&[], &["config", "--local", "-z", "--get-regexp", r"^remote\..*\.(url|fetch)$"]);
+        let all = self.run(&["config", "--local", "-z", "--get-regexp", r"^remote\..*\.(url|fetch)$"]);
         let Some(all) = said_or_no(all)? else { return Ok(vec![]) };
         let all: Vec<(&str, &str)> = all.split('\0').filter_map(|one| one.split_once('\n')).collect();
         let remote = |(key, address): &(&str, &str)| {
@@ -512,64 +544,75 @@ impl Stray<'_> {
     }
 
     /// All commits that something in it leads to, also a worktree of it, each with its first line, but for those under these names, and
-    /// those that are in one of these commits. `tags`: also those that only a tag leads to. And each stash, as one.
-    pub fn commits(&self, kept: &[&str], but: &[&str], tags: bool) -> Result<Vec<(String, String)>> {
+    /// those that are in one of these commits. Those that only a tag leads to can have come with a clone: of them, the ones that are as
+    /// new as that, if it's known. And each stash, as one.
+    pub fn commits(&self, kept: &[&str], but: &[&str], cloned: Option<&str>) -> Result<Vec<(String, String)>> {
+        const LINE: &str = "--pretty=tformat:%H %s";
+        let (stash, since) = (format!("--glob={}", pattern("refs/stash")), cloned.map(|when| format!("--since={when}")));
         let kept: Vec<String> = kept.iter().map(|names| format!("--glob={names}")).collect();
-        let mut args = vec!["rev-list", "--pretty=tformat:%s", "--exclude=refs/stash"];
-        args.extend((!tags).then_some("--exclude=refs/tags/*"));
-        args.extend(["--all", "--not"]);
-        args.extend(kept.iter().map(String::as_str).chain(but.iter().copied()));
-        // Only the last stash has a name. The others are in its log.
-        let stashes =
-            self.run(&[], &["rev-list", "--pretty=tformat:%s", "--walk-reflogs", &format!("--glob={}", pattern("refs/stash"))])?;
-        let all = stashes + &self.run(&[], &args)?;
-        // "commit <name>", and the line below it.
-        let lines: Vec<&str> = all.split_terminator('\n').collect();
-        let commit = |two: &[&str]| Some((two[0].strip_prefix("commit ")?.to_owned(), two.get(1)?.to_string()));
-        lines.chunks(2).map(|two| commit(two).ok_or_else(|| Failed::new("git rev-list", Why::Odd))).collect()
+        let but: Vec<&str> = ["--not"].into_iter().chain(kept.iter().map(String::as_str)).chain(but.iter().copied()).collect();
+        let asks: [&[&str]; 4] = [
+            // Only the last stash has a name, and the others are in its log, if it has one.
+            &["--walk-reflogs", &stash],
+            &["--no-walk", &stash],
+            &[&["--exclude=refs/stash", "--exclude=refs/tags/*", "--all"], &but[..]].concat(),
+            &[&since.as_deref().into_iter().chain(["--tags"]).collect::<Vec<_>>(), &but[..]].concat(),
+        ];
+        let (mut all, mut seen) = (vec![], HashSet::new());
+        for ask in asks {
+            // "commit <name>", and below it the line that was asked for.
+            for line in self.run(&[&["rev-list", LINE], ask].concat())?.lines().filter(|line| !line.starts_with("commit ")) {
+                let (commit, line) = line.split_once(' ').ok_or_else(|| Failed::new("git rev-list", Why::Odd))?;
+                if seen.insert(commit.to_owned()) {
+                    all.push((commit.to_owned(), line.to_owned()));
+                }
+            }
+        }
+        Ok(all)
     }
 
     /// The commits that it began with: those without one before them, as far as it has them.
     pub fn first_commits(&self) -> Result<Vec<String>> {
-        Ok(self.run(&[], &["rev-list", "--max-parents=0", "--all"])?.lines().map(str::to_owned).collect())
+        Ok(self.run(&["rev-list", "--max-parents=0", "--all"])?.lines().map(str::to_owned).collect())
     }
 
-    pub fn has_commit(&self, commit: &str) -> bool {
-        self.run(&[], &["cat-file", "-e", &format!("{commit}^{{commit}}")]).is_ok()
+    /// All commits that something in it leads to, also only a log, and those that this one leads to, if it still has it.
+    pub fn all_commits(&self, and: Option<&str>) -> Result<HashSet<String>> {
+        self.led_to(&[&["--all", "--reflog"], and.as_slice()].concat())
     }
 
-    /// What isn't committed in that worktree of it. Not that a file is gone: there is nothing to lose. `each`: also every file of a
-    /// folder that is new.
-    pub fn uncommitted(&self, worktree: &str, each: bool) -> Result<Vec<Change>> {
-        let untracked = if each { "--untracked-files=all" } else { "--untracked-files=normal" };
-        let all = self.run(&["--work-tree", worktree], &["status", "--porcelain", "-z", "--no-renames", untracked])?;
+    /// The same of these names, and of these commits, as far as it has them.
+    pub fn commits_under(&self, names: &[&str], commits: &[&str]) -> Result<HashSet<String>> {
+        let names: Vec<String> = names.iter().map(|names| format!("--glob={names}")).collect();
+        let all: Vec<&str> = names.iter().map(String::as_str).chain(commits.iter().copied()).collect();
+        if all.is_empty() {
+            Ok(HashSet::new())
+        } else {
+            self.led_to(&all)
+        }
+    }
+
+    fn led_to(&self, by: &[&str]) -> Result<HashSet<String>> {
+        Ok(self.run(&[&["rev-list", "--ignore-missing"], by].concat())?.lines().map(str::to_owned).collect())
+    }
+
+    /// What isn't committed in that worktree of it, each file by itself. Not that one is gone: there is nothing to lose.
+    pub fn uncommitted(&self, worktree: &str) -> Result<Vec<Change>> {
+        let ask = |args: &[&str]| self.ask(None, &["--work-tree", worktree], args);
+        let all = ask(&["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])?;
         let is_gone = |line: &str| line.bytes().take(2).all(|c| c == b' ' || c == b'D');
         let change = |line: &str| Some(Change { line: line.to_owned(), name: line.get(3..)?.to_owned() });
         let all = all.split_terminator('\0').filter(|line| !is_gone(line));
-        all.map(|line| change(line).ok_or_else(|| Failed::new("git status", Why::Odd))).collect()
+        let mut all =
+            all.map(|line| change(line).ok_or_else(|| Failed::new("git status", Why::Odd))).collect::<Result<Vec<_>>>()?;
+        // Somebody can have told git not to look at some of them: as S those, or with a small letter.
+        let marked = ask(&["ls-files", "-v", "-z"])?;
+        let marked = marked.split_terminator('\0').filter(|line| line.starts_with(|c: char| c == 'S' || c.is_ascii_lowercase()));
+        let there = |name: &&str| std::fs::symlink_metadata(Path::new(worktree).join(name)).is_ok();
+        let marked = marked.filter_map(|line| line.get(2..)).filter(there);
+        all.extend(marked.map(|name| Change { line: name.to_owned(), name: name.to_owned() }));
+        Ok(all)
     }
-}
-
-/// For each of these files, whether the repository has one with just that in it, under any name.
-pub fn has_files(repo: &str, files: &[&str]) -> Result<Vec<bool>> {
-    let odd = |what| Failed::new(what, Why::Odd);
-    if files.iter().any(|file| file.contains('\n')) {
-        return Err(odd("a file with two lines as its name"));
-    }
-    let ask = |input: String, args: &[&str]| -> Result<Vec<String>> {
-        let all = super::run_on(&input, "git", &[&["--git-dir", repo], args].concat())?;
-        let all: Vec<String> = all.lines().map(str::to_owned).collect();
-        if all.len() == files.len() {
-            Ok(all)
-        } else {
-            Err(odd("git"))
-        }
-    };
-    let lines = |all: &[&str]| all.iter().map(|one| format!("{one}\n")).collect();
-    let names = ask(lines(files), &["hash-object", "--no-filters", "--stdin-paths"])?;
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let kinds = ask(lines(&names), &["cat-file", "--batch-check=%(objecttype)"])?;
-    Ok(kinds.iter().map(|kind| kind == "blob").collect())
 }
 
 /// For --glob, which takes a name without a pattern in it for that of a folder.

@@ -121,7 +121,12 @@ pub trait Agent: Sync {
         vec![]
     }
 
-    /// The same of all sessions that run now, whoever started them. Fails if that can't be told of one of them: then all folders stay.
+    /// Whether that conversation may have another one, as the line that says so can't be read.
+    fn temp_unread(&self, _talk: &str) -> bool {
+        false
+    }
+
+    /// The folders of all sessions that run now, whoever started them. Fails if that can't be told of one of them: then all folders stay.
     fn temp_in_use(&self) -> Result<Vec<PathBuf>> {
         Ok(vec![])
     }

@@ -24,6 +24,12 @@ pub fn of(talk: &str, began_in: &Path) -> Vec<PathBuf> {
     there(talk, named)
 }
 
+/// Whether a line of that conversation names its scratchpad and can't be read, and no other one names it.
+pub fn unread(talk: &str) -> bool {
+    let named: Vec<_> = Talk::of(talk).iter().flat_map(Talk::scratchpads).collect();
+    !named.is_empty() && named.iter().all(Result::is_err)
+}
+
 /// Those of all sessions that run now. Fails if that can't be told of one of them.
 pub fn in_use() -> Result<Vec<PathBuf>> {
     let mut all = vec![];

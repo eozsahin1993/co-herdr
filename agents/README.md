@@ -33,7 +33,8 @@ place in the list `ALL`. The compiler says what is missing. What has an answer i
 | `closes_question` | the key that closes a question without an answer |
 | `was_told` | whether a session in that folder was given that text at that time, in seconds, or later, by the agent's own record of its conversations. A start that was killed right after it sent the brief goes by this. It can be left out: then, as in doubt, the brief is sent again |
 | `pulls` | the pull requests that were opened or worked with in a conversation. If that can't be told, as when the conversation isn't there, fail: then its worktree stays. It can be left out if the agent doesn't note them |
-| `temp_folders` | the folders for temporary files that a conversation had and no other session, if it began in that folder. They are deleted with the worktree, so only what is surely so. It can be left out, and so can the next two: then none are |
+| `temp_folders` | the folders for temporary files that a conversation had and no other session, if it began in that folder. They are deleted with the worktree, so only what is surely so. It can be left out, and so can the next three: then none are |
+| `temp_unread` | whether a conversation may have another one, as the line that says so can't be read. That one stays, and is named |
 | `temp_in_use` | those of all sessions that run now. If that can't be told of one of them, fail: then all of them stay |
 | `talks_in` | the conversations that began in that folder, to name those that Heel doesn't know |
 | `least_compact` | only for what a coordinator runs on: the fewest tokens to compact at |

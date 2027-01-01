@@ -221,7 +221,8 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
     let talks = if all_the_same && lead_turn.is_none() { told(place.open_talks(tree, &branch)) } else { Some(vec![]) };
     let Some(talks) = talks else { return Ok(Did::CantTell) };
     // Only as long as it's there can anybody tell which these are.
-    let (mut left, strange) = place.goes_with(tree, &head, &agreed)?;
+    let waiting = told(place.left_over()).unwrap_or_default();
+    let (mut left, strange) = place.goes_with(tree, &head, &agreed, &waiting)?;
     // A full disk must not keep a topic from being removed: once it's gone there is room, and it's written down then.
     told(place.keep(&left));
     herdr::remove_worktree(&tree.space, all_the_same)?;
@@ -235,8 +236,9 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
 /// Deletes the temporary folders of the sessions of all topics that are gone, as far as they may go by now. It says how much that freed,
 /// and which ones stay, but not again and again. Only after all topics that go now: their sessions need a moment to end.
 fn clear(place: &Place, say: Say) -> Result<()> {
-    for mut left in place.left_over()? {
-        let cleared = place.clear(&left)?;
+    let all = place.left_over()?;
+    for mut left in all.clone() {
+        let cleared = place.clear(&left, &all);
         let label = left.label.clone().unwrap_or_default();
         if let Some(bytes) = cleared.freed {
             say(&view::freed(&label, bytes));

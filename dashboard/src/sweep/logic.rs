@@ -264,6 +264,8 @@ pub enum Strange {
     Unknown,
     /// One of them had it, but it began elsewhere.
     Elsewhere,
+    /// It's a conversation that may have one: the line that names it can't be read.
+    Unread,
 }
 
 /// A commit or a changed file in a repository there, that is nowhere else.
@@ -302,6 +304,8 @@ object! {
         pub head: Option<String>,
         /// The conversations that its agents had there.
         pub talks: Vec<String>,
+        /// The folders that they had then.
+        pub folders: Vec<String>,
         /// The processes of its agents: the number of each, and when it started.
         pub processes: Vec<String>,
         /// What is only in these folders, and the user agreed to lose.

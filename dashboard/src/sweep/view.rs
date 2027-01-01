@@ -199,6 +199,9 @@ pub fn did(tree: &Tree, did: &Did, into: &str) -> String {
                         "stays: a session had it that began there, and no agent of Heel's is known to have had that one"
                     }
                     Strange::Elsewhere => "doesn't go with it: its session began elsewhere",
+                    Strange::Unread => {
+                        "can have a temporary folder, which stays: the line of this conversation that names it can't be read"
+                    }
                 };
                 format!("\n{} {}: {} {why}", tree.space, tree.label, clean(folder))
             });

@@ -149,6 +149,10 @@ impl Agent for Claude {
         claude_temp::of(talk, began_in)
     }
 
+    fn temp_unread(&self, talk: &str) -> bool {
+        claude_temp::unread(talk)
+    }
+
     fn temp_in_use(&self) -> Result<Vec<PathBuf>> {
         claude_temp::in_use()
     }
