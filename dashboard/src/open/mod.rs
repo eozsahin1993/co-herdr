@@ -3,13 +3,16 @@
 //!     heel open [<folder>]          as typed, and as the key in herdr runs it: see ../../../herdr-plugin.toml. That does it twice:
 //!                                   - in the background, for the folder of the pane the user is in. If the coordinator runs, that's all
 //!                                   - or else again in a small window, as it then takes a while, and may have to ask something
-//!     heel start-coordinator [<word>]  what /heel in Claude runs, by the skill's start.sh: it only says where the coordinator is
+//!     heel start-coordinator [<word>]  what /heel in Claude runs, by the skill's start.sh: it only says where the coordinator is. With
+//!                                   report, usage or settings, as in /heel report, it starts nothing: it opens that pane again if it
+//!                                   was closed, and prints what it shows as a list for the chat
 //!
 //! However much is left of the coordinator that a project has, it comes back:
 //!   - its workspace is open in herdr:       as `heel resume` does it, which leaves a complete one alone
 //!   - its worktree is there, but not open:  opens it, then the same
 //!
-//! Those with a name of their own, and those started with --no-repo, count too. Where there is none, `heel init` starts one.
+//! Those with a name of their own, and those started with --no-repo, count too. Where there is none, `heel init` starts one, for
+//! /heel only in a git repository.
 
 pub mod data;
 pub mod logic;
