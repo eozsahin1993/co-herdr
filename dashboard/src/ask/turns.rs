@@ -96,6 +96,7 @@ impl Mark {
 
 /// When an event happened, which is to be written down.
 pub struct Since {
+    /// By the clock of then, as the marks of the others have it. It lies ahead if that was set back since.
     pub at: f64,
     /// The mark that hook.sh left for it at that moment, as it had to wait for this program.
     mark: Option<PathBuf>,
@@ -109,12 +110,12 @@ impl Since {
         Since { at: now(), mark: None }
     }
 
-    /// Given what the name of its mark ends with. It's never from a time to come, if the clock was set back: what the user writes next is later.
+    /// Given what the name of its mark ends with.
     pub fn mark(file: &Path, end: &str) -> Self {
         let mut mark = file.as_os_str().to_owned();
         mark.push(format!("{MARK}{end}"));
         let mark = PathBuf::from(mark);
-        Since { at: written(&mark).unwrap_or_else(now).min(now()), mark: Some(mark) }
+        Since { at: written(&mark).unwrap_or_else(now), mark: Some(mark) }
     }
 
     fn is(&self, mark: &Mark) -> bool {

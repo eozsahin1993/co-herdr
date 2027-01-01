@@ -416,6 +416,21 @@ fn what_waited_is_never_from_a_time_to_come() {
     gone.is_known();
     gone.hook(0, WROTE, &[]);
     assert!(gone.lead.talks().contains("the user wrote to it at"), "{}", gone.lead.talks());
+    // Set back by less than a second, two that wait keep their order, also if the second one is the first to see the program.
+    let [first, second] = gone.both_wait(ASKED, WROTE, &["TURN_LOCK=25"]);
+    first.signal("STOP");
+    let mut marks = gone.lead.marks();
+    marks.sort_by_key(|mark| fs::metadata(mark).unwrap().modified().unwrap());
+    let now = SystemTime::now();
+    for (mark, ahead) in marks.iter().zip([900, 950]) {
+        File::options().append(true).open(mark).unwrap().set_modified(now + Duration::from_millis(ahead)).unwrap();
+    }
+    gone.comes();
+    thread::sleep(Duration::from_millis(800));
+    first.signal("CONT");
+    [first, second].into_iter().for_each(|hook| drop(gone.ends(0, hook, "both")));
+    gone.is_known();
+    assert!(gone.lead.talks().contains("the user wrote to it at"), "{}", gone.lead.talks());
 }
 
 /// Nobody waits for long for one that doesn't go on. What it had to write down came before the other then, so nobody knows.
