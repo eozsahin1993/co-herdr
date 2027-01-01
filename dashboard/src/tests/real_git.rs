@@ -20,6 +20,7 @@ pub fn lay_out(root: &Path) -> BTreeMap<OsString, OsString> {
     static MADE: OnceLock<(PathBuf, Files)> = OnceLock::new();
     let (first, files) = MADE.get_or_init(|| {
         let first = env::temp_dir().canonicalize().unwrap().join(format!("heel-repos-{}", std::process::id()));
+        drop(fs::remove_dir_all(&first)); // of one that was stopped right here, and had the same number
         fs::create_dir(&first).unwrap();
         make(&first);
         let mut files = vec![];

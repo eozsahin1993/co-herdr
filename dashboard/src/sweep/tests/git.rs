@@ -1,7 +1,7 @@
 //! A topic with the real git, for what sweep.sh finds and removes: no made-up one would show what a worktree or a branch really loses.
 
 use crate::start::Stop;
-use crate::sweep::sweep;
+use crate::sweep::asked;
 use crate::world::World;
 use serde_json::{json, Value};
 use std::fs;
@@ -76,9 +76,13 @@ impl Topic {
 
     fn ends(&self, words: &str, turn: Option<&str>) -> (Said, i32) {
         self.state().warned.clear();
+        if let Some(turn) = turn {
+            self.state().sets.insert("HEEL_LEAD_TURN", turn.to_owned());
+        }
         let words: Vec<&str> = words.split_whitespace().collect();
         let mut lines = vec![];
-        let done = sweep(&words, turn, &mut |line| lines.push(line.to_owned()));
+        let done = asked(&words, &mut |line| lines.push(line.to_owned()));
+        self.state().sets.remove("HEEL_LEAD_TURN");
         let (why, status) = done.map_or_else(|Stop(why, status)| (why, status), |()| (String::new(), 0));
         lines.append(&mut self.state().warned);
         lines.extend(Some(why).filter(|why| !why.is_empty()));

@@ -74,7 +74,7 @@ drawn. The rest is in folders, and each may know only some of the others: `tests
 | `coordinator.rs` | which coordinator a workspace or a folder is of, its own pane, and where it works | `ask/`, `agents/` and `shared/` |
 | `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |
 | `ui/` | what the views draw with: lines, colors, the mouse, the terminal | only the terminal |
-| `tests/` | the made-up world of the tests. Its herdr, GitHub and Claude Code, in `stand_in/`, are those of the shell tests in `tests/` too. `agents.rs` has made-up kinds of agents | |
+| `tests/` | the made-up world of the tests. Its herdr, GitHub and Claude Code, in `stand_in/`, are those of the shell tests in `tests/` too. `real_git.rs` lays out the real git there, for the few that need it. `agents.rs` has made-up kinds of agents | |
 
 A look of the report, for example: `report/data/looks.rs` has `ask/herdr.rs` list what's open, which gives `shared/topic.rs` its
 topics. `report/logic/` makes of each what it's at and whose turn it is, and `report/view/` draws a row of that.

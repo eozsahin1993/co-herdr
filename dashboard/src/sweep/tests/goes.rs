@@ -155,11 +155,17 @@ fn the_hourly_round_goes_on_after_one_that_fails() {
     its.runs("--remove-done").has("w1 feat-x: removed");
 }
 
-/// That it's on hold, that it or what builds on it has an open pull request, or that its lead goes on elsewhere.
+/// That it's on hold, that it or what builds on it has an open pull request, that its lead goes on elsewhere, or that somebody is busy in
+/// it.
 #[test]
 fn nothing_goes_while_the_one_thing_that_keeps_it_cannot_be_told() {
     type Keep = fn(&Topic);
-    let keeps: [(&str, Keep); 4] = [
+    let keeps: [(&str, Keep); 6] = [
+        ("herdr agent list", |its| {
+            its.in_tab("w1", 1, "feat-x", "idle");
+            its.in_tab("w1", 2, "feat-x-docs", "working");
+        }),
+        ("herdr pane list", |its| its.shows("w1", "x", "⏵⏵ auto mode on · 1 shell")),
         ("coordHold", |its| its.mark("feat/x", "coordHold", "true")),
         ("--state open --head feat/x", |its| its.open("feat/x", 7, json!({}))),
         ("--state open --base feat/x", |its| its.open("feat/z", 7, json!({"baseRefName": "feat/x"}))),
@@ -172,6 +178,7 @@ fn nothing_goes_while_the_one_thing_that_keeps_it_cannot_be_told() {
     ];
     for (asks, keep) in keeps {
         let its = merged();
+        its.state().sets.remove("HERDR_SOCKET_PATH"); // so that herdr is asked by its command
         keep(&its);
         let asked = std::rc::Rc::new(std::cell::Cell::new(0));
         let count = asked.clone();

@@ -17,9 +17,14 @@ use std::process::exit;
 type Say<'a> = &'a mut dyn FnMut(&str);
 
 pub fn run(words: &[&str]) -> ! {
-    let Err(Stop(why, status)) = sweep(words, set("HEEL_LEAD_TURN").as_deref(), &mut print) else { exit(0) };
+    let Err(Stop(why, status)) = asked(words, &mut print) else { exit(0) };
     said(&why);
     exit(status)
+}
+
+/// By whoever runs the script. One that has to do with a turn of the lead says that around it.
+fn asked(words: &[&str], say: Say) -> std::result::Result<(), Stop> {
+    sweep(words, set("HEEL_LEAD_TURN").as_deref(), say)
 }
 
 /// What went wrong, if there is more to say than what was printed.
