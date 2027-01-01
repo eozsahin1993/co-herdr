@@ -1,11 +1,11 @@
 name: checks
 
 # Every push to a branch of this repo runs these at once, with or without a pull request, on the branch with main merged in
-# (.github/as-merged.sh). The pull request then doesn't run them again: only one from a fork does, whose pushes nobody sees here.
+# (tools/src/as_merged.rs). The pull request then doesn't run them again: only one from a fork does, whose pushes nobody sees here.
 #
 # A push of Claude's was on a branch try/<commit>-<time> before (tests/try.sh). There a failed job doesn't fail the run, here and in the
 # other workflows of a push, as GitHub would write a mail for each: tests/try.sh reads how the jobs went. If all were green, the push
-# itself runs nothing a second time, unless main has moved on (.github/tried.sh).
+# itself runs nothing a second time, unless main has moved on (tools/src/tried.rs).
 on:
   push:
     branches: ['**']
@@ -22,7 +22,7 @@ concurrency:
 
 env:
   RUSTUP_TOOLCHAIN: 1.101.0  # as in panes.yml: a new Rust has new lints
-  PUSHED_AT: ${{ github.event.repository.pushed_at }}  # for .github/as-merged.sh
+  PUSHED_AT: ${{ github.event.repository.pushed_at }}  # for tools/run.sh as-merged
 
 jobs:
   # Whether the try before this push has checked exactly this. Then the others are skipped, and the run is green by that.
@@ -37,9 +37,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: .github/as-merged.sh
+      - run: tools/run.sh as-merged
       - id: tried
-        run: .github/tried.sh
+        run: tools/run.sh tried
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: .github/as-merged.sh
+      - run: tools/run.sh as-merged
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt
       - run: tests/run.sh --lints
 
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: .github/as-merged.sh
+      - run: tools/run.sh as-merged
       # The ready-made program goes by the checksum of its sources. A change of those has none yet: then run.sh builds it, here in
       # half the time, as it's less optimized. With one built as it's released, panes.yml runs the tests of what it does.
       - run: dashboard/fetch.sh || rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal

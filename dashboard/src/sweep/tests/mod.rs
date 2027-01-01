@@ -200,7 +200,7 @@ fn each_topic_has_a_line() {
             "ask",
             "feat/x",
             "pull request #7 is merged, but nobody can tell whether its lead has another pull request open: what the hook of \
-             feat-x wrote down can't be read: /turns/feat-x.json. Also, its lead has feat/y too, with commits in no merged pull request. Also, it was cut off"
+             feat-x had to write down is missing or can't be read: /turns/feat-x.json. Also, its lead has feat/y too, with commits in no merged pull request. Also, it was cut off"
         )
     );
 }

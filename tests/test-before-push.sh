@@ -8,7 +8,7 @@ source "$(dirname "$0")/lib.sh"
 made_up() {
   made="$T/made"
   git init -q "$made"; cd "$made" || exit 1; git symbolic-ref HEAD refs/heads/main
-  mkdir -p tests dashboard/src bin .github; cp "$root/.github/tried.sh" .github/
+  mkdir -p tests dashboard/src bin tools; script tools/run.sh "exec \"$root/tools/run.sh\" \"\$@\""
   cp "$root"/tests/{run.sh,lib.sh,touched.py,before-push.sh,try.sh} tests/
   echo 'program="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bin/none"' >dashboard/binary.sh
   script dashboard/fetch.sh 'mkdir -p dashboard/bin; printf "#!/bin/sh\n" >dashboard/bin/none; chmod +x dashboard/bin/none'
@@ -46,10 +46,10 @@ all_checks_at_github_come_before_the_push() {
   has "Not pushed: $(git rev-parse --short=7 HEAD) has not passed all checks at GitHub"
   # A branch of a try is there to be checked. A mistake here ends it before.
   local name head; head=$(git rev-parse --short=7 HEAD)
-  passes git push origin "$(.github/tried.sh --commit HEAD):refs/heads/try/$head-1800000000"; lacks tried; passes git push origin HEAD:main; lacks tried
+  passes git push origin "$(tools/run.sh tried --commit HEAD):refs/heads/try/$head-1800000000"; lacks tried; passes git push origin HEAD:main; lacks tried
   # Nothing else goes out under such a name.
   for name in try/some "try/$head" "try/$head-1" "try/$head-1800000001/x" try/1234567-1800000000; do
-    exits 1 git push origin "$(.github/tried.sh --commit HEAD):refs/heads/$name"; has "Give $name another name"; there "$name" ""
+    exits 1 git push origin "$(tools/run.sh tried --commit HEAD):refs/heads/$name"; has "Give $name another name"; there "$name" ""
   done
   exits 1 git push origin "HEAD:refs/heads/try/$(git rev-parse --short=7 HEAD~1)-1800000000"; has "another name"
   passes git push origin --delete "try/$head-1800000000"

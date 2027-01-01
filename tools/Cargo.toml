@@ -1,0 +1,14 @@
+[package]
+name = "heel-tools"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.82"
+publish = false
+license = "MIT"
+
+# None: each job of CI builds this first, and one of them may write to the repo.
+[dependencies]
+
+[[test]]
+name = "checks"
+path = "../tests/checks/main.rs"
