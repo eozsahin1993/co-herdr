@@ -1,6 +1,7 @@
-//! release/release.sh: which tags may become a release, and its notes. gh is a stand-in, so nothing is published.
+//! `tools release`: which tags may become a release, and its notes. gh is a stand-in, so nothing is published.
 
 use crate::check::{of_the_repo, root, Check};
+use crate::heel::program;
 
 fn released(c: &Check, tag: &str) {
     c.fake("releases", &format!(r#"{{"tagName": "{tag}", "isDraft": false, "isPrerelease": {}}}"#, tag.starts_with("panes-")));
@@ -339,19 +340,18 @@ fn both_mac_programs_must_start() {
     c.has("needs a Mac");
 }
 
-/// By its old path, from any folder, with its words and its exit status.
+/// What is started there before it's published: Heel's own program, alone in a folder. It's in no clone, and the folder that it's run in
+/// can have scripts of the same names.
 #[test]
-fn the_script_does_the_same() {
+fn alone_it_runs_no_script_of_the_folder_it_is_in() {
     let c = Check::new();
-    merge(&c, 1, "feat: one");
-    let script = root().join("release/release.sh").to_string_lossy().into_owned();
-    c.passes([&script, "notes", "v0.1.0"]);
-    let by_script = c.out();
-    c.passes("tools release notes v0.1.0");
-    assert_eq!(by_script, c.out());
-    c.exits(2, [script.as_str()]);
-    // Its usage is what its first lines say.
-    let text = of_the_repo("release/release.sh");
-    let usage: Vec<&str> = text.lines().filter_map(|line| line.strip_prefix("#   ")).map(|line| line.trim_end()).collect();
-    assert_eq!(c.out(), usage.join("\n"));
+    let alone = c.at("alone/heel-macos-arm64");
+    c.passes(["mkdir", &c.at("alone")]);
+    c.passes(["cp", program(), &alone]);
+    for script in ["skills/heel-kickoff/start-lead.sh", "bin/installed.sh"] {
+        c.script(c.repo.join(script), &format!("#!/bin/sh\ntouch '{}'\n", c.at("ran")));
+    }
+    c.passes([&alone, "theme"]);
+    c.exits(127, [&alone, "start-worker", "fix/x"]);
+    assert!(!c.has_file("ran"), "it ran a script of the folder it's in");
 }

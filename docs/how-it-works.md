@@ -322,7 +322,6 @@ agents/                  what is special about Claude Code, and how to add anoth
 get.sh                   gets the program, which then gets what is missing, and Heel itself: dashboard/src/get/. What people pipe into bash
 install.sh               gets the program, which then links it all into place: dashboard/src/install/
 herdr-plugin.toml        what makes this repo a plugin of herdr
-release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI
 tools/                   what CI and whoever works on Heel need, such as the release: see developing.md
 tests/                   every check: see developing.md
 docs/                    these pages, and what makes the README's recording and diagram

@@ -1,4 +1,4 @@
-//! The made-up herdr, gh and claude as commands, for the shell tests: tests/lib.sh builds this, and tests/fakes/ calls it. It's only for the
+//! The made-up herdr, gh and claude as commands, for the tests that run commands: tests/stand-in.sh builds this, and tests/fakes/ calls it. It's only for the
 //! tests, and never a part of the program.
 //!
 //!     stand-in herdr|gh|claude <words>...   what that command does. It goes by the files in $FAKE

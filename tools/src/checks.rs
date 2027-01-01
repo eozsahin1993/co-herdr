@@ -1,21 +1,19 @@
-//! Every check of this repo: ShellCheck, the lints and tests of the Rust in dashboard/ and tools/, then the checks of it all, which
-//! are in tests/checks/ and, those that are still in shell, in tests/test-*.sh. CI runs this too.
+//! Every check of this repo: the lints and tests of the Rust in dashboard/ and tools/, then the checks of it all, which are in
+//! tests/checks/. CI runs this too.
 //!
 //!     tests/run.sh                      everything
-//!     tests/run.sh <name>...            only tests/checks/<name>.rs or tests/test-<name>.sh, without the rest
+//!     tests/run.sh <name>...            only tests/checks/<name>.rs, without the rest
 //!     tests/run.sh <name>:<check>...    only those checks, as the functions are called
-//!     tests/run.sh --lints              only ShellCheck and the Rust
+//!     tests/run.sh --lints              only the lints and tests of the Rust
 //!     tests/run.sh --part <n>/<parts>   without those, every <parts>th check of all, from the <n>th on, counted from 0. CI runs all
 //!                                       parts, on a machine each
-//!     tests/run.sh --touched <since> <main>   what goes with the change since those two commits, the nearest first, without
-//!                                       ShellCheck (touched.rs). After HEEL_SECONDS, or 35 of them, it begins no more: before_push.rs
-//!                                       runs this
+//!     tests/run.sh --touched <since> <main>   what goes with the change since those two commits, the nearest first
+//!                                       (touched.rs). After HEEL_SECONDS, or 35 of them, it begins no more: before_push.rs runs this
 //!
 //! With HEEL_LIMIT it waits no longer than that many seconds, says what hadn't finished by then, and takes that for no failure. Who
 //! calls it ends what still runs.
 //!
-//! Needs bash, git, jq, python3, curl for ShellCheck (tests/shellcheck.sh) and cargo, with its clippy and rustfmt. The tests use a
-//! made-up herdr and gh (tests/stand-in.sh), a temp HOME and temp git repos, so they touch nothing real and need no network. Each
+//! Needs bash, git, jq, python3, curl and cargo, with its clippy and rustfmt. The tests use a made-up herdr and gh (tests/stand-in.sh), a temp HOME and temp git repos, so they touch nothing real and need no network. Each
 //! check is a process of its own. They run side by side, and the lints beside them: as many at once as half the cores, or as
 //! HEEL_AT_ONCE says.
 
@@ -31,7 +29,6 @@ use list::Check;
 use pool::{Outcome, Pool, Step};
 use std::cmp::Reverse;
 use std::env;
-use std::path::Path;
 use std::thread::available_parallelism;
 use std::time::{Duration, Instant};
 
@@ -57,7 +54,7 @@ pub fn run(words: &[&str]) -> Done {
     list::has_the_real_tools();
     let folder = Folder::new()?;
     let mut run =
-        Run { pool: Pool::new(at_once, folder.path()), folder, at_once, limit, next: 0, failed: Vec::new(), times: Vec::new() };
+        Run { pool: Pool::new(at_once, folder.path()), _folder: folder, limit, next: 0, failed: Vec::new(), times: Vec::new() };
 
     let mut picked = None;
     match *words {
@@ -90,15 +87,8 @@ pub fn run(words: &[&str]) -> Done {
 /// Which checks `--touched` would run, in their order.
 pub fn prints_touched(since: &str, main: &str) -> Done {
     let folder = Folder::new()?;
-    let mut run = Run {
-        pool: Pool::new(1, folder.path()),
-        folder,
-        at_once: 4,
-        limit: None,
-        next: 0,
-        failed: Vec::new(),
-        times: Vec::new(),
-    };
+    let mut run =
+        Run { pool: Pool::new(1, folder.path()), _folder: folder, limit: None, next: 0, failed: Vec::new(), times: Vec::new() };
     let change = touched::Change::since(since, main)?;
     let rust = [(change.is_in_the_program, "rust"), (change.is_in_the_tools, "tools")];
     rust.iter().filter(|(is_so, _)| *is_so).for_each(|(_, name)| println!("{name}"));
@@ -121,9 +111,8 @@ fn seconds(name: &str) -> Option<Duration> {
 /// All of one call.
 struct Run {
     pool: Pool,
-    /// Where they have what is made once for all of them.
-    folder: Folder,
-    at_once: usize,
+    /// The pool's, which is gone with this.
+    _folder: Folder,
     limit: Option<Instant>,
     /// The first in the pool of which nothing was said yet.
     next: usize,
@@ -133,14 +122,6 @@ struct Run {
 }
 
 impl Run {
-    fn ready(&self) -> &Path {
-        self.folder.path()
-    }
-
-    fn at_once(&self) -> usize {
-        self.at_once
-    }
-
     fn is_time_up(&self) -> bool {
         self.limit.is_some_and(|limit| Instant::now() >= limit)
     }
@@ -148,11 +129,6 @@ impl Run {
     fn fails(&mut self, what: String) {
         println!("FAIL  {what}");
         self.failed.push(what);
-    }
-
-    /// Whether that test file has failed as a whole.
-    fn has_failed(&self, suite: &str) -> bool {
-        self.failed.iter().any(|what| what.starts_with(&format!("tests/test-{suite}.sh: ")))
     }
 
     /// For a moment, unless this is stopped: then all that runs is, too.
@@ -183,7 +159,7 @@ impl Run {
             return Ok(());
         }
         for check in &checks {
-            self.pool.starts(vec![check.step(self.ready())], until);
+            self.pool.starts(vec![check.step()], until);
         }
         Ok(())
     }

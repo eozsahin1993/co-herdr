@@ -1,6 +1,7 @@
 //! What goes out only after its quick checks: `tools before-push`, the hook that calls it, and which checks go with a change.
 
 use crate::check::{root, until, Check};
+use crate::made_up::{self, has_checks};
 use std::fs;
 use std::path::Path;
 
@@ -11,7 +12,7 @@ fn made_up() -> Check {
     c.passes(["git", "init", "-q", &c.at("made")]);
     c.cd(&made);
     c.passes("git symbolic-ref HEAD refs/heads/main");
-    for name in ["run.sh", "lib.sh", "before-push.sh", "try.sh"] {
+    for name in ["run.sh", "before-push.sh", "try.sh"] {
         c.script(c.t.join("made/tests").join(name), &fs::read_to_string(root().join("tests").join(name)).expect("it's there"));
     }
     script(&c, "tools/run.sh", &format!("exec '{}' \"$@\"", c.tools()));
@@ -26,9 +27,10 @@ fn made_up() -> Check {
     script(&c, "bin/apple.sh", "echo from apple");
     script(&c, "bin/pear.sh", r#""$(dirname "$0")/apple.sh""#);
     script(&c, "bin/plum.sh", "echo from plum");
+    has_checks(&c);
     a_test(&c, "apple", r#"[[ $("$root/bin/apple.sh") == *apple ]] || fail "apple is wrong""#);
     a_test(&c, "plum", r#"[[ $("$root/bin/plum.sh") == *plum ]] || fail "plum is wrong""#);
-    a_test(&c, "all", r#"! grep forbidden "$root"/bin/* || fail "a forbidden word""#);
+    a_test(&c, "all", r#"! grep forbidden "$root"/bin/* || fail "a forbidden word" # it reads files()"#);
     saves(&c, "first");
     c.passes(["git", "remote", "add", "origin", &c.at("other.git")]);
     c.passes(["git", "init", "-q", "--bare", &c.at("other.git")]);
@@ -47,12 +49,9 @@ fn script(c: &Check, name: impl AsRef<Path>, text: &str) {
     c.script(c.t.join("made").join(name), &format!("#!/usr/bin/env bash\n{text}\n"));
 }
 
-/// A test file with one check, which does that.
+/// A file with one check, which does that.
 fn a_test(c: &Check, name: &str, does: &str) {
-    let text = format!(
-        "# shellcheck source=tests/lib.sh\nsource \"$(dirname \"$0\")/lib.sh\"\nworks() {{\n  {does}\n}}\ncheck works\nfinish"
-    );
-    script(c, format!("tests/test-{name}.sh"), &text);
+    made_up::a_test(c, name, &[("works", does)]);
 }
 
 fn saves(c: &Check, message: &str) {
@@ -196,8 +195,7 @@ fn it_is_checked_with_main_merged_in() {
         c.cd(c.t.join("made"));
     };
     let a_strange_word = || {
-        let text = c.text("made/tests/test-all.sh").replace("grep forbidden", "grep strange").replace("a forbidden", "a strange");
-        c.write("main/tests/test-all.sh", text);
+        c.write("main/tests/checks/all.rs", c.text("made/tests/checks/all.rs").replace("forbidden", "strange"));
     };
     on_main(&a_strange_word);
     c.exits(1, PUSH);
@@ -330,7 +328,7 @@ fn after_a_change_of_the_tools_all_of_theirs_are_near() {
     saves(&c, "a workflow");
     assert_eq!(picks(), "all:works\nrelease:works\nas-merged:works\nrun:works");
     // And none of them after a change of Heel, whatever words they share.
-    commits(&c, "bin/apple.sh", "true works root lib.sh finish");
+    commits(&c, "bin/apple.sh", "true works root");
     assert_eq!(picks(), "all:works\napple:works");
 }
 
@@ -505,24 +503,21 @@ fn after_a_while_none_begins() {
 #[test]
 fn stopped_it_leaves_nothing_running() {
     let c = made_up();
-    // The check itself, its temp folder, that of the run, and that of all.
-    a_test(&c, "apple", &format!("echo \"$$ $T $check_ready $root\" >'{}'; sleep 60", c.at("runs")));
+    a_test(&c, "apple", &format!("mktemp -d; echo \"$$ $root\" >'{}'; sleep 60", c.at("runs")));
     saves(&c, "a slow one");
     for signal in ["TERM", "HUP"] {
         c.write("runs", "");
         let push = c.starts("tests/before-push.sh");
         until("the check runs", || c.text("runs").ends_with('\n'));
         let said = c.text("runs");
-        let (id, folders) = said.trim().split_once(' ').expect("it's both");
-        let folders: Vec<&str> = folders.split(' ').collect();
-        assert!(folders.len() == 3 && folders.iter().all(|folder| Path::new(folder).is_dir()), "{said}");
+        let (id, folder) = said.trim().split_once(' ').expect("it's both");
+        assert!(Path::new(folder).is_dir() && folder.starts_with(&c.at("tmp")), "{said}");
         assert!(runs(&c, id), "it doesn't run");
         push.gets(signal);
         assert_eq!(push.ends(), 1, "it said that all is well");
         assert!(!runs(&c, id), "the check goes on");
-        for folder in folders {
-            assert!(!Path::new(folder).exists(), "{folder} is left");
-        }
+        // Those of the check, of the run, and of all.
+        assert_eq!(fs::read_dir(c.t.join("tmp")).expect("it's there").count(), 0, "a folder is left");
     }
 }
 
@@ -548,7 +543,6 @@ fn stand_ins(c: &Check) {
     for tool in ["pkill", "killall"] {
         script(c, c.t.join("bin").join(tool), &format!("echo \"{tool} $*\" >>'{}'", c.at("ended")));
     }
-    c.set("PATH", format!("{}:{}", c.at("bin"), c.asks("sh -c 'echo \"$PATH\"'")));
 }
 
 #[test]

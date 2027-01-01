@@ -112,18 +112,14 @@ fn is_about_something(file: &str) -> bool {
 /// the tests are about nothing.
 fn names_of(file: &str) -> Vec<String> {
     let file = file.strip_prefix("tests/").map_or(file, |file| file.rsplit('/').next().unwrap_or(file));
-    let name = |part: &str| {
-        let part = part.split('.').next().unwrap_or_default().replace('_', "-");
-        part.strip_prefix("test-").map(str::to_owned).unwrap_or(part)
-    };
+    let name = |part: &str| part.split('.').next().unwrap_or_default().replace('_', "-");
     file.split('/').map(name).filter(|name| !name.is_empty()).collect()
 }
 
 /// Whether it's for whoever works on Heel: also the checks of that.
 fn is_a_tool(file: &str) -> bool {
     let is_about_one = || names_of(file).iter().any(|name| name == "try" || OF_THE_TOOLS.contains(&name.as_str()));
-    ["tools/", "release/", ".github/"].iter().any(|folder| file.starts_with(folder))
-        || file.starts_with("tests/") && is_about_one()
+    ["tools/", ".github/"].iter().any(|folder| file.starts_with(folder)) || file.starts_with("tests/") && is_about_one()
 }
 
 fn is_of_the_program(file: &str) -> bool {
@@ -133,7 +129,7 @@ fn is_of_the_program(file: &str) -> bool {
 }
 
 /// The tests in Rust run the scripts too: those in dashboard/tests/real/ and program/, which also read what Claude Code and herdr go by.
-/// What bin/installed.sh and lock.sh say is in Rust too, and its tests hold both to the same. And dashboard/tests/sources/ reads them all.
+/// What bin/installed.sh says is in Rust too, and its tests hold both to the same. And dashboard/tests/sources/ reads them all.
 fn is_run_by_its_tests(file: &str) -> bool {
     let is_one_of = |folder: &str| file.strip_prefix(folder).is_some_and(|name| !name.contains('/'));
     ["bin/heel", "herdr-plugin.toml", "install.sh", "tests/stand-in.sh"].contains(&file)
@@ -150,7 +146,7 @@ pub fn nearest(checks: Vec<Check>, change: &Change) -> Vec<Check> {
         .map(|check| {
             let source = files.entry(check.file()).or_insert_with_key(|file| {
                 let text = fs::read(file).map(|text| String::from_utf8_lossy(&text).into_owned()).unwrap_or_default();
-                Source::new(&text, check.is_rust())
+                Source::new(&text)
             });
             source.text_of(&check.name)
         })
@@ -167,12 +163,11 @@ pub fn nearest(checks: Vec<Check>, change: &Change) -> Vec<Check> {
     for (check, text) in checks.into_iter().zip(&texts) {
         let of_the_tools = of_the_tools(&check);
         let score = if of_the_tools { tools.next() } else { heels.next() }.unwrap_or_default();
-        let reads = if check.is_rust() { rust_reads_the_repo(text) } else { shell_reads_the_repo(text) };
-        let place = if reads {
+        let place = if reads_the_repo(text) {
             0
         } else if change.names(&check.suite) {
             1
-        } else if of_the_tools && change.is_of(true) || check.is_rust() && all_need_it {
+        } else if of_the_tools && change.is_of(true) || all_need_it {
             2
         } else if !of_the_tools && change.is_of(false) && score > AT_LEAST {
             3
@@ -201,35 +196,12 @@ fn scores(checks: &[BTreeSet<String>], change: &BTreeSet<String>) -> Vec<f64> {
 }
 
 /// check.rs has these for what a check says of a file of this repo itself.
-fn rust_reads_the_repo(text: &str) -> bool {
+fn reads_the_repo(text: &str) -> bool {
     ["files(", "of_the_repo("].iter().any(|call| text.contains(call))
-}
-
-/// Not one that reads a single script, which is about that, or copies the checkout to run it.
-fn shell_reads_the_repo(text: &str) -> bool {
-    const READ: [&str; 10] = ["grep", "sed", "awk", "cat", "head", "jq", "cksum", "cmp", "diff", "for"];
-    let reads = |line: &str| {
-        let lists = line.split_once("ls-files").is_some_and(|(_, after)| !is_a_word_in("tar", after));
-        lists
-            || line.match_indices("$root").any(|(at, root)| {
-                let after = &line[at + root.len()..];
-                let Some(path) = after.strip_prefix('"').unwrap_or(after).strip_prefix('/') else { return false };
-                let path = path.split(|one: char| !(is_of_a_word(one) || "./*-".contains(one))).next().unwrap_or_default();
-                let of_the_command = line[..at].rsplit([';', '|', '&']).next().unwrap_or_default();
-                let is_read = READ.iter().any(|command| is_a_word_in(command, of_the_command));
-                let is_a_script = path.ends_with(".sh") && !path.contains('*');
-                after.starts_with('/') && path.contains(".md") || is_read && !path.starts_with("tests/") && !is_a_script
-            })
-    };
-    text.lines().any(reads)
 }
 
 fn is_of_a_word(one: char) -> bool {
     one.is_alphanumeric() || one == '_'
-}
-
-fn is_a_word_in(word: &str, text: &str) -> bool {
-    text.split(|one| !is_of_a_word(one)).any(|one| one == word)
 }
 
 /// The names and the options in a text, without its comments.
@@ -262,10 +234,8 @@ struct Source {
 }
 
 impl Source {
-    fn new(text: &str, is_rust: bool) -> Self {
+    fn new(text: &str) -> Self {
         let mut source = Source { functions: BTreeMap::new(), values: BTreeMap::new(), whole: text.to_owned() };
-        let names: [Names; 2] = if is_rust { [rust_function, rust_value] } else { [shell_function, shell_value] };
-        let [function, value] = names;
         let mut inside: Option<String> = None;
         for line in text.lines() {
             // Also if the one before it ended in the middle of a line.
@@ -274,7 +244,7 @@ impl Source {
                 inside = (!ends_a_function(line)).then(|| name.to_owned());
             } else if let Some(name) = &inside {
                 source.functions.entry(name.clone()).or_default().push_str(&format!("{line}\n"));
-                if line.starts_with('}') || !is_rust && line.starts_with(')') {
+                if line.starts_with('}') {
                     inside = None;
                 }
             } else if let Some(name) = value(line) {
@@ -306,25 +276,13 @@ impl Source {
     }
 }
 
-/// What a line gives that name to, if it does.
-type Names = fn(&str) -> Option<&str>;
-
-/// `name() {`, or with a `(`.
-fn shell_function(line: &str) -> Option<&str> {
-    let (name, rest) = line.split_once("()")?;
-    (is_a_name(name) && rest.trim_start_matches(' ').starts_with(['{', '('])).then_some(name)
-}
-
-fn shell_value(line: &str) -> Option<&str> {
-    line.split_once('=').map(|(name, _)| name).filter(|name| is_a_name(name))
-}
-
-fn rust_function(line: &str) -> Option<&str> {
+/// The name of the function that begins in that line.
+fn function(line: &str) -> Option<&str> {
     let line = line.strip_prefix("pub ").unwrap_or(line).strip_prefix("fn ")?;
     line.split(['(', '<']).next().filter(|name| is_a_name(name))
 }
 
-fn rust_value(line: &str) -> Option<&str> {
+fn value(line: &str) -> Option<&str> {
     let line = line.strip_prefix("const ").or_else(|| line.strip_prefix("static "))?;
     line.split(':').next().filter(|name| is_a_name(name))
 }
@@ -335,6 +293,5 @@ fn is_a_name(name: &str) -> bool {
 
 /// On the line that it begins in, perhaps with a comment behind it.
 fn ends_a_function(line: &str) -> bool {
-    let code = line.rsplit_once('#').filter(|(code, _)| code.trim_end().ends_with(['}', ')'])).map_or(line, |(code, _)| code);
-    code.trim_end().ends_with(['}', ')'])
+    line.split(" //").next().is_some_and(|code| code.trim_end().ends_with('}'))
 }

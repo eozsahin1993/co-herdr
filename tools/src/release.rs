@@ -16,11 +16,11 @@ use std::{env, fs};
 use version::Version;
 
 const USAGE: &str = "\
-release.sh check <tag>             may this tag become a release? Says why not
-release.sh notes <tag> [<commit>]  its notes, to see them before the tag is there: for that
-                                   commit, or HEAD
-release.sh start                   on a Mac with Apple silicon: do both Mac programs start?
-release.sh publish <tag>           create the release on GitHub";
+tools/run.sh release check <tag>             may this tag become a release? Says why not
+tools/run.sh release notes <tag> [<commit>]  its notes, to see them before the tag is there: for
+                                             that commit, or HEAD
+tools/run.sh release start                   on a Mac with Apple silicon: do both Mac programs start?
+tools/run.sh release publish <tag>           create the release on GitHub";
 
 const REPO: &str = "eozsahin1993/herdr-heel";
 
