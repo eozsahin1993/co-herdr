@@ -72,7 +72,17 @@ pub fn open_files() -> Option<Vec<String>> {
 /// works in a folder.
 const KEEPERS: [&str; 6] = ["(sd-pam)", "sshd", "sshd-session", "ssh-agent", "gpg-agent", "gnome-keyring-d"];
 
+/// One that is ending can't be looked at either, for a moment before it says so. Then all are looked at anew, as it can have started
+/// another one meanwhile.
 fn open_in(files: &Path) -> Option<Vec<String>> {
+    let again = || {
+        thread::sleep(Duration::from_millis(20));
+        open_now(files)
+    };
+    open_now(files).or_else(|| (0..25).find_map(|_| again()))
+}
+
+fn open_now(files: &Path) -> Option<Vec<String>> {
     let me = fs::metadata(files.join("self/status")).ok()?.uid();
     let mut all = vec![];
     for process in fs::read_dir(files).ok()?.flatten() {
@@ -81,13 +91,11 @@ fn open_in(files: &Path) -> Option<Vec<String>> {
         if !is_process || fs::metadata(&folder).map_or(true, |about| about.uid() != me) {
             continue;
         }
-        // One that is ending can't be looked at either, for a moment before it says so.
-        let look = || open_by(&folder).ok().or_else(|| has_none(&folder).then(Vec::new));
-        let again = || {
-            thread::sleep(Duration::from_millis(20));
-            look()
-        };
-        all.extend(look().or_else(|| (0..25).find_map(|_| again()))?);
+        match open_by(&folder) {
+            Ok(its) => all.extend(its),
+            Err(_) if has_none(&folder) => {}
+            Err(_) => return None,
+        }
     }
     Some(all)
 }
@@ -245,7 +253,8 @@ mod tests {
         let file = fs::File::open(folder.join("has/file")).unwrap();
         let mut both = [sleeps(&folder.join("at"), Stdio::null()), sleeps(Path::new("/"), file.into())];
         let open = || {
-            let all = open_files().unwrap();
+            // On a full machine one can take long to end.
+            let all = (0..20).find_map(|_| open_files()).unwrap();
             ["at", "has/file", "none"].map(|one| all.iter().any(|open| Path::new(open) == folder.join(one)))
         };
         let meanwhile = open();
@@ -289,10 +298,14 @@ mod tests {
             found.push(open_in(&files).map(|all| all.len()));
         }
         // Or only for now, as it's ending.
-        let stat = other.join("stat");
+        let (stat, new) = (other.join("stat"), files.join("9"));
         fs::write(&stat, "8 (sh) R 1 1").unwrap();
         let ends = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(100));
+            thread::sleep(Duration::from_millis(50));
+            // It had started another one.
+            fs::create_dir_all(new.join("fd")).unwrap();
+            fs::write(new.join("maps"), "").unwrap();
+            symlink("/new", new.join("cwd")).unwrap();
             fs::write(stat, "8 (sh) Z 1 1").unwrap();
         });
         found.push(open_in(&files).map(|all| all.len()));
@@ -300,7 +313,7 @@ mod tests {
         may(0o755);
         fs::remove_dir_all(&files).unwrap();
         let none = Some(one.len());
-        assert_eq!(found, [None, none, none, none, None, none]);
+        assert_eq!(found, [None, none, none, none, None, Some(one.len() + 1)]);
     }
 
     /// With the real ps.
