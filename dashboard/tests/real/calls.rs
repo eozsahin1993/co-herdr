@@ -18,7 +18,15 @@ fn a_wrong_call_prints_the_usage_or_what_is_wrong() {
         ("handover finished", 2, "handover.sh ready"),
         ("listen --now", 2, "usage: listen.sh"),
         ("listen try/x", 1, "CI says nothing on a branch called try/"),
+        ("order", 2, "usage: order.sh <workspace id>"),
+        ("order a b", 2, "usage: order.sh <workspace id>"),
         ("quiet --nonsense", 2, "usage: quiet.sh"),
+        ("start-lead", 2, "start-lead.sh <type>/<slug>"),
+        ("start-lead Fix/x", 1, "start-lead: "),
+        ("start-worker", 2, "usage: start-worker.sh <tab name>"),
+        ("start-worker tests --nonsense", 2, "usage: start-worker.sh <tab name>"),
+        ("start-worker 'my tests'", 1, "start-worker: a tab name is one short word"),
+        ("start-worker docs", 1, "start-worker: only the lead of a topic"),
         ("sweep --nonsense", 2, "usage: sweep.sh"),
         ("sweep --check nobody", 1, "nobody"),
         ("sweep-loop.sh", 1, "CLAUDE_PID names no live process"),
@@ -51,6 +59,8 @@ fn a_wrong_call_prints_the_usage_or_what_is_wrong() {
     }
     c.exits(1, ["TURN_FILE=/nowhere/a.json", "heel", "listen"]);
     c.has("it's for a coordinator");
+    c.exits(1, ["HERDR_ENV=", "heel", "start-worker", "docs"]);
+    c.has("from inside a herdr pane");
     c.write("fake/herdr-down", "");
     c.exits(1, "heel quiet");
     c.has("quiet.sh: herdr workspace list: ");

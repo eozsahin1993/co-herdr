@@ -1,5 +1,5 @@
 //! start-lead.sh in a made-up world. What needs the real git, several starts at once or one that is killed is in
-//! tests/test-start-lead.sh and dashboard/tests/program/queue.rs.
+//! dashboard/tests/real/start.rs and dashboard/tests/program/queue.rs.
 
 mod again;
 mod place;
@@ -7,6 +7,7 @@ mod place;
 use super::data::{self, set_up};
 use super::{start_lead, view, Stop};
 use crate::ask::queue;
+use crate::order::tests::{other, ours, sidebar};
 use crate::repo::Repo;
 use crate::world::{shell, World};
 use serde_json::{json, Value};
@@ -428,4 +429,16 @@ fn a_worktree_that_is_there_already_stops_it() {
     let folder = path(&w, "fix-x");
     fs::create_dir_all(&folder).unwrap();
     assert_eq!(refused(&w, &["fix/x"]), format!("{folder} already exists"));
+}
+
+#[test]
+fn it_goes_after_general_and_the_coordinator_in_the_sidebar() {
+    let w = world();
+    w.with("lists-new");
+    ours(&w, "a", "a");
+    ours(&w, "c", "coordinator");
+    other(&w, "o1", "o1");
+    ours(&w, "g", "general");
+    starts(&["fix/x"]);
+    assert_eq!(sidebar(&w), "g c a o1 w-fix-x");
 }

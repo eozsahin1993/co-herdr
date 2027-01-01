@@ -35,6 +35,11 @@ impl Files {
         );
     }
 
+    /// Whether the home folder, git and the processes around it are real ones that no test may touch.
+    pub fn is_made_up(&self) -> bool {
+        self.folder.is_none() && self.git.is_none()
+    }
+
     /// The real git: that of a shell test, or for one in Rust with repos of its own one that knows only those.
     pub fn git(&self) -> Command {
         let mut git = Command::new("git");

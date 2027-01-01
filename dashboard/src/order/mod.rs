@@ -24,4 +24,4 @@ pub fn in_order(space: &str) {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

@@ -14,6 +14,7 @@ mod may_merge;
 mod quiet;
 mod restart;
 mod review;
+mod start;
 mod sweep_loop;
 mod tell_agent;
 mod topic;

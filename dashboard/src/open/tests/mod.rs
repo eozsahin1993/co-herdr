@@ -3,6 +3,7 @@
 
 use super::logic::{call, folder_in, is_yes, By, Project, Wrong};
 use super::{brings_back, in_claude, open, Last};
+use crate::order::tests::{other, ours, sidebar};
 use crate::resume::Said;
 use crate::start::Stop;
 use crate::world::{and, World};
@@ -500,4 +501,17 @@ fn a_word_shows_that_pane() {
     for words in [&["nonsense"][..], &["report", "now"], &[""]] {
         has(&stops(words), &["Nothing was started: in Claude, type /heel to start"]);
     }
+}
+
+#[test]
+fn one_that_it_opens_again_gets_its_place_in_the_sidebar() {
+    let w = herdr();
+    w.with("lists-new");
+    other(&w, "o1", "o1");
+    ours(&w, "g", "general");
+    ours(&w, "a", "a");
+    worktree(&w, "app-coord");
+    passes();
+    assert_eq!(calls(&w, "worktree open ").len(), 1);
+    assert_eq!(sidebar(&w), "o1 g w-coordinator a");
 }

@@ -1,6 +1,7 @@
 //! `heel init` where something is still missing: the logins, herdr, and a look at the settings.
 
 use super::*;
+use crate::order::tests::{other, ours, sidebar};
 use crate::world::BEGIN;
 
 #[test]
@@ -255,4 +256,46 @@ fn what_is_no_project_is_refused() {
     w.without("no-commit");
     w.state().missing.push("jq");
     has(&refuses(&w, By::Init, &[&app(&w)]), &["jq"]);
+}
+
+/// General first in herdr's sidebar, then the coordinator, then the topics, each where the project's first one was.
+#[test]
+fn they_get_their_places_in_the_sidebar() {
+    let in_order = |by: By, words: &[&str], before: &[(&str, &str)]| {
+        let w = herdr();
+        w.with("lists-new");
+        for (id, label) in before {
+            if id.starts_with('o') {
+                other(&w, id, label)
+            } else {
+                ours(&w, id, label)
+            }
+        }
+        starts(by, words);
+        sidebar(&w)
+    };
+    let all = [("o1", "o1"), ("a", "a"), ("o2", "coordinator"), ("b", "b"), ("o3", "o3")];
+    assert_eq!(in_order(By::Init, &[], &all[..1]), "o1 w-general w-coordinator");
+    assert_eq!(in_order(By::Init, &[], &all), "o1 w-general w-coordinator a o2 b o3");
+    assert_eq!(in_order(By::Init, &["--no-general"], &[("a", "a"), ("o1", "o1")]), "w-coordinator a o1");
+    assert_eq!(in_order(By::Name, &["web"], &[("o1", "o1"), ("g", "general"), ("a", "a")]), "o1 g w-web-coord a");
+    // Without a repository too.
+    let w = herdr();
+    w.with("lists-new");
+    other(&w, "o1", "o1");
+    let desk = plain(&w, "desk");
+    knows(&w, &desk);
+    starts(By::Init, &[&desk]);
+    assert_eq!(sidebar(&w), "o1 w-desk-general w-desk-coord");
+}
+
+/// It's only looks.
+#[test]
+fn they_start_also_where_herdr_cant_move_them() {
+    let w = herdr();
+    w.with("lists-new");
+    w.state().sets.remove("HERDR_SOCKET_PATH");
+    ours(&w, "a", "a");
+    starts(By::Init, &[]);
+    assert_eq!(sidebar(&w), "a w-coordinator w-general");
 }

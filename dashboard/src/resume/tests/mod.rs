@@ -7,6 +7,7 @@ mod restart;
 use super::logic::{self, Call, Resume, Typed, Wrong};
 use super::{resume, Last, Said};
 use crate::ask::{Failed, Why};
+use crate::order::tests::{other, ours, sidebar};
 use crate::start::Stop;
 use crate::world::{and, Files, World};
 use serde_json::{json, Value};
@@ -923,4 +924,19 @@ fn all_that_a_command_said_is_shown() {
     said.words_of(&Failed::new("git merge", Why::Ended(Some(1), "\n".to_owned())));
     said.words_of(&Failed::new("git merge", Why::NotThere));
     assert_eq!(said.all(), "");
+}
+
+/// Also of one that it leaves alone.
+#[test]
+fn they_get_their_places_in_the_sidebar() {
+    let w = herdr();
+    other(&w, "o1", "o1");
+    ours(&w, "a", "a");
+    for (id, branch, label) in [("c", "app-coord", "coordinator"), ("g", "app-general", "general")] {
+        let folder = space(&w, id, branch);
+        w.list("workspaces").last_mut().unwrap()["label"] = json!(label);
+        pane(&w, &format!("p-{id}"), id, &folder, json!({"runs": "vi notes"}));
+    }
+    let _ = resume(&[], &mut Said::new(false));
+    assert_eq!(sidebar(&w), "o1 g c a");
 }
