@@ -94,7 +94,7 @@ impl<'a> Clone<'a> {
     }
 
     /// Whether main here has commits that this one hasn't.
-    pub fn has_own_main(&self, commit: &str) -> bool {
+    pub fn is_main_beyond(&self, commit: &str) -> bool {
         self.git.commit(MAIN).is_some() && !self.git.is_in(MAIN, commit)
     }
 
@@ -102,12 +102,12 @@ impl<'a> Clone<'a> {
     /// for good if the next step failed. Nor would a main that isn't there yet be at the right commit. Never over a file of the user's.
     pub fn goes_to_main_at(&self, commit: &str) -> ask::Result<()> {
         self.git.run(&["branch", "--quiet", "--no-track", "--force", "main", commit])?;
-        self.git.run_to_its_end(&["checkout", "--quiet", "--no-overwrite-ignore", "main"]).map(drop)
+        self.git.moves(&["checkout", "--quiet", "--no-overwrite-ignore", "main"])
     }
 
     /// With main checked out.
     pub fn moves_main_to(&self, commit: &str) -> ask::Result<()> {
-        self.git.run_to_its_end(&["merge", "--quiet", "--no-overwrite-ignore", "--ff-only", commit]).map(drop)
+        self.git.moves(&["merge", "--quiet", "--no-overwrite-ignore", "--ff-only", commit])
     }
 
     // --- The releases ---

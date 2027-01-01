@@ -116,6 +116,11 @@ impl At<'_> {
         super::run_to_its_end("git", &[&["-C", self.0], args].concat())
     }
 
+    /// For what moves the files there, as from one version to another. Halfway, the rest would look like changes of the user's.
+    pub fn moves(&self, args: &[&str]) -> Result<()> {
+        super::runs_whatever_comes("git", &[&["-C", self.0], args].concat())
+    }
+
     /// Whether nothing is there any more, so that no git can ever answer for it. In doubt it isn't gone.
     pub fn is_gone(&self) -> bool {
         !self.0.is_empty() && matches!(std::fs::exists(self.0), Ok(false))
@@ -288,8 +293,9 @@ impl At<'_> {
 
     /// The branch that it's on, and None on none, as with a release. It's there also without a commit.
     pub fn on(&self) -> Option<String> {
-        let name = self.run(&["symbolic-ref", "--quiet", "--short", "HEAD"]).unwrap_or_default();
-        Some(name.trim_end_matches('\n').to_owned()).filter(|name| !name.is_empty())
+        // Not --short, which says heads/main if there is a tag called main too.
+        let name = self.run(&["symbolic-ref", "--quiet", "HEAD"]).unwrap_or_default();
+        name.trim_end_matches('\n').strip_prefix("refs/heads/").map(str::to_owned)
     }
 
     /// Whether files of git's have changes there. Not whether there are new ones. Another git isn't held up meanwhile.
@@ -321,12 +327,10 @@ impl At<'_> {
         self.run_to_its_end(&["fetch", "--quiet", "--force", "origin", &format!("{name}:{name}")]).map(drop)
     }
 
-    /// The same, and goes to it. Not over a file of the user's, also not one that git ignores.
+    /// Goes to one that is here. Not over a file of the user's, also not one that git ignores.
     pub fn goes_to_tag(&self, tag: &str) -> Result<()> {
-        self.gets_tag(tag)?;
         let name = format!("refs/tags/{tag}");
-        let how = ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--no-overwrite-ignore", "--detach", &name];
-        self.run_to_its_end(&how).map(drop)
+        self.moves(&["-c", "advice.detachedHead=false", "checkout", "--quiet", "--no-overwrite-ignore", "--detach", &name])
     }
 
     /// What the remote has under that tag right now, and None if it has none.

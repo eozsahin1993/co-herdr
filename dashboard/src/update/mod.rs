@@ -4,8 +4,9 @@
 //!
 //! This is the program of the version before, and all that is of the new one is done by that itself: which program belongs to it and
 //! how it's had (its dashboard/binary.sh and fetch.sh, unpacked beside the clone's own), and what is linked where (its install.sh). So
-//! those three have to go on working for each version that updates to theirs. The new program replaces this one while it runs, which
-//! goes on from memory to its end.
+//! those three have to go on working for each version that updates to theirs. And its dashboard/settings-program.sh has to be there: a
+//! version without counts as one from before the program, here and in 0.4.0. The new program replaces this one while it runs, which goes
+//! on from memory to its end.
 
 mod data;
 mod logic;
@@ -27,7 +28,7 @@ pub fn run(clone: &str, words: &[&str]) -> ! {
         Ok(()) => exit(0),
         Err(Stop(why, status)) => {
             if !why.is_empty() {
-                eprintln!("{why}");
+                crate::warn(&why);
             }
             exit(status)
         }
@@ -79,7 +80,7 @@ struct Update<'a> {
 
 impl Update<'_> {
     /// Unless that works, it ends with this, below what git said.
-    fn or_dies(&mut self, done: ask::Result<()>, why: impl FnOnce() -> String) -> Result<(), Stop> {
+    fn or_dies<T>(&mut self, done: ask::Result<T>, why: impl FnOnce() -> String) -> Result<T, Stop> {
         done.map_err(|failed: Failed| {
             self.said.words_of(&failed);
             dies(why())
@@ -124,8 +125,9 @@ impl Update<'_> {
             let moved = self.clone.moves_main_to(&commit);
             self.or_dies(moved, || view::cant_update_main(path))?;
         } else {
-            if self.clone.has_own_main(&commit) {
-                return Err(dies(view::has_own_main(path)));
+            if self.clone.is_main_beyond(&commit) {
+                let is_own = self.clone.is_main_beyond("origin/main");
+                return Err(dies(if is_own { view::has_own_main(path) } else { view::is_main_further(path) }));
             }
             let there = self.clone.goes_to_main_at(&commit);
             self.or_dies(there, || view::cant_switch_to_main(path))?;
@@ -156,18 +158,21 @@ impl Update<'_> {
                 let coming = (!is_last(&commit, &self.clone)).then(|| view::coming(how));
                 Ok(New { commit, coming })
             }
-            Err(Got::NotYet(why) | Got::Cant(why)) => {
-                self.notes(why);
-                Err(dies(view::no_program(how)))
-            }
-            Err(Got::It) => unreachable!("that one is no reason"),
+            Err(got) => Err(self.without_program(got, how)),
         }
     }
 
-    fn notes(&mut self, why: String) {
+    /// Below why it isn't there.
+    fn without_program(&mut self, got: Got, how: Option<logic::Builds>) -> Stop {
+        let (why, then) = match got {
+            Got::NotYet(why) => (why, view::no_program(how)),
+            Got::Cant(why) => (why, view::NO_PROGRAM.to_owned()),
+            Got::It => unreachable!("that one is no reason"),
+        };
         if !why.is_empty() {
             self.said.note(why);
         }
+        dies(then)
     }
 
     /// The tag that it's at then. `on_none`: whether it's on no branch now.
@@ -175,14 +180,17 @@ impl Update<'_> {
         let path = self.clone.path;
         let tag = version::data::latest_release().map_err(|_| dies(view::CANT_ASK))?;
         let tag = tag.ok_or_else(|| dies(view::NO_RELEASE))?;
-        if on_none && !self.clone.is_kept_without(&tag).unwrap_or(false) {
-            return Err(dies(view::on_no_branch(path)));
+        if on_none {
+            let is_kept = self.clone.is_kept_without(&tag);
+            if !self.or_dies(is_kept, || view::cant_switch(path, &tag))? {
+                return Err(dies(view::on_no_branch(path)));
+            }
         }
         let got = self.clone.gets_tag(&tag);
         self.or_dies(got, || view::cant_switch(path, &tag))?;
-        if let Got::NotYet(why) | Got::Cant(why) = self.gets_program_of(&format!("refs/tags/{tag}"))? {
-            self.notes(why);
-            return Err(dies(view::no_program(None)));
+        let got = self.gets_program_of(&format!("refs/tags/{tag}"))?;
+        if got != Got::It {
+            return Err(self.without_program(got, None));
         }
         let there = self.clone.goes_to_tag(&tag);
         self.or_dies(there, || view::cant_switch(path, &tag))?;

@@ -146,8 +146,11 @@ if [[ ${1:-} == --version || ${1:-} == update ]]; then
     esac
     # Of those from before, the newest first.
     all=("$program")
-    # shellcheck disable=SC2012  # their names are Heel's own
-    while IFS= read -r one; do all+=("$one"); done < <(ls -t "$program_dir"/bin/heel-* 2>/dev/null)
+    for one in "$program_dir"/bin/heel-*; do
+      i=${#all[@]}
+      while [[ $i -gt 1 && $one -nt ${all[i - 1]} ]]; do all[i]=${all[i - 1]}; i=$((i - 1)); done
+      all[i]=$one
+    done
     for one in "${all[@]}"; do
       if [[ -x $one ]] && "$one" "${1#--}" </dev/null >/dev/null 2>&1; then exec "$one" "${1#--}" "${program_dir%/dashboard}" "${@:2}"; fi
     done

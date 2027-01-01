@@ -481,6 +481,11 @@ pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<Strin
     Ok(text(&passed(command, args, end_within(limit, Group::Own, None, command, args)?)?))
 }
 
+/// For one that may not be stopped halfway: Ctrl-C doesn't reach it, and it goes on to its end if this program is ended.
+pub fn runs_whatever_comes(command: &str, args: &[&str]) -> Result<()> {
+    passed(command, args, end_within(DAY, Group::Own, None, command, args)?).map(drop)
+}
+
 /// What it prints, as JSON.
 pub fn json(command: &str, args: &[&str]) -> Result<Value> {
     serde_json::from_str(&run(command, args)?).map_err(|_| Failed::new(named(command, args), Why::Odd))
