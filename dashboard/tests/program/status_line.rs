@@ -1,7 +1,7 @@
 //! dashboard/status-line.sh, as Claude Code and the user's shell have to do with it. Which limits count, which line is the user's own and
 //! what the setting says is checked in src/status_line/tests/.
 
-use crate::home::{soon, Home, Said};
+use crate::home::{soon, Home};
 use serde_json::{json, Value};
 use std::fs::{self, File};
 use std::os::unix::fs::symlink;
@@ -21,19 +21,19 @@ fn script(home: &Home, words: &[&str]) -> Command {
     home.script("dashboard/status-line.sh", words)
 }
 
-/// Runs it as Claude Code does, with that on its input.
+/// Runs it as Claude Code does, with that on its input. All that it says, where something goes wrong too.
 #[track_caller]
-fn given(home: &Home, status: i32, mut command: Command, input: &str) -> Said {
+fn given(home: &Home, status: i32, mut command: Command, input: &str) -> String {
     home.write("input", input);
     let said = home.ends(command.stdin(File::open(home.path("input")).unwrap()));
     assert_eq!(said.status, Some(status), "{said:?}");
-    said
+    [said.out, said.words].concat()
 }
 
 /// What it shows with that input.
 #[track_caller]
 fn shows(home: &Home, input: &Value) -> String {
-    given(home, 0, script(home, &[]), &format!("{input}\n")).out
+    given(home, 0, script(home, &[]), &format!("{input}\n"))
 }
 
 /// In the project, as that is told.
@@ -73,7 +73,7 @@ fn a_line_that_reads_none_of_its_input_shows_too() {
     let input = in_app(&home, ("more", json!("x".repeat(1_000_000)))).to_string();
     for (line, status) in [("echo mine", 0), ("echo mine; exit 3", 3)] {
         has_line(&home, USERS, line);
-        assert_eq!(given(&home, status, script(&home, &[]), &input).out, "mine");
+        assert_eq!(given(&home, status, script(&home, &[]), &input), "mine");
     }
 }
 
@@ -84,7 +84,7 @@ fn the_users_own_line_shows_without_a_temporary_folder() {
     has_line(&home, USERS, "cat");
     let mut line = script(&home, &[]);
     line.env("TMPDIR", home.path("no/such"));
-    assert_eq!(given(&home, 0, line, "{\"a\": 1}\n").out, r#"{"a": 1}"#);
+    assert_eq!(given(&home, 0, line, "{\"a\": 1}\n"), r#"{"a": 1}"#);
 }
 
 /// For a session in no project, and for one that is started without saying where.
@@ -95,7 +95,7 @@ fn the_folder_it_runs_in_counts_if_none_is_told() {
     home.write("here/.claude/settings.json", r#"{"statusLine": {"type": "command", "command": "echo here", "padding": 3}}"#);
     home.goes_to("here");
     assert_eq!(shows(&home, &json!({})), "here");
-    let settings = given(&home, 0, script(&home, &["--settings"]), "").out;
+    let settings = given(&home, 0, script(&home, &["--settings"]), "");
     assert_eq!(serde_json::from_str::<Value>(&settings).unwrap()["statusLine"]["padding"], 3);
 }
 
@@ -136,7 +136,8 @@ fn this_script_as_the_users_own_does_not_loop() {
 /// The shell Claude Code runs it in takes the command apart.
 #[test]
 fn a_folder_with_a_space_or_outside_home_works() {
-    let home = home();
+    let home = Home::new();
+    home.clones_heel(); // it's installed in none but that folder
     for place in ["home/my config", "else where", "home/conf"].map(|place| home.path(place)) {
         fs::create_dir_all(place.join("heel")).unwrap();
         symlink(home.path("heel/dashboard"), place.join("heel/dashboard")).unwrap();
@@ -144,7 +145,7 @@ fn a_folder_with_a_space_or_outside_home_works() {
             command.env("XDG_CONFIG_HOME", &place);
             command
         };
-        let settings = given(&home, 0, there(script(&home, &["--settings", home.path("").to_str().unwrap()])), "").out;
+        let settings = given(&home, 0, there(script(&home, &["--settings", home.path("").to_str().unwrap()])), "");
         let line = serde_json::from_str::<Value>(&settings).unwrap()["statusLine"]["command"].as_str().unwrap().to_owned();
         let mut shell = home.command("/bin/sh");
         shell.args(["-c", &line]);
@@ -166,7 +167,7 @@ fn without_the_program_there_is_no_line_until_it_is_fetched() {
     fs::rename(home.path("bin/fetch"), &fetch).unwrap();
     assert_eq!(shows(&home, &json!({})), "");
     soon("fetched for the next time", || Path::new(&fetched).exists().then_some(()));
-    let settings = given(&home, 0, script(&home, &["--settings", home.path("code/app").to_str().unwrap()]), "").out;
+    let settings = given(&home, 0, script(&home, &["--settings", home.path("code/app").to_str().unwrap()]), "");
     let line = format!("'{}'", home.path("home/.config/heel/dashboard/status-line.sh").display());
     assert_eq!(settings, format!(r#"{{"statusLine":{{"type":"command","command":"{line}"}}}}"#));
 }
