@@ -16,7 +16,17 @@ pub fn still_run(names: &[String]) -> String {
 }
 
 pub fn cant_ask(why: &impl Display) -> String {
-    format!("heel: couldn't ask herdr whether a coordinator runs, so nothing was changed: {why}. Run this again")
+    format!(
+        "heel: couldn't ask herdr whether a coordinator runs, so nothing was changed: {why}. Run this again once herdr answers"
+    )
+}
+
+/// `clone`: the one that this was called in. `other`: the one in use, and the command that takes that away.
+pub fn is_another(clone: &str, other: &str, command: &str) -> String {
+    format!(
+        "heel: the Heel that is installed is the one in {other}, not this one in {clone}, so nothing was changed. To uninstall that \
+         one: {command}"
+    )
 }
 
 fn why(theirs: &Theirs) -> String {
@@ -71,26 +81,58 @@ pub fn look_stays(config: &str) -> String {
     )
 }
 
-pub fn plugin_stays(id: &str) -> String {
-    format!("herdr still has the plugin. To take it away: herdr plugin uninstall {id}")
+pub fn cant_ask_for_plugin(why: &impl Display) -> String {
+    format!("heel: couldn't ask herdr whether it has the plugin: {why}")
 }
 
 pub fn cant_remove(file: &str, why: &impl Display) -> String {
     format!("heel: couldn't take away {file}: {why}")
 }
 
+pub fn cant_look_into(folder: &str, why: &impl Display) -> String {
+    format!("heel: couldn't look into {folder} for links to Heel: {why}")
+}
+
+// --- What is left in herdr ---
+
+pub const KEY: &str = "the key in herdr's config: see above";
+pub const LOOK: &str = "Heel's look in herdr's config: see above";
+
+pub fn plugin_stays(id: &str) -> String {
+    format!("the plugin in herdr. To take it away: herdr plugin uninstall {id}")
+}
+
+pub fn plugin_may_stay(id: &str) -> String {
+    format!("maybe the plugin in herdr. To take it away: herdr plugin uninstall {id}")
+}
+
+// --- At the end ---
+
 /// Where Heel itself is now.
 pub enum Itself<'a> {
     Gone,
-    Stays(&'a Theirs),
+    /// With the command that takes it away later.
+    Stays(&'a Theirs, String),
     /// As it has to finish this.
     Waits,
     /// Only a rest of it, in that folder.
     Rest(String),
 }
 
-/// What is left. `clone` and `kept` are where they are. `finishes`: the command that goes on with it, if something couldn't be taken away.
-pub fn done(settings: &str, clone: &str, itself: &Itself, kept: &[String], finishes: Option<&str>) -> String {
+/// `settings`, `clone` and `kept` are where they are.
+pub struct Left<'a> {
+    pub settings: &'a str,
+    pub clone: &'a str,
+    pub itself: &'a Itself<'a>,
+    /// What couldn't be taken out of herdr.
+    pub in_herdr: &'a [String],
+    /// What an install moved out of its way.
+    pub kept: &'a [String],
+}
+
+/// `finishes`: the command that goes on with it, if something couldn't be taken away.
+pub fn done(left: &Left, finishes: Option<&str>) -> String {
+    let Left { settings, clone, itself, in_herdr, kept } = left;
     let begins = match (finishes, itself) {
         (_, Itself::Rest(_)) => "Heel is uninstalled, but a rest of it couldn't be taken away. ".to_owned(),
         (None, _) => "Heel is uninstalled. ".to_owned(),
@@ -101,17 +143,21 @@ pub fn done(settings: &str, clone: &str, itself: &Itself, kept: &[String], finis
     };
     let itself = match itself {
         Itself::Gone => String::new(),
-        Itself::Stays(theirs) => format!("  - Heel itself, in {clone}, as {}\n", why(theirs)),
+        Itself::Stays(Theirs::MadeByThem, _) => format!("  - Heel itself, in {clone}, as {}\n", why(&Theirs::MadeByThem)),
+        Itself::Stays(theirs, command) => {
+            format!("  - Heel itself, in {clone}, as {}. Once that has changed, this takes it away: {command}\n", why(theirs))
+        }
         Itself::Waits => format!("  - Heel itself, in {clone}, to finish this with\n"),
         Itself::Rest(folder) => format!("  - a rest of Heel itself, which you can delete: {folder}\n"),
     };
+    let in_herdr: String = in_herdr.iter().map(|one| format!("  - {one}\n")).collect();
     let mut yours = String::new();
     if !kept.is_empty() {
         yours += "  - yours, moved out of the way when it was installed. You can give them their names back:\n";
         yours.extend(kept.iter().map(|file| format!("      {file}\n")));
     }
     format!(
-        "{begins}Still there:\n  - your settings, rules and lists: {settings}\n{itself}{yours}  - herdr, Claude Code and \
+        "{begins}Still there:\n  - your settings, rules and lists: {settings}\n{itself}{in_herdr}{yours}  - herdr, Claude Code and \
          the other tools, herdr's hook and skill in Claude Code, and ~/.local/bin on your PATH"
     )
 }

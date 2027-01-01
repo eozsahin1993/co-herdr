@@ -49,6 +49,9 @@ pub struct Branch {
     pub log: Vec<String>,
 }
 
+/// What the real herdr says if it doesn't run, where that matters. Else it's enough that it fails.
+const NOT_RUNNING: &str = r#"{"id":"cli","error":{"code":"server_not_running","message":"no herdr server is running"}}"#;
+
 /// A project's repository.
 pub struct Repo {
     pub branches: Vec<Branch>,
@@ -256,6 +259,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             }
             ("gh", _) => github::run(&mut state.files, args),
             ("claude", _) => claude::run(&mut state.files, args),
+            ("herdr", ["agent", "list"]) if state.files.has("herdr-down") => Some(Said::fails(1, NOT_RUNNING)),
             ("herdr", _) if state.files.has("herdr-down") && args != ["server"] => Some(Said::fails(1, "")),
             // `herdr-slow`: it's there, but the socket gives no answer, nor the first command that begins with that.
             ("herdr", _) if state.files.text("herdr-slow").is_some_and(|slow| args.join(" ").starts_with(&slow)) => {

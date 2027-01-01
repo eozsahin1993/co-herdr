@@ -586,7 +586,8 @@ a_shell_file_that_cant_be_written_ends_well() {
 
 a_home_with_a_space_and_git_settings_of_ones_own() {
   home="my machine" machine git; yes_to_all
-  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=clone.defaultRemoteName GIT_CONFIG_VALUE_0=upstream passes piped
+  # The first three are those of lib.sh.
+  GIT_CONFIG_COUNT=4 GIT_CONFIG_KEY_3=clone.defaultRemoteName GIT_CONFIG_VALUE_3=upstream passes piped
   all_there; again_nothing
 }
 

@@ -55,7 +55,7 @@ goes_on_with() {
 }
 # is_clone: a git clone of its own, not a plain copy that sits in some other repo.
 is_clone() { local top; top=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) && [[ $top -ef $here ]]; }
-is_on_main() { [[ $(git -C "$here" symbolic-ref --quiet --short HEAD) == main ]]; }
+is_on_main() { [[ $(git -C "$here" symbolic-ref --quiet HEAD) == refs/heads/main ]]; }
 has_changes() { [[ -n $(git --no-optional-locks -C "$here" status --porcelain --untracked-files=no) ]]; }
 # latest_release: the tag of the latest one. Not from the tags: one whose checks failed has no release.
 latest_release() {
