@@ -452,7 +452,15 @@ fn files_of_a_submodule_whose_repository_is_not_there_count() {
         format!("{copy}-2/lib")
     }
     type Does = fn(&Topic, &str);
-    let all: [(Does, Option<&str>); 9] = [
+    /// It's taken out of that clone, and something else comes there: that is committed and pushed.
+    fn replaces(its: &Topic, copy: &str, does: impl Fn(&str)) {
+        let lib = has_lib(its, copy);
+        its.git(&format!("-C {copy} rm -q lib"));
+        does(&lib);
+        commits(its, copy);
+        its.git(&format!("-C {copy} push -q origin HEAD:refs/heads/with-lib"));
+    }
+    let all: [(Does, Option<&str>); 13] = [
         // Copied from another clone, which has its repository.
         (
             |its, copy| {
@@ -497,6 +505,17 @@ fn files_of_a_submodule_whose_repository_is_not_there_count() {
             },
             Some("copy/lib:  M a.txt"),
         ),
+        // Also if somebody has made one up in that folder since then.
+        (
+            |its, copy| {
+                let lib = has_lib(its, copy);
+                fs::remove_file(format!("{lib}/.git")).unwrap();
+                its.git(&format!("init -q {lib}"));
+                commits_now(&lib);
+                fs::write(format!("{lib}/a.txt"), "tried").unwrap();
+            },
+            Some("copy/lib:  M a.txt"),
+        ),
         // In a copy of a worktree the project says what belongs there.
         (
             |its, copy| {
@@ -513,6 +532,44 @@ fn files_of_a_submodule_whose_repository_is_not_there_count() {
         (|its, copy| drop((has_lib(its, copy), without(its, copy))), None),
         (|its, copy| fs::remove_file(format!("{}/.git", has_lib(its, copy))).unwrap(), None),
         (|its, copy| drop(has_lib(its, copy)), None),
+        // Of one that isn't there any more the repository still says so: another one has that folder by now, or the clone itself.
+        (
+            |its, copy| {
+                replaces(its, copy, |_| {
+                    let (other, third) = (its.folder().join("other"), its.folder().join("third").to_string_lossy().into_owned());
+                    its.git(&format!("clone -q {} {third}", other.display()));
+                    fs::write(format!("{third}/a.txt"), "another").unwrap();
+                    its.git(&format!("-C {third} add a.txt"));
+                    commits(its, &third);
+                    its.git(&format!("-C {copy} -c protocol.file.allow=always submodule add -q --name third {third} lib"));
+                });
+            },
+            None,
+        ),
+        (
+            |its, copy| {
+                replaces(its, copy, |lib| {
+                    fs::create_dir(lib).unwrap();
+                    fs::write(format!("{copy}/.git/info/exclude"), "*.o\n").unwrap();
+                    writes(lib, "b.txt");
+                    writes(lib, "b.o");
+                    its.git(&format!("-C {copy} add lib/b.txt"));
+                });
+            },
+            None,
+        ),
+        // What is new in there is the clone's.
+        (
+            |its, copy| {
+                replaces(its, copy, |lib| {
+                    fs::create_dir(lib).unwrap();
+                    writes(lib, "b.txt");
+                    its.git(&format!("-C {copy} add lib/b.txt"));
+                });
+                fs::write(format!("{copy}/lib/b.txt"), "tried").unwrap();
+            },
+            Some("copy:  M lib/b.txt"),
+        ),
     ];
     for (n, (does, only)) in all.into_iter().enumerate() {
         let is_asked = asks(|its, copy| {
@@ -640,7 +697,7 @@ fn files_count_though_something_around_them_is_ignored() {
         fs::write(format!("{git}/info/exclude"), format!("{what}\n")).unwrap();
     }
     type Does = fn(&Topic, &str) -> String;
-    let all: [Does; 5] = [
+    let all: [Does; 6] = [
         |its, copy| {
             let (config, home) = (format!("{copy}-config"), format!("{copy}-home"));
             its.git(&format!("clone -q --bare {} {config}", its.main()));
@@ -668,6 +725,15 @@ fn files_count_though_something_around_them_is_ignored() {
             ignores(&format!("{copy}/.git"));
             let (one, files) = (other_at(its, &format!("{copy}/.build/lib")), format!("{copy}-files"));
             fs::create_dir(&files).unwrap();
+            its.git(&format!("-C {one} config core.worktree {files}"));
+            its.git(&format!("-C {one} reset -q --hard"));
+            files
+        },
+        // Only the files are ignored, by another clone.
+        |its, copy| {
+            ignores(&format!("{copy}/.git"));
+            let (one, files) = (other_at(its, &format!("{copy}-2")), format!("{copy}/.build/files"));
+            fs::create_dir_all(&files).unwrap();
             its.git(&format!("-C {one} config core.worktree {files}"));
             its.git(&format!("-C {one} reset -q --hard"));
             files
@@ -700,13 +766,32 @@ fn files_count_though_something_around_them_is_ignored() {
 #[test]
 fn one_whose_files_nobody_knows_stays() {
     type Does = fn(&Topic, &str);
-    let all: [(Does, bool); 5] = [
+    let all: [(Does, bool); 9] = [
         (|_, copy| fs::rename(format!("{copy}/.git"), format!("{copy}/.git.bak")).unwrap(), true),
         (
             |its, copy| {
                 its.git(&format!("clone -q --bare {copy} {copy}.git"));
                 fs::create_dir(format!("{copy}-files")).unwrap();
                 its.git(&format!("--git-dir={copy}.git --work-tree={copy}-files checkout -q -f"));
+            },
+            true,
+        ),
+        // Those of another worktree of it are known, but they aren't these.
+        (
+            |its, copy| {
+                its.git(&format!("clone -q --bare {copy} {copy}.git"));
+                fs::create_dir(format!("{copy}-files")).unwrap();
+                its.git(&format!("--git-dir={copy}.git --work-tree={copy}-files checkout -q -f"));
+                its.git(&format!("-C {copy}.git worktree add -q --detach {copy}-tree"));
+            },
+            true,
+        ),
+        // It's in the folder of another one, but is no submodule of that.
+        (
+            |its, copy| {
+                let other = its.cloned(&its.main(), Path::new(&format!("{copy}-2")));
+                its.git(&format!("-C {other} read-tree HEAD"));
+                fs::rename(format!("{other}/.git"), format!("{copy}/.git/aside")).unwrap();
             },
             true,
         ),
@@ -723,6 +808,27 @@ fn one_whose_files_nobody_knows_stays() {
             false,
         ),
         (|its, copy| fs::remove_dir_all(has_lib(its, copy)).unwrap(), false),
+        // Whatever the folder is called that it's left in.
+        (
+            |its, copy| {
+                its.git(&format!("clone -q --separate-git-dir={copy}-git {} {copy}-2", its.main()));
+                has_lib(its, &format!("{copy}-2"));
+                its.git(&format!("-C {copy}-2 rm -q lib"));
+                commits(its, &format!("{copy}-2"));
+                its.git(&format!("-C {copy}-2 push -q origin HEAD:refs/heads/with-lib"));
+            },
+            false,
+        ),
+        (
+            |its, copy| {
+                has_lib(its, copy);
+                its.git(&format!("clone -q --bare --branch with-lib {} {copy}.git", its.main()));
+                its.git(&format!("-C {copy}.git worktree add -q --detach {copy}-tree with-lib"));
+                its.git(&format!("-C {copy}-tree -c protocol.file.allow=always submodule --quiet update --init"));
+                fs::remove_dir_all(format!("{copy}-tree")).unwrap();
+            },
+            false,
+        ),
     ];
     for (n, (does, stays)) in all.into_iter().enumerate() {
         let (its, scratchpad) = finished();
@@ -744,8 +850,10 @@ fn one_whose_files_nobody_knows_stays() {
 #[test]
 fn a_file_that_nobody_may_read_keeps_nothing() {
     assert!(!asks(|_, copy| {
-        writes(&Path::new(copy).parent().unwrap().to_string_lossy(), "locked");
-        fs::set_permissions(Path::new(copy).with_file_name("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+        let logs = Path::new(copy).with_file_name("logs");
+        fs::create_dir(&logs).unwrap();
+        writes(&logs.to_string_lossy(), "locked");
+        fs::set_permissions(logs.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
     }));
 }
 
@@ -772,6 +880,15 @@ fn a_repository_and_its_files_stay_together() {
     its.git(&format!("-C {copy} config core.worktree {}", files.display()));
     its.passes("--remove w1").has(&format!(": its files are in {}", files.display()));
     assert!(Path::new(&copy).exists());
+    // Or nobody can tell.
+    let (its, scratchpad) = finished();
+    let (copy, none) = (its.cloned(&its.main(), &scratchpad.join("copy")), its.folder().join("none"));
+    fs::create_dir_all(none.join("files")).unwrap();
+    its.git(&format!("-C {copy} config core.worktree {}/files", none.display()));
+    fs::set_permissions(&none, fs::Permissions::from_mode(0o000)).unwrap();
+    its.passes("--remove w1").has(&format!("{}/files: ", none.display()));
+    assert!(Path::new(&copy).exists());
+    fs::set_permissions(&none, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 /// Git runs what the settings of a repository name, also to look what has changed there. Anybody can have written these.
@@ -1096,6 +1213,13 @@ fn what_cannot_be_told_hides_nothing() {
         its.git(&format!("clone -q --bare {} {}", its.main(), at.join("all.git").display()));
         fs::remove_dir_all(at.join("all.git/refs")).unwrap();
     };
+    // Nor does a clone say anything of it if it ignores that.
+    let ignored_half: Does = |its, at| {
+        let around = its.cloned(&its.main(), &at.join("around"));
+        ignores(&format!("{around}/.git"));
+        its.git(&format!("clone -q --bare {} {around}/.build/all.git", its.main()));
+        fs::remove_dir_all(format!("{around}/.build/all.git/refs")).unwrap();
+    };
     // Git goes on without a word if it can't read one of these.
     fn unread(its: &Topic, at: &Path, file: &str) {
         let unread = Path::new(&its.cloned(&its.main(), &at.join("unread"))).join(file);
@@ -1111,6 +1235,7 @@ fn what_cannot_be_told_hides_nothing() {
         (headless, "headless/.git: git can't read that"),
         (bare_headless, "all.git: git can't read that"),
         (bare_half, "all.git: git can't read that"),
+        (ignored_half, ".build/all.git: git can't read that"),
         (unread_fetches, "unread/.git/FETCH_HEAD: "),
         (unread_log, "unread/.git/logs/HEAD: "),
     ];
@@ -1903,6 +2028,7 @@ fn nothing_goes_that_something_can_need_where_nobody_can_look() {
         its.open(&worker.join("none"));
         its.passes("--remove w1").has(&format!("{} can have something from it, and stays", worker.display()));
         assert!(lead.exists());
+        fs::set_permissions(worker.join("none"), fs::Permissions::from_mode(0o700)).unwrap();
     }
 }
 

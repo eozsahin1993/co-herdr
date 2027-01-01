@@ -780,6 +780,13 @@ impl<'a> Stray<'a> {
         Ok(path.map(|path| path.trim_end_matches('\0').to_owned()))
     }
 
+    /// Whether that folder in that worktree is one of a repository of its own for it, as a submodule's.
+    pub fn has_inner(&self, worktree: &str, name: &str) -> Result<bool> {
+        let index = self.ask(None, &["--work-tree", worktree], &["ls-files", "-s", "-z"])?;
+        let mut all = index.split_terminator('\0').filter_map(|line| line.split_once('\t'));
+        Ok(all.any(|(about, its)| about.starts_with("160000") && its == name))
+    }
+
     /// What isn't committed in that worktree of it, each file by itself. Not that one is gone: there is nothing to lose. And each folder
     /// that is a repository of its own for it: git says nothing of what is in there, whatever that is.
     pub fn uncommitted(&self, worktree: &str) -> Result<Vec<Change>> {
