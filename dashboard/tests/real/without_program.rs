@@ -605,6 +605,18 @@ fn it_says_so_whoever_asked_for_it() {
     assert!(!c.has_file("waited"), "it waits, and nobody gets it");
 }
 
+/// It's fetched beside a session, or a check, which can be over before that.
+#[test]
+fn a_checkout_that_is_gone_by_then_stays_gone() {
+    let c = Check::new();
+    let gone = Gone::new(&c);
+    gone.publishes();
+    c.script("curl", &format!("#!/bin/sh\nrm -rf '{}'\nexit 6\n", c.at("heel")));
+    c.exits(1, [c.at("heel/dashboard/fetch.sh").as_str()]);
+    c.has("the download failed");
+    assert!(!Path::new(&c.at("heel")).exists());
+}
+
 /// What has come can be of no use, or end in the middle. Then there is still the mark.
 #[test]
 fn one_that_writes_nothing_down_leaves_the_mark() {

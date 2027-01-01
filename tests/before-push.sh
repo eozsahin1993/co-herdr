@@ -173,11 +173,11 @@ if [[ -x $here/dashboard/bin/${program##*/} ]]; then cp "$here/dashboard/bin/${p
 else dashboard/fetch.sh >/dev/null 2>&1 || true; fi
 
 # tests <seconds> <argument>...: tests/run.sh with those, into $temp/said, for so long. In a process group of its own,
-# to end what still runs then.
+# to end what still runs then. What a test that is ended leaves behind is in $temp, and goes with it.
 tests() {
   local status=0 last=$((SECONDS + $1 + $1 / 4 + 5)) limit=$1; shift
   set -m
-  HEEL_LIMIT=$limit nice -n 10 tests/run.sh "$@" >"$temp/said" 2>&1 &
+  TMPDIR=$temp HEEL_LIMIT=$limit nice -n 10 tests/run.sh "$@" >"$temp/said" 2>&1 &
   run=$!
   set +m
   while kill -0 "$run" 2>/dev/null; do
