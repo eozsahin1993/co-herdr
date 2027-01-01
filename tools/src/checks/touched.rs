@@ -11,8 +11,9 @@
 //! Each of these by how much a check's text has in common with the changed lines: the words of both, and a word that few checks have
 //! counts for more. So one that was changed itself is far in front.
 //!
-//! This was measured in December 2026, with 38 mistakes made on purpose and with 89 commits that brought checks of their own. Of the
-//! checks that should fail, the first one was at place 9 and 4 in the middle. By the words alone it was 34 and 6, and some never came.
+//! This was measured in December 2026, with 38 mistakes made on purpose and with 89 commits that brought checks of their own. The first
+//! check that belongs to one came at place 8 and 3, in the middle. By the words alone it was 34 and 6, and for 11 of them none came at
+//! all, instead of 2.
 //!
 //!     tools/run.sh touched <since> <main>    which they would be
 

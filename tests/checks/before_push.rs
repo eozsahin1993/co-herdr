@@ -291,6 +291,10 @@ fn the_nearest_checks_come_first() {
     c.write("made/dashboard/src/main.rs", "fn apple() {}\n");
     saves(&c, "rust");
     assert!(picks("HEAD~1", "main").contains("rust\nall:works"), "{}", c.out());
+    // The one that is named like it, and then the one that it has the words of.
+    c.write("made/dashboard/src/plum/mod.rs", "// what\nfn apple() { is(wrong, apple) }\n");
+    saves(&c, "rust with a name");
+    assert_eq!(picks("HEAD~1", "main"), "rust\nall:works\nplum:works\napple:works");
     // The tests of that Rust run the scripts, where it has such tests.
     for (file, goes) in [
         ("bin/before.sh", false),
@@ -306,6 +310,25 @@ fn the_nearest_checks_come_first() {
         saves(&c, file);
         assert_eq!(picks("HEAD~1", "main").contains("rust\nall:works"), goes, "{file}: {}", c.out());
     }
+}
+
+#[test]
+fn after_a_change_of_the_tools_all_of_theirs_are_near() {
+    let c = made_up();
+    for name in ["as-merged", "release", "run"] {
+        a_test(&c, name, "true");
+    }
+    saves(&c, "checks of the tools");
+    let picks = || c.asks("tools touched HEAD~1 HEAD~1");
+    c.write("made/tools/src/tried.rs", "fn apple() {}\n");
+    saves(&c, "tried");
+    assert_eq!(picks(), "tools\nall:works\nas-merged:works\nrelease:works\nrun:works");
+    c.write("made/.github/workflows/release.yml", "on: push\n");
+    saves(&c, "a workflow");
+    assert_eq!(picks(), "all:works\nrelease:works\nas-merged:works\nrun:works");
+    // And none of them after a change of Heel, whatever words they share.
+    commits(&c, "bin/apple.sh", "true works root lib.sh finish");
+    assert_eq!(picks(), "all:works\napple:works");
 }
 
 /// git does that by itself where a branch is merged by its path.

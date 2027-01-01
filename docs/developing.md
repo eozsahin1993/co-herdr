@@ -22,7 +22,8 @@ and a temp home folder, so they touch nothing of yours.
 What cargo builds is in `dashboard/target`, about 650 MB, and as much again in `before-push/` there, once Claude has pushed
 something. It's without debug info, as on a Mac each build would leave more of that behind: for a debugger, or for the lines in a
 backtrace, set `CARGO_PROFILE_DEV_DEBUG=2`. In a copy of the repo that is built only once or twice, `CARGO_INCREMENTAL=0` makes it
-100 MB. `cargo clean` in `dashboard/` removes all of it, also what was built with other settings, which stays beside it else.
+100 MB. `cargo clean` in `dashboard/`, and in `tools/` for what builds the checks, removes all of it, also what was built with other
+settings, which stays beside it else.
 
 The checks of all test files run side by side, as many as half the cores, or as `HEEL_AT_ONCE` says. So a check may only look at
 what is its own, and not, for example, for a process by its name. At the end it names the slowest ones.
@@ -84,7 +85,8 @@ refused then, as over https git would push the new commit, which nothing has che
 
 - **First the quick checks here**, in about a minute, at low priority. By hand it's `tests/before-push.sh`. They
   are the Rust lints and tests if the program or one of Heel's scripts changed, and the checks nearest to the change: first those that
-  read the whole repo, then by the words that a check has in common with the changed lines (`tools/src/checks/touched.rs`).
+  read the whole repo, then those in a file that is named like what changed, then by the words that a check has in common with the
+  changed lines. After a change of the tools, all checks of those (`tools/src/checks/touched.rs`, which has the few names to add to).
   After 35 seconds it begins no more, so on a busy machine it gets to fewer. It says how many of how many.
 - **Then all of them at GitHub**, with ShellCheck, on a branch `try/<commit>-<time>` that is gone afterwards (`tests/try.sh`). It starts
   the workflows of any push: the checks, and the install and the panes if something of theirs changed. If one fails, the push is refused with what
