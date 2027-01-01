@@ -10,5 +10,6 @@ mod install;
 mod release;
 mod run;
 mod terminal;
+mod version;
 mod version_program;
 mod workflows;

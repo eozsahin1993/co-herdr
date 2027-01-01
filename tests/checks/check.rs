@@ -389,6 +389,11 @@ impl Started<'_> {
         self.of.passes(["kill", &format!("-{signal}"), &self.child.id().to_string()]);
     }
 
+    /// And so do all that it has started, if it has a group of its own: as after Ctrl-C in a terminal.
+    pub fn and_all_get(&self, signal: &str) {
+        self.of.passes(["kill", &format!("-{signal}"), "--", &format!("-{}", self.child.id())]);
+    }
+
     /// Its exit status, once it's over. What it said is then in the check's `out()`.
     pub fn ends(mut self) -> i32 {
         let status = self.child.wait().expect("it's ours");
