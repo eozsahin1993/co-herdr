@@ -476,7 +476,7 @@ stopped_while_it_moves_the_clone_that_is_whole() {
   done
 }
 new_head() { git -C "$source_repo" rev-parse --short main; }
-in_its_own_group() { exec perl -e '$SIG{INT} = "DEFAULT"; setpgrp; exec @ARGV' "$@"; }
+in_its_own_group() { exec perl -e '$SIG{HUP} = $SIG{INT} = "DEFAULT"; setpgrp; exec @ARGV' "$@"; }
 
 a_tag_called_main_is_in_nobodys_way() {
   heel_repo; release v0.1.0; passes "$clone/install.sh" --main; git -C "$clone" tag main
@@ -490,6 +490,11 @@ what_git_cant_ask_is_no_commit_of_the_users() {
   git -C "$source_repo" checkout -q main; git -C "$source_repo" branch -q -D older; passes heel update; at "Heel 0.2.0"
   git -C "$clone" remote set-url origin "$T/gone"
   exits 1 heel update; has "does not appear to be a git repository"; has "couldn't switch $clone to v0.2.0: see above"; lacks "on no branch"
+}
+a_git_that_fails_without_a_word_is_named() {
+  heel_repo; release v0.1.0; passes "$clone/install.sh" --main; change
+  mkdir "$T/bin"; printf '#!/bin/sh\ncase " $* " in *" merge "*) exit 7 ;; esac\nexec "%s" "$@"\n' "$(type -P git)" >"$T/bin/git"; chmod +x "$T/bin/git"
+  PATH="$T/bin:$PATH" exits 1 heel update; has "it ended with status 7, without a word"; has "couldn't update main in $clone: see above"
 }
 main_at_a_version_without_a_program_is_no_work_of_the_users() {
   heel_repo; passes "$clone/install.sh" --main; release v0.1.0; passes heel update --release; local was; was=$(head_of)
@@ -553,6 +558,7 @@ check a_stopped_update_has_changed_nothing
 check stopped_while_it_moves_the_clone_that_is_whole
 check a_tag_called_main_is_in_nobodys_way
 check what_git_cant_ask_is_no_commit_of_the_users
+check a_git_that_fails_without_a_word_is_named
 check main_at_a_version_without_a_program_is_no_work_of_the_users
 check an_update_by_0_4_0_gets_here
 check the_newest_program_from_before_helps_out

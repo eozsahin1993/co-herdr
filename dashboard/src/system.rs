@@ -38,6 +38,21 @@ pub fn are_same(one: &Path, other: &Path) -> bool {
     its(one).is_some_and(|one| its(other) == Some(one))
 }
 
+/// Whether that says only that there is no such file.
+pub fn is_nothing(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+}
+
+/// Whether it's a link to what isn't there now, as on a disk that is away.
+pub fn leads_nowhere(link: &Path) -> bool {
+    link.is_symlink() && link.metadata().is_err_and(|error| is_nothing(&error))
+}
+
+/// The folder on the way to that file, or the file itself, that does.
+pub fn lost_on_the_way(file: &Path) -> Option<&Path> {
+    file.ancestors().find(|part| leads_nowhere(part))
+}
+
 /// Where to keep a file of the user's that is in the way or is about to be changed: `<name>.before-heel` beside it, or with the
 /// time behind that, but never where something is, such as an earlier one.
 pub fn place_to_keep(file: &Path) -> PathBuf {
