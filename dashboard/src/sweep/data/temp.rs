@@ -339,7 +339,7 @@ fn change(change: impl FnOnce(&mut Vec<Left>)) -> Result<()> {
 /// What is in use right now, or why that can't be told.
 struct Used {
     by_sessions: Result<Vec<PathBuf>>,
-    open: Option<Vec<String>>,
+    open: std::result::Result<Vec<String>, String>,
 }
 
 impl Used {
@@ -355,8 +355,12 @@ impl Used {
         }
         // What isn't plain text can be written in another way there.
         let is_plain = shown(folder).bytes().all(|c| c.is_ascii_alphanumeric() || b"/._-+".contains(&c));
-        let open = self.open.as_ref().filter(|_| is_plain);
-        let open = open.ok_or_else(|| Stays::Unsure("nobody can tell whether a process uses it".to_owned()))?;
+        let unsure = |why: String| Stays::Unsure(format!("nobody can tell whether a process uses it{why}"));
+        let hides = |name: &String| if name.is_empty() { String::new() } else { format!(", as {name} lets nobody look at it") };
+        let open = self.open.as_ref().map_err(|name| unsure(hides(name)))?;
+        if !is_plain {
+            return Err(unsure(String::new()));
+        }
         if open.iter().any(|file| Path::new(file).starts_with(folder)) {
             return Err(Stays::Open);
         }

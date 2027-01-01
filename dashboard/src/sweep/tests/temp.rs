@@ -228,6 +228,19 @@ fn they_stay_where_nobody_can_tell_whether_they_are_used() {
     assert!(scratchpad.exists() && its.prints(LEAD).exists());
 }
 
+/// As on a Linux where something runs that isn't known here.
+#[test]
+fn it_names_the_process_that_lets_nobody_look_at_it() {
+    let (its, scratchpad) = finished();
+    its.write("proc/self/status", "");
+    its.write("proc/8/stat", "8 (kwin_x11) S 1 1");
+    its.passes("--remove w1").has("uses it, as kwin_x11 lets nobody look at it").lacks("freed");
+    assert!(scratchpad.exists());
+    its.write("proc/8/stat", "8 (kwin_wayland) S 1 1");
+    its.passes("--remove-done").has(FREED);
+    assert!(!scratchpad.exists());
+}
+
 /// lsof writes some letters in a way of its own.
 #[test]
 fn one_with_an_odd_name_stays() {

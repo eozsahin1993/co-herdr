@@ -53,51 +53,52 @@ pub fn parents() -> Option<Vec<(i64, i64)>> {
     Some(fs::read_dir(files).ok()?.flatten().filter_map(its).collect())
 }
 
-/// What this user's processes have as their folder or have open, each by its real path, as the system writes it. None if that can't be
-/// told. Linux has it in files, and a small one has no lsof.
-pub fn open_files() -> Option<Vec<String>> {
+/// What this user's processes have as their folder or have open, each by its real path, as the system writes it. If that can't be
+/// told, it's the name of the one that lets nobody look at it, or nothing. Linux has it in files, and a small one has no lsof.
+pub fn open_files() -> Result<Vec<String>, String> {
     let files = proc();
     if fs::read(files.join("self/status")).is_ok() {
         return open_in(&files);
     }
     // SAFETY: it only asks for a number, and never fails.
     let me = unsafe { libc::getuid() }.to_string();
-    let list = run("lsof", &["-nP", "-w", "-u", &me, "-Fpn"]).ok()?;
+    let list = run("lsof", &["-nP", "-w", "-u", &me, "-Fpn"]).map_err(|_| String::new())?;
     // It knows this process too, or it doesn't see what there is.
     let sees = list.lines().any(|line| line.strip_prefix('p') == Some(&std::process::id().to_string()));
-    sees.then(|| list.lines().filter_map(|line| line.strip_prefix('n')).map(str::to_owned).collect())
+    sees.then(|| list.lines().filter_map(|line| line.strip_prefix('n')).map(str::to_owned).collect()).ok_or_else(String::new)
 }
 
-/// Those that let nobody look at them, not even their own user, as they keep the keys or the login, or as systemd's of each user may wake
-/// the computer up: no agent starts them, and none of them works in a folder.
-const KEEPERS: [&str; 7] = ["systemd", "(sd-pam)", "sshd", "sshd-session", "ssh-agent", "gpg-agent", "gnome-keyring-d"];
+/// Those that let nobody look at them, not even their own user, as they keep the keys or the login, or may do more than the user: systemd's
+/// of each user can wake the computer up, and KDE's desktop goes before others. No agent starts them, and none of them works in a folder.
+const KEEPERS: [&str; 8] =
+    ["systemd", "kwin_wayland", "(sd-pam)", "sshd", "sshd-session", "ssh-agent", "gpg-agent", "gnome-keyring-d"];
 
 /// One that is ending can't be looked at either, for a moment before it says so. Then all are looked at anew, as it can have started
 /// another one meanwhile.
-fn open_in(files: &Path) -> Option<Vec<String>> {
+fn open_in(files: &Path) -> Result<Vec<String>, String> {
     let again = || {
         thread::sleep(Duration::from_millis(20));
         open_now(files)
     };
-    open_now(files).or_else(|| (0..25).find_map(|_| again()))
+    (0..25).fold(open_now(files), |open, _| open.or_else(|_| again()))
 }
 
-fn open_now(files: &Path) -> Option<Vec<String>> {
-    let me = fs::metadata(files.join("self/status")).ok()?.uid();
+fn open_now(files: &Path) -> Result<Vec<String>, String> {
+    let me = fs::metadata(files.join("self/status")).map_err(|_| String::new())?.uid();
     let mut all = vec![];
-    for process in fs::read_dir(files).ok()?.flatten() {
+    for process in fs::read_dir(files).map_err(|_| String::new())?.flatten() {
         let folder = process.path();
         let is_process = process.file_name().to_string_lossy().bytes().all(|c| c.is_ascii_digit());
         if !is_process || fs::metadata(&folder).map_or(true, |about| about.uid() != me) {
             continue;
         }
-        match open_by(&folder) {
+        match open_by(&folder).map_err(|_| hides(&folder)) {
             Ok(its) => all.extend(its),
-            Err(_) if has_none(&folder) => {}
-            Err(_) => return None,
+            Err(None) => {}
+            Err(Some(name)) => return Err(name),
         }
     }
-    Some(all)
+    Ok(all)
 }
 
 fn open_by(process: &Path) -> io::Result<Vec<String>> {
@@ -117,13 +118,16 @@ fn open_by(process: &Path) -> io::Result<Vec<String>> {
     Ok(all)
 }
 
-/// Whether one that can't be looked at has nothing open that counts: it has ended, or it's one of those.
-fn has_none(process: &Path) -> bool {
-    let Ok(stat) = fs::read(process.join("stat")) else { return true };
+/// The name of one that can't be looked at. None if it has nothing open that counts: it has ended, or it's one of those.
+fn hides(process: &Path) -> Option<String> {
+    let stat = fs::read(process.join("stat")).ok()?;
     // "7 (its name) S ...", and the name can have brackets of its own.
     let stat = String::from_utf8_lossy(&stat);
-    let Some((name, state)) = stat.split_once('(').and_then(|(_, rest)| rest.rsplit_once(')')) else { return false };
-    state.trim_start().starts_with(['Z', 'X']) || KEEPERS.contains(&name)
+    let Some((name, state)) = stat.split_once('(').and_then(|(_, rest)| rest.rsplit_once(')')) else {
+        return Some(String::new());
+    };
+    let has_none = state.trim_start().starts_with(['Z', 'X']) || KEEPERS.contains(&name);
+    (!has_none).then(|| name.chars().filter(|c| !c.is_control()).collect())
 }
 
 fn pair<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<(i64, i64)> {
@@ -241,24 +245,6 @@ mod tests {
         assert_eq!((then, words_of(&BTreeSet::new())), (None, Some(vec![])));
     }
 
-    /// On Linux, each of this user's with what it says of itself to all.
-    fn who_lets_nobody_look() -> String {
-        let mut all = String::new();
-        for process in fs::read_dir("/proc").into_iter().flatten().flatten().map(|one| one.path()) {
-            let is_mine = || Some(fs::metadata(&process).ok()?.uid() == fs::metadata("/proc/self/status").ok()?.uid());
-            let is_process = process.join("stat").exists() && !process.ends_with("self") && !process.ends_with("thread-self");
-            if let (true, Some(true), Err(error)) = (is_process, is_mine(), open_by(&process)) {
-                let its = |name: &str| fs::read_to_string(process.join(name)).unwrap_or_default().replace('\0', " ");
-                let status = its("status");
-                let says = status
-                    .lines()
-                    .filter(|line| ["Name:", "State:", "Uid:", "CapPrm:"].iter().any(|name| line.starts_with(name)));
-                all += &format!("{error}: {} {}\n", its("cmdline"), says.collect::<Vec<_>>().join(" "));
-            }
-        }
-        all
-    }
-
     /// With the real lsof, or the files of a Linux.
     #[test]
     fn what_a_process_has_as_its_folder_or_has_open_is_known() {
@@ -272,7 +258,7 @@ mod tests {
         let mut both = [sleeps(&folder.join("at"), Stdio::null()), sleeps(Path::new("/"), file.into())];
         let open = || {
             // On a full machine one can take long to end.
-            let all = (0..20).find_map(|_| open_files()).unwrap_or_else(|| panic!("{}", who_lets_nobody_look()));
+            let all = (0..20).find_map(|_| open_files().ok()).unwrap_or_else(|| open_files().unwrap());
             ["at", "has/file", "none"].map(|one| all.iter().any(|open| Path::new(open) == folder.join(one)))
         };
         let meanwhile = open();
@@ -311,7 +297,9 @@ mod tests {
         let may = |mode| fs::set_permissions(other.join("fd"), fs::Permissions::from_mode(mode)).unwrap();
         may(0);
         let mut found = vec![open_in(&files).map(|all| all.len())];
-        for stat in ["8 (systemd) S 1 1", "8 (ssh-agent) S 1 1", "8 (sshd-session) S 1 1", "8 (sh) Z 1 1", "8"] {
+        for stat in
+            ["8 (systemd) S 1 1", "8 (kwin_wayland) S 1 1", "8 (ssh-agent) S 1 1", "8 (sshd-session) S 1 1", "8 (sh) Z 1 1", "8"]
+        {
             fs::write(other.join("stat"), stat).unwrap();
             found.push(open_in(&files).map(|all| all.len()));
         }
@@ -331,8 +319,9 @@ mod tests {
         ends.join().unwrap();
         may(0o755);
         fs::remove_dir_all(&files).unwrap();
-        let none = Some(one.len());
-        assert_eq!(found, [None, none, none, none, none, None, Some(one.len() + 1)]);
+        let none = || Ok(one.len());
+        let hides = |name: &str| Err(name.to_owned());
+        assert_eq!(found, [hides("odd) Z ("), none(), none(), none(), none(), none(), hides(""), Ok(one.len() + 1)]);
     }
 
     /// With the real ps.
