@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 /// All that open sessions, skills and roles may still call, and the program does. None of them may go.
 const OLD_PATHS: &[&str] = &[
     "skills/heel-review/review.sh",
+    "skills/heel-review/reviewing.sh",
     "skills/heel-watch/answer.sh",
     "skills/heel-watch/handover.sh",
     "skills/heel-watch/listen.sh",

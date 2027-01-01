@@ -306,6 +306,7 @@ bin/uninstall.sh         heel uninstall
 bin/version.sh           heel --version and heel update
 bin/installed.sh         where Heel's own files are, for all the scripts
 bin/guard.sh             the hook that refuses a coordinator changes
+bin/before.sh            what Claude Code's hooks do while the program isn't there
 bin/starter.sh           what the scripts that are in the program now are links to: it runs that
 roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above

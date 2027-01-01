@@ -5,8 +5,8 @@
 # changes the settings too: for that, see settings-program.sh.
 #
 # Its name has a checksum of its sources, all but the tests (sources.sh). So a clone only ever runs the program that belongs to
-# it, whatever commit it's at, and after a `git pull` that changed the sources it gets the new one. Only bin/guard.sh, which can't wait
-# for that, goes on with the one from before until then.
+# it, whatever commit it's at, and after a `git pull` that changed the sources it gets the new one. Only Claude Code's hooks, which can't
+# wait for that, go on with the one from before until then: see bin/before.sh.
 
 program_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=dashboard/sources.sh
@@ -40,12 +40,11 @@ fetch_later() {
   local tried="$program_dir/bin/tried"
   if [[ -x $program ]] || is_recent "$tried"; then return 0; fi
   mkdir -p "$program_dir/bin" && : >"$tried" || return 0
+  rm -f "$program_dir/bin/failed"  # it may come now
   "$program_dir/fetch.sh" </dev/null >/dev/null 2>&1 &
 }
 
-# fetch_failed: whether it isn't there, and this version of it couldn't be had in the last two minutes, whoever tried. For what runs again
-# and again and would fetch it right here each time, as Claude Code's hooks would until CI has published it. Not for what runs only once,
-# such as when a session begins: there is no next time then.
+# fetch_failed: whether it isn't there, and this version of it couldn't be had in the last two minutes, whoever tried.
 fetch_failed() {
   local failed="$program_dir/bin/failed"
   [[ ! -x $program && $(cat "$failed" 2>/dev/null) == "$program_key" ]] && is_recent "$failed"

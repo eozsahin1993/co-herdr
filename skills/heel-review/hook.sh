@@ -13,66 +13,45 @@
 #
 # In doubt it does nothing. A session that is killed runs no hook: then review.sh's label ends with it.
 #
-# The program does it: dashboard/src/review/. But it's called only if this session has a review: most turns end without one.
+# The program does it: dashboard/src/review/. But it's called only if this session has a review: most turns end without one. While it isn't
+# there, as after a `git pull` that changed it, the one from before does it.
 set -uo pipefail
 here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 0
 # shellcheck source=bin/installed.sh
 source "$here/../../bin/installed.sh"
 shopt -s nullglob
-reviews="$data/state/reviews"
-files=("$reviews/${CLAUDE_PID:-none}"-*.json)
+files=("$data/state/reviews/${CLAUDE_PID:-none}"-*.json)
 (( ${#files[@]} )) || exit 0
 # shellcheck source=dashboard/binary.sh
 source "$here/../../dashboard/binary.sh"
 if [[ -x $program ]]; then run_program review-hook; fi
 
-# It isn't there, as after an update, and getting it can take longer than Claude Code gives a hook. Then no verdict is taken. That
-# must never help a commit through: an earlier ok for the same one doesn't count any more. Nor does its own, if its reviewer had said ok
-# before and only answers something else now: nobody can tell that here from one that has just found something.
 input=$(cat)
-fetch_later
-# asks <filter>: of what Claude Code says.
-asks() { jq -r "$1 // empty" <<<"$input" 2>/dev/null; }
-event=$(asks .hook_event_name) transcript=""
-case $event in
-  SubagentStop) transcript=$(asks .agent_transcript_path) ;;
-  Stop) transcript=$(asks .transcript_path) ;;
-esac
-# no_ok <file>: takes the ok of a check back, for that commit, also one that git couldn't take yet. Fails if git's settings stay locked
-# for some seconds.
-no_ok() {
-  local kind repo branch commit name waits
-  { IFS= read -r kind; IFS= read -r repo; IFS= read -r branch; IFS= read -r commit; } < <(jq -r '.kind, .repo, .branch, .commit' "$1" 2>/dev/null)
-  [[ $kind == check ]] || return 0
-  while IFS= read -r waits; do rm -f "$waits"; done < <(jq -r --slurpfile of "$1" \
-    'def about: [.kind, .repo, .branch, .commit]; select(.said == "ok" and about == ($of[0] | about)) | input_filename' "$reviews"/*.json 2>/dev/null)
-  name="branch.$branch.coordChecked"
-  for _ in {1..40}; do
-    [[ $(git --git-dir "$repo" config --get "$name") == "$commit" ]] || return 0
-    git -c core.configLockTimeout=0 --git-dir "$repo" config --unset-all "$name" 2>/dev/null || sleep 0.1
-  done
-  return 1
-}
-# Those whose reviewer has ended now: a subagent, or a worker that does it itself, once.
-ended=() locked=""
+# shellcheck source=bin/before.sh
+source "$here/../../bin/before.sh"
+# shellcheck disable=SC2329  # from_before calls it
+does() { "$1" review-hook <<<"$input" 2>/dev/null; }
+if from_before does; then exit 0; fi
+
+# None can. A subagent that has answered does that only once, so this waits for the program. All else it sees later by itself.
+transcript=$(jq -r 'select(.hook_event_name == "SubagentStop") | .agent_transcript_path // empty' <<<"$input" 2>/dev/null)
+[[ -r $transcript ]] || exit 0
+ended=()
 for file in "${files[@]}"; do
-  # It has said no already, and git couldn't take that yet.
-  if [[ $(jq -r '.said // empty' "$file" 2>/dev/null) == fix && -z $locked ]]; then no_ok "$file" || locked=yes; fi
-  id=${file##*/} id=${id%.json}
-  if [[ ! -r $transcript ]] || ! grep -qF "Review $id:" "$transcript"; then continue; fi
-  if [[ $event == Stop ]]; then
-    [[ $(jq --arg by "${HERDR_PANE_ID:-}" '.kind == "diff" and $by != "" and .by == $by and .pane != $by and .ended != true' "$file" 2>/dev/null) == true ]] || continue
-    (umask 077; jq -c '.ended = true' "$file" >"$file.new" && mv -f "$file.new" "$file") 2>/dev/null
-  fi
-  ended+=("$file")
+  id=${file##*/}
+  if grep -qF "Review ${id%.json}:" "$transcript"; then ended+=("$file"); fi
 done
-if (( ${#ended[@]} )); then
-  for (( n = 0; n < ${REVIEW_WAITS:-40}; n++ )); do [[ ! -x $program ]] || break; sleep 0.2; done
-  if [[ -x $program ]]; then run_program review-hook <<<"$input"; fi
-  # One wait for the lock is all that there is time for.
-  for file in "${ended[@]}"; do [[ -n $locked ]] || no_ok "$file" || locked=yes; done
-fi
-[[ -n $locked || ${#ended[@]} -gt 0 ]] || exit 0
-jq -nc --arg fetch "$program_dir/fetch.sh" --arg locked "$locked" '{systemMessage: ("Heel: its program is missing, so what a reviewer has said does not count. Get it with \($fetch), then have it reviewed again."
-  + if $locked == "" then "" else " An earlier ok still counts, as the git config is locked: do not merge before that." end)}'
+(( ${#ended[@]} )) || exit 0
+fetch_again
+if comes; then run_program review-hook <<<"$input"; fi
+
+# It must never help a commit through that nobody knows its verdict. So that of a final check is a no, whatever it was, and an earlier ok
+# for the same commit counts no more: may-merge.sh has git keep what is in these files before it looks there.
+but=""
+for file in "${ended[@]}"; do
+  (umask 077; jq -c 'if .kind == "check" then .said = "fix" | .said_at = (now * 1000 | floor) else . end' "$file" >"$file.new" \
+    && mv -f "$file.new" "$file") 2>/dev/null || but=" An earlier ok still counts, as nothing could be written down: do not merge before that."
+done
+jq -nc --arg fetch "$program_dir/fetch.sh" --arg but "$but" \
+  '{systemMessage: "Heel: its program is missing, so what a reviewer has said does not count. Get it with \($fetch), then have it reviewed again.\($but)"}'
 exit 0

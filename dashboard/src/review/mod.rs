@@ -173,6 +173,13 @@ pub fn is_all_kept(repo: &str, branch: &str) -> bool {
     reviews::all().iter().all(|id| waits(id).is_none_or(|review| settle(id, &review, true).is_ok()))
 }
 
+/// For sessions that began before review.sh was there, and still run reviewing.sh around a review.
+pub fn around(words: &[&str]) -> ! {
+    let review = clone().join("skills/heel-review/review.sh");
+    print(&view::does_nothing(words.first() == Some(&"end"), &review.to_string_lossy()));
+    exit(0)
+}
+
 /// In doubt it does nothing. A session that is killed runs no hook: then the label ends with it.
 pub fn hook() -> ! {
     let mut input = vec![];

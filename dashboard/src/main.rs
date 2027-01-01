@@ -210,6 +210,7 @@ fn main() {
         ["may-merge", ref words @ ..] => may_merge::run(words),
         ["review", ref words @ ..] => review::run(words),
         ["review-hook"] => review::hook(),
+        ["reviewing", ref words @ ..] => review::around(words),
         ["start-lead", ref words @ ..] => lead::run(words),
         ["start-worker", ref words @ ..] => start::worker(words),
         ["sweep", ref words @ ..] => sweep::run(words),

@@ -1,5 +1,6 @@
-//! What the two hooks do while Heel's program isn't there: after a `git pull` that changed it, until the new one is here. They get it
-//! themselves then, and what nobody can write down meanwhile leaves a mark, as a merge goes by what the user wrote.
+//! What the hook of the turns does while Heel's program isn't there: after a `git pull` that changed it, until the new one is here. The one
+//! from before does it then. If none can, the hook gets the new one itself, and what nobody can write down meanwhile leaves a mark, as a
+//! merge goes by what the user wrote. The review's own hook is in review.rs, and guard.sh in guard.rs.
 
 use crate::check::{until, Check, Started};
 use crate::lead::{Lead, HOOK};
@@ -63,9 +64,9 @@ impl<'a> Gone<'a> {
         fs::write(folder.join("SHA256SUMS"), names.map(|name| format!("{sum}  {name}\n")).concat()).unwrap();
     }
 
-    /// Somebody has just tried in vain to get it.
+    /// Somebody has just tried in vain to get it, in the background.
     fn couldnt_be_had(&self) {
-        let fails = r#"mkdir -p "$program_dir/bin"; echo "$program_key" >"$program_dir/bin/failed"; fetch_failed && echo yes"#;
+        let fails = r#"cd "$program_dir/bin"; : >tried; echo "$program_key" >failed; fetch_failed && echo yes"#;
         assert_eq!(self.in_shell(fails), "yes");
     }
 
@@ -77,10 +78,19 @@ impl<'a> Gone<'a> {
         self.lead.marks().iter().for_each(|mark| fs::remove_file(mark).unwrap());
     }
 
+    /// One from before is there. It's the same, as only its name says which one it is.
+    fn has_one_from_before(&self) -> PathBuf {
+        let before = self.c.t.join("heel/dashboard/bin/heel-000000000000");
+        fs::hard_link(self.c.at("heel/program"), &before).unwrap();
+        before
+    }
+
     /// Its file is as it was kept, and nobody has asked for the program yet.
     fn again(&self) {
         self.forgets_marks();
-        let _ = fs::remove_file(self.c.at("heel/dashboard/bin/failed"));
+        for note in ["tried", "failed"] {
+            let _ = fs::remove_file(self.c.at(&format!("heel/dashboard/bin/{note}")));
+        }
         self.c.write(&self.lead.file, &self.kept);
     }
 
@@ -137,20 +147,17 @@ impl<'a> Gone<'a> {
         self.c.script(name, &format!("#!/bin/sh\necho $$ >'{at}.new'; mv '{at}.new' '{at}'\nexec sleep 30\n"));
     }
 
-    /// Nor does what hangs go on for more than a moment.
-    #[track_caller]
-    fn is_over(&self, what: &str) {
-        let its = self.c.text("hangs");
-        let is_there = || {
-            let words = ["sh", "-c", r#"kill -0 "$0" 2>/dev/null && echo yes || true"#, its.trim()];
-            self.c.asks(words) == "yes"
-        };
-        let began = Instant::now();
-        while is_there() {
-            assert!(began.elapsed() < Duration::from_secs(5), "{what} goes on");
-            thread::sleep(Duration::from_millis(50));
-        }
+    /// What hangs is the check's own, and nothing that ends the hook ends it.
+    fn is_over(&self) {
+        self.c.passes(["kill", "-KILL", self.c.text("hangs").trim()]);
         self.c.remove("hangs");
+    }
+
+    /// The download is over without the program, as curl sees to after a while.
+    fn is_given_up(&self) {
+        self.c.script("curl", "#!/bin/sh\nexit 1\n"); // it's tried once more
+        self.is_over();
+        until("it's known that it failed", || self.c.has_file("heel/dashboard/bin/failed"));
     }
 }
 
@@ -212,7 +219,7 @@ fn one_that_was_cut_off_stays_as_it_is_until_then() {
     gone.begun(1, &[]);
     gone.is_known();
     assert_eq!(c.text(&gone.lead.file), cut.to_string());
-    gone.hook(0, WROTE, &[]);
+    gone.hook(1, WROTE, &[]);
     gone.publishes();
     assert!(!gone.begun(0, &[]).contains("started again"), "{}", c.out());
     gone.nobody_knows("begun");
@@ -239,6 +246,43 @@ fn it_goes_on_with_the_one_that_it_got() {
     assert_eq!(gone.lead.talks(), "");
 }
 
+/// It's the one that the session has had until now. So nothing is lost, and nobody waits.
+#[test]
+fn the_one_from_before_goes_on() {
+    let c = Check::new();
+    let gone = Gone::new(&c);
+    let before = gone.has_one_from_before();
+    gone.download_hangs();
+    let began = Instant::now();
+    assert!(gone.hook(0, STOP, &[]).contains(r#""hookEventName":"Stop""#), "{}", c.out());
+    gone.is_known();
+    gone.hook(0, WROTE, &[]);
+    gone.is_known();
+    assert!(gone.lead.talks().contains("the user wrote to it at"), "{}", gone.lead.talks());
+    assert!(began.elapsed() < Duration::from_secs(8), "it waited for the download");
+    // It was asked for all the same, once.
+    until("the download begins", || c.has_file("hangs"));
+    gone.is_given_up();
+    // One that is newer and doesn't know how changes nothing, nor does one that breaks off, or a folder.
+    for (name, script) in [("1", r#"echo "usage: heel report"; echo "usage" >&2; exit 1"#), ("2", "kill -KILL $$")] {
+        c.script(&format!("../heel/dashboard/bin/heel-{name}"), &format!("#!/usr/bin/env bash\nexec >&2\n{script}\n"));
+    }
+    fs::create_dir(c.at("heel/dashboard/bin/heel-3")).unwrap();
+    gone.lead.is_asked();
+    assert_eq!(gone.lead.talks(), "");
+    gone.is_known();
+    // Once the new one is there, those from before are gone, and it goes on with what they wrote.
+    fs::remove_dir(c.at("heel/dashboard/bin/heel-3")).unwrap();
+    c.remove("bin/curl");
+    c.remove("heel/dashboard/bin/tried");
+    gone.publishes();
+    gone.hook(0, STOP, &[]);
+    until("the new one is there", || gone.program().exists() && !before.exists());
+    gone.hook(0, WROTE, &[]);
+    gone.is_known();
+    assert!(gone.lead.talks().contains("the user wrote to it at"), "{}", gone.lead.talks());
+}
+
 /// Until CI has published it, each session would ask for it at each event, and say each time that it isn't there.
 #[test]
 fn it_asks_only_now_and_then() {
@@ -246,8 +290,9 @@ fn it_asks_only_now_and_then() {
     let gone = Gone::new(&c);
     c.script("curl", &format!("#!/bin/sh\necho >>'{}'\nPATH=${{PATH#*:}}; exec curl \"$@\"\n", c.at("asked")));
     let asked = || c.text("asked").lines().count();
-    let failed = c.at("heel/dashboard/bin/failed");
-    assert!(gone.hook(1, STOP, &[]).contains("it isn't published yet"), "{}", c.out());
+    let (tried, failed) = (c.at("heel/dashboard/bin/tried"), c.at("heel/dashboard/bin/failed"));
+    let said = gone.hook(1, STOP, &[]);
+    assert!(said.starts_with("Heel: its program is missing") && said.contains(&c.at("heel/dashboard/fetch.sh")), "{said}");
     assert_eq!(asked(), 1);
     // What it can't write down leaves its mark as ever, above all a word of the user.
     for event in [STOP, WROTE, r#"{"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion"}"#, ""] {
@@ -263,56 +308,61 @@ fn it_asks_only_now_and_then() {
     // Two minutes later it asks again. Nor does it wait until a clock that was set back has caught up.
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
     for (at, times) in [(now - 130, 2), (now + 1_000_000, 3)] {
-        is_dated(&failed, at);
+        is_dated(&tried, at);
         gone.hook(1, STOP, &[]);
         assert_eq!(asked(), times);
         gone.hook(0, STOP, &[]);
         assert_eq!(asked(), times);
     }
-    // And for another version.
-    c.adds("heel/dashboard/src/main.rs", "// new");
-    gone.hook(1, STOP, &[]);
-    assert_eq!(asked(), 4);
-    // What fetches it in the background goes by its own tries, and says too when one failed.
-    let fetches = || gone.in_shell("fetch_later; wait; ! fetch_failed || echo failed");
-    for _ in 0..2 {
-        assert_eq!((fetches().as_str(), asked()), ("failed", 5));
+    // That it failed goes by the version: another one may be there. And by the time.
+    let failed_by_now = || gone.in_shell("! fetch_failed || echo failed");
+    assert_eq!(failed_by_now(), "failed");
+    let source = c.text("heel/dashboard/src/main.rs");
+    c.write("heel/dashboard/src/main.rs", "// new");
+    assert_eq!(failed_by_now(), "");
+    c.write("heel/dashboard/src/main.rs", source);
+    for (at, is_so) in [(now - 130, ""), (now + 1_000_000, ""), (now, "failed")] {
+        is_dated(&failed, at);
+        assert_eq!(failed_by_now(), is_so);
     }
-    let tried = c.at("heel/dashboard/bin/tried");
-    is_dated(&tried, now + 1_000_000);
-    assert_eq!((fetches().as_str(), asked()), ("failed", 6));
-    c.remove(&tried);
+    // While it's fetched, it hasn't failed yet: then the hook waits for it.
+    is_dated(&tried, now - 130);
+    gone.forgets_marks();
     gone.publishes();
-    assert_eq!(fetches(), "");
-    gone.again();
     assert!(gone.hook(0, STOP, &[]).contains(r#""hookEventName":"Stop""#), "{}", c.out());
+    assert_eq!(failed_by_now(), "");
 }
 
 /// The session ends, or Claude Code's time for a hook is over, while the program is still on its way.
 #[test]
-fn it_is_ended_while_it_gets_the_program() {
+fn it_is_ended_while_it_waits_for_the_program() {
     let c = Check::new();
     let gone = Gone::new(&c);
-    gone.download_hangs();
-    // The second time comes while it leaves its mark.
-    let mktemp = c.asks("sh -c 'command -v mktemp'");
-    c.script("mktemp", &format!("#!/bin/sh\nsleep 0.4\nexec '{mktemp}' \"$@\"\n"));
-    let (began, stop) = (Instant::now(), json!({"hook_event_name": "Stop"}));
-    // By itself, with all that it has started, and twice in a row. Then the download is over too.
-    for (how, all, twice) in [("alone", false, false), ("with all", true, false), ("twice", true, true)] {
+    // Nothing that it can do about it: then the mark is there by now.
+    let waits = || {
+        gone.download_hangs();
         gone.again();
         gone.is_known();
-        gone.lead.is_ended_at("hangs", &stop, &[], |hook| {
-            hook.is_ended(all);
-            if twice {
-                thread::sleep(Duration::from_millis(200));
-                hook.is_ended(all);
-            }
-        });
-        gone.nobody_knows(how);
-        gone.is_over("the download");
+        let mut hook = gone.lead.starts(STOP, &[HOOK]);
+        until("the download begins", || c.has_file("hangs") || !hook.is_running());
+        gone.nobody_knows("the download has begun");
+        hook
+    };
+    waits().kill();
+    gone.nobody_knows("KILL");
+    gone.is_given_up();
+    // Else it isn't ended, by itself or with all that it has started. But it doesn't wait for long.
+    let began = Instant::now();
+    let mut hook = waits();
+    for all in [false, true] {
+        hook.is_ended(all);
+        thread::sleep(Duration::from_millis(300));
     }
-    assert!(began.elapsed() < Duration::from_secs(20), "it waited for the download");
+    assert!(hook.is_running(), "it's over already");
+    assert!(gone.ends(1, hook, "TERM").contains("its program is missing"), "{}", c.out());
+    assert!(began.elapsed() < Duration::from_secs(16), "it waited for the download");
+    gone.nobody_knows("TERM");
+    gone.is_given_up();
 }
 
 /// Once the program is there, it writes that down by itself.
@@ -358,68 +408,42 @@ fn one_that_got_the_program_is_ended_as_ever() {
         .is_ended_at("hangs", &json!({"hook_event_name": "Stop", "session_id": "abc-1"}), &also, |hook| hook.is_ended(false));
     gone.is_known();
     assert_eq!(gone.lead.notes()["turn"]["how"], "done");
-    gone.is_over("what it asks herdr");
+    gone.is_over();
 }
 
-/// At the very moment at which the download begins, when the hook doesn't have its number yet.
+/// As in a pane of a reviewer: a worker that says it itself, or the subagent of whoever asked for it.
 #[test]
-fn it_is_ended_as_the_download_begins() {
-    let c = Check::new();
-    let gone = Gone::new(&c);
-    gone.download_hangs();
-    // For the hook's own bash.
-    c.write("env", r#"trap '[[ $BASH_COMMAND != "pid=\$!" ]] || { : >"$ENDED"; kill -TERM $$; }' DEBUG"#);
-    let (env, ended) = (format!("BASH_ENV={}", c.at("env")), format!("ENDED={}", c.at("ended")));
-    gone.hook(1, STOP, &[&env, &ended]);
-    assert!(c.has_file("ended"), "it wasn't ended then");
-    gone.nobody_knows("TERM");
-    // If it began at all.
-    thread::sleep(Duration::from_secs(1));
-    if c.has_file("hangs") {
-        gone.is_over("the download");
-    }
-}
-
-/// That one is over without the program too, as the hook of heel-review says it, and that comes before the download.
-#[test]
-fn a_review_ends_first() {
+fn a_review_ends_too() {
     let c = Check::new();
     let gone = Gone::new(&c);
     c.set("HERDR_PANE_ID", "w2");
-    c.set("REVIEW_WAITS", "1");
-    // This one goes on in the background, until the check has enough of it.
-    c.script(
-        "curl",
-        &format!("#!/bin/sh\nuntil [ -e '{0}/enough' ] || [ ! -e '{0}/home' ]; do sleep 0.05; done\nexit 1\n", c.t.display()),
-    );
-    let stop = ends_its_review(&c, &gone.lead);
-    let worker = "HEEL_WORKER=1";
-    let began = Instant::now();
-    for also in [&[worker] as &[&str], &[worker, "TURN_FILE="]] {
-        ends_its_review(&c, &gone.lead);
-        let said: Value = serde_json::from_str(&gone.hook(0, &stop, also)).unwrap();
-        assert!(said["systemMessage"].as_str().unwrap().contains("does not count"), "{said}");
-        assert_eq!(said.as_object().unwrap().len(), 1, "{said}");
-    }
-    assert!(began.elapsed() < Duration::from_secs(10), "it waited for the download");
-    gone.nobody_knows("a review that ended");
-    // Also if it couldn't be had just now.
-    gone.couldnt_be_had();
-    ends_its_review(&c, &gone.lead);
-    gone.forgets_marks();
-    assert!(gone.hook(0, &stop, &[worker]).contains("does not count"), "{}", c.out());
-    gone.nobody_knows("a review that ended, without asking for it");
-    // It would make its folder again after the check.
-    c.remove("heel/dashboard/bin/failed");
-    c.write("enough", "");
-    until("the download is given up", || c.has_file("heel/dashboard/bin/failed"));
-}
-
-/// The pane w2 reviews what w1 asked it to. What the hook gets once it says ok.
-fn ends_its_review(c: &Check, lead: &Lead) -> String {
-    let file = lead.a_review("w2", "w1");
+    let file = gone.lead.a_review("w2", "w1");
     c.write("chat.jsonl", format!("Review {}:\n", Path::new(&file).file_stem().unwrap().to_string_lossy()));
-    json!({"hook_event_name": "Stop", "last_assistant_message": "verdict: ok", "transcript_path": c.at("chat.jsonl")}).to_string()
+    let of = |event: Value| {
+        let mut all = json!({"last_assistant_message": "verdict: ok", "transcript_path": c.at("chat.jsonl")});
+        all.as_object_mut().unwrap().extend(event.as_object().unwrap().clone());
+        all.to_string()
+    };
+    let (worker, stop) = ("HEEL_WORKER=1", of(json!({"hook_event_name": "Stop"})));
+    let subagent = of(json!({"hook_event_name": "SubagentStop", "agent_transcript_path": c.at("chat.jsonl")}));
+    // The subagent's hook says that by itself, with or without turns. Nobody would have written down anything else.
+    for also in [&[] as &[&str], &["TURN_FILE="]] {
+        let said: Value = serde_json::from_str(&gone.hook(0, &subagent, also)).unwrap();
+        assert!(said["systemMessage"].as_str().unwrap().contains("does not count"), "{said}");
+        gone.is_known();
+    }
+    // A worker's stays open, and the end of its turn is marked.
+    let kept = c.text(&file);
+    gone.hook(0, &stop, &[worker]);
+    gone.nobody_knows("a worker that has reviewed it");
+    assert_eq!(c.text(&file), kept);
+    // So it counts once the worker says it again, and until then the worker is asked for it.
+    fs::rename(c.at("heel/program"), gone.program()).unwrap();
+    c.set("HEEL", gone.program().to_string_lossy());
+    let asks = gone.hook(0, &of(json!({"hook_event_name": "Stop", "last_assistant_message": "I'm done."})), &[worker]);
+    assert!(asks.contains(r#""decision":"block""#), "{asks}");
+    assert_eq!(gone.hook(0, &stop, &[worker]), "");
+    assert!(!c.has_file(&file), "its verdict wasn't taken: {}", c.text(&file));
 }
 
 /// Within two minutes after somebody tried in vain it's there to be had. What comes only once doesn't wait for a next time.
@@ -436,26 +460,26 @@ fn what_comes_only_once_asks_for_it_at_once() {
     gone.again();
     gone.publishes();
     gone.couldnt_be_had();
+    gone.hook(0, STOP, &[]);
+    gone.nobody_knows("the end of a turn, which doesn't ask for it");
+    gone.again();
+    gone.couldnt_be_had();
     // A lead that a restart has cut off goes on, with both hooks of its start at once.
     let begun = gone.lead.starts(RESUMES, &["TURN_BEGUN_AFTER=3", HOOK, "begun"]);
     gone.hook(0, RESUMES, &[]);
     gone.is_known();
     gone.ends(2, begun, "begun");
     assert!(gone.lead.notes()["cut"].is_number(), "{}", gone.lead.notes());
-    // So does a coordinator, which has only the second one.
+    // So it does if only the first one is there to ask for it.
+    gone.is_gone();
+    gone.again();
+    gone.couldnt_be_had();
+    gone.hook(0, RESUMES, &[]);
+    gone.is_known();
+    // And a coordinator, which has only the second one.
     gone.is_gone();
     gone.couldnt_be_had();
     c.write(format!("home/.config/heel/state/back/{}", std::process::id()), "");
     let start = r#"TURN_START=["heel", "resume", "app-coord", "--back", "<conversation>"]"#;
     assert!(gone.begun(2, &["TURN_FILE=", start]).contains("restarted"), "{}", c.out());
-    // A reviewer has ended: its verdict counts, and so does the end of the turn.
-    gone.is_gone();
-    gone.again();
-    gone.couldnt_be_had();
-    c.set("HERDR_PANE_ID", "w2");
-    gone.hook(0, r#"{"hook_event_name": "UserPromptSubmit", "prompt": "From your lead: review it"}"#, &["HEEL_WORKER=1"]);
-    let stop = ends_its_review(&c, &gone.lead);
-    assert!(!gone.hook(0, &stop, &["HEEL_WORKER=1"]).contains("does not count"), "{}", c.out());
-    gone.is_known();
-    assert_eq!(gone.lead.notes()["turn"]["how"], "done");
 }

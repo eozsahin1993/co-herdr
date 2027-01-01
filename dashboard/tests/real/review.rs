@@ -9,7 +9,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const REVIEW: &str = "skills/heel-review/review.sh";
 const HOOK: &str = "skills/heel-review/hook.sh";
@@ -502,77 +502,92 @@ fn is_gone(c: &Check) -> String {
     program
 }
 
-/// What such a reviewer says may be a no.
+/// What such a reviewer says may be a no. Nothing but may-merge.sh lets a commit through, and that has git keep it first.
 #[test]
 fn without_the_program_an_earlier_ok_does_not_count_any_more() {
     let c = Check::new();
     let t = topic(&c);
     let head = t.head();
-    t.reads(COORDINATOR, "c", "check");
-    t.ends(COORDINATOR, "c", "verdict: ok");
+    t.is_green();
+    let checks = |agent: &str, said: &str| (t.reads(COORDINATOR, agent, "check"), t.ends(COORDINATOR, agent, said)).0;
+    let first = checks("c", "verdict: ok");
     assert_eq!(t.mark("coordChecked"), head);
     let of_lead = t.reads(LEAD, "a", "diff");
     let program = is_gone(&c);
-    // Nothing of it is a reviewer's, so nothing waits.
-    let began = Instant::now();
-    assert_eq!(t.hook(LEAD, "SubagentStop", &json!({})), "");
-    assert_eq!(t.hook(LEAD, "Stop", &json!({"last_assistant_message": "I wait for the verdict"})), "");
-    assert!(began.elapsed() < Duration::from_secs(8), "it waited");
-    until("the download is given up", || c.has_file("heel/dashboard/bin/failed")); // else it would make its folder again after this
-    c.set("REVIEW_WAITS", "1");
-    // Nor does a lead that read the change itself wait for anybody's answer.
-    c.write("lead.jsonl", c.text("lead/subagents/agent-a.jsonl"));
-    assert_eq!(t.hook(LEAD, "Stop", &json!({})), "");
+    // Nothing of it is a reviewer's.
+    let read = "lead/subagents/agent-a.jsonl";
+    for own in [String::new(), c.text(read)] {
+        c.write("lead.jsonl", own);
+        assert_eq!(t.hook(LEAD, "SubagentStop", &json!({})), "");
+        assert_eq!(t.hook(LEAD, "Stop", &json!({"last_assistant_message": "verdict: ok"})), "");
+    }
     let counts_not = |said: &str| {
         let said: Value = serde_json::from_str(said).unwrap_or_else(|_| panic!("it says nothing: {said}"));
         let text = said["systemMessage"].as_str().unwrap();
         assert!(text.contains("does not count") && text.contains(&c.at("heel/dashboard/fetch.sh")), "{text}");
         assert_eq!(said.as_object().unwrap().len(), 1, "{said}");
-        text.to_owned()
+        text.contains("An earlier ok still counts")
     };
-    counts_not(&t.ends(LEAD, "a", "verdict: ok"));
-    assert_eq!(t.marks(), ["", &head, ""]);
+    // The lead's reviewer has nothing to take back. It's as if it had said nothing yet.
+    let kept = c.text(t.file(&of_lead));
+    assert!(!counts_not(&t.ends(LEAD, "a", "verdict: ok")));
+    assert_eq!((t.marks(), c.text(t.file(&of_lead))), (["", &head, ""].map(str::to_owned), kept));
+    // What is looked at right before a merge.
+    let is_let_through = || {
+        c.exits_any("heel may-merge feat/x feat/x");
+        assert!(c.out().contains("final check") != (t.mark("coordChecked") == head), "{}", c.out());
+        t.mark("coordChecked") == head
+    };
+    assert!(is_let_through());
+    // One that has passed it, and answers once more. Or another one, whatever it says.
+    assert!(!counts_not(&t.ends(COORDINATOR, "c", "well")));
+    assert_eq!(t.kept(&first)["said"], "fix");
+    assert!(!is_let_through());
+    let passes = || c.passes(format!("git config branch.feat/x.coordChecked {head}").as_str());
+    passes();
+    let second = t.reads(COORDINATOR, "d", "check");
     // Nor does an ok that git couldn't take yet.
-    let id = t.reads(COORDINATOR, "d", "check");
-    let mut waits = t.kept(&id);
+    let mut waits = t.kept(&second);
     waits["said"] = json!("ok");
     c.write(t.file("1-1"), waits.to_string());
-    counts_not(&t.ends(COORDINATOR, "d", "verdict: fix"));
-    assert_eq!(t.marks(), ["", "", ""]);
-    assert!(!c.has_file(t.file("1-1")), "an ok that git couldn't take yet would still count");
-    // A no that git couldn't take before, or can't now.
-    let checked = || c.passes(format!("git config branch.feat/x.coordChecked {head}").as_str());
-    checked();
-    t.changes(&id, |review| review["said"] = json!("fix"));
-    t.hook(COORDINATOR, "Stop", &json!({}));
-    assert_eq!(t.mark("coordChecked"), "");
-    checked();
-    let lock = c.repo.join(".git/config.lock").to_string_lossy().into_owned();
-    c.write(&lock, "");
-    assert!(counts_not(&t.hook(COORDINATOR, "Stop", &json!({}))).contains("An earlier ok still counts"));
-    c.remove(&lock);
-    assert_eq!(t.hook(COORDINATOR, "Stop", &json!({})), "");
-    assert_eq!(t.mark("coordChecked"), "");
-    // A worker that reviews by itself is told once.
-    t.changes(&of_lead, |review| review["by"] = json!("w1:p2"));
-    let worker = || {
-        let event = json!({"hook_event_name": "Stop", "transcript_path": c.at("lead.jsonl")});
-        c.with(&event.to_string(), [&format!("CLAUDE_PID={}", t.lead.id()), "HERDR_PANE_ID=w1:p2", HOOK]);
-        c.out()
-    };
-    counts_not(&worker());
-    assert_eq!(worker(), "");
-    // It's there again: both are over.
-    t.changes(&id, |review| review["said"] = Value::Null);
-    c.write("lead.jsonl", "");
+    assert!(!counts_not(&t.ends(COORDINATOR, "d", "verdict: ok")));
+    assert!(!is_let_through());
+    assert!(!is_let_through(), "the ok that waited came after it");
+    // It says so if it can't write that down.
+    passes();
+    fs::create_dir(t.file(&second) + ".new").unwrap();
+    assert!(counts_not(&t.ends(COORDINATOR, "d", "verdict: fix")));
+    fs::remove_dir(t.file(&second) + ".new").unwrap();
+    assert!(!counts_not(&t.ends(COORDINATOR, "d", "verdict: fix")));
+    // It's there again: the one that reads it once more counts, and that of the lead is over.
     fs::rename(c.at("heel/program"), &program).unwrap();
-    for who in [COORDINATOR, LEAD] {
-        t.hook(who, "Stop", &json!({"background_tasks": []}));
-    }
+    c.set("HEEL", &program);
+    assert!(!is_let_through());
+    pause(1100); // where a second is the same, a no counts
+    checks("e", "verdict: ok");
+    assert!(is_let_through());
+    c.write("lead.jsonl", "");
+    t.hook(LEAD, "Stop", &json!({"background_tasks": []}));
     assert_eq!(t.open(), 0);
 }
 
-/// The older one of the same reviewer is over, and its answer isn't for that.
+/// Then that one takes the verdict, as ever.
+#[test]
+fn the_one_from_before_keeps_the_verdict() {
+    let c = Check::new();
+    let t = topic(&c);
+    t.reads(COORDINATOR, "c", "check");
+    is_gone(&c);
+    fs::hard_link(c.at("heel/program"), c.at("heel/dashboard/bin/heel-000000000000")).unwrap();
+    c.script("../heel/dashboard/fetch.sh", "#!/bin/sh\nsleep 0.1\n");
+    assert!(t.ends(COORDINATOR, "c", "well").contains(r#""decision":"block""#), "{}", c.out());
+    assert_eq!(t.ends(COORDINATOR, "c", "verdict: ok"), "");
+    assert_eq!(t.mark("coordChecked"), t.head());
+    assert_eq!(t.ends(COORDINATOR, "c", "verdict: fix"), "");
+    assert_eq!(t.marks(), ["", "", &t.head()]);
+}
+
+/// Also if somebody tried in vain just now. The older one of the same reviewer is over, and its answer isn't for that.
 #[test]
 fn the_program_can_come_while_the_hook_waits() {
     let c = Check::new();
@@ -582,6 +597,13 @@ fn the_program_can_come_while_the_hook_waits() {
     is_gone(&c);
     let comes = "#!/usr/bin/env bash\nsource \"${0%/*}/binary.sh\"; sleep 0.5; mv \"${0%/*}/../program\" \"$program\"\n";
     c.with(comes, ["sh", "-c", r#"cat >"$0""#, &c.at("heel/dashboard/fetch.sh")]);
+    c.write("heel/dashboard/bin/tried", "");
+    c.passes([
+        "bash",
+        "-c",
+        r#"source "$0/binary.sh"; echo "$program_key" >"$program_dir/bin/failed"; fetch_failed"#,
+        &c.at("heel/dashboard"),
+    ]);
     assert!(t.ends(COORDINATOR, "c", "well").contains(r#""decision":"block""#), "{}", c.out());
     let mut again = t.end(COORDINATOR, "c", "verdict: ok");
     again["stop_hook_active"] = json!(true); // after it was asked for a verdict
