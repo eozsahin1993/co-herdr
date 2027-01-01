@@ -548,6 +548,7 @@ fn without_the_program_an_earlier_ok_does_not_count_any_more() {
     assert!(is_let_through());
     // One that has passed it, and answers once more. Or another one, whatever it says.
     let second = t.reads(COORDINATOR, "d", "check");
+    c.write(&lets_through, "");
     assert!(!counts_not(&t.ends(COORDINATOR, "c", "well")));
     assert!(!c.has_file(&lets_through), "the merge of a moment ago would still get through");
     assert_eq!((&t.kept(&first)["said"], &t.kept(&second)["said"]), (&json!("fix"), &Value::Null));
@@ -568,6 +569,9 @@ fn without_the_program_an_earlier_ok_does_not_count_any_more() {
     fs::create_dir(t.file(&second) + ".new").unwrap();
     assert!(counts_not(&t.ends(COORDINATOR, "d", "verdict: fix")));
     fs::remove_dir(t.file(&second) + ".new").unwrap();
+    fs::create_dir(c.at(&lets_through)).unwrap();
+    assert!(counts_not(&t.ends(COORDINATOR, "d", "verdict: fix")), "the merge can't be taken back");
+    fs::remove_dir(c.at(&lets_through)).unwrap();
     assert!(!counts_not(&t.ends(COORDINATOR, "d", "verdict: fix")));
     // It's there again: the one that reads it once more counts, and that of the lead is over.
     fs::rename(c.at("heel/program"), &program).unwrap();

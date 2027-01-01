@@ -379,8 +379,14 @@ fn it_says_so_whoever_asked_for_it() {
     let c = Check::new();
     let gone = Gone::new(&c);
     gone.couldnt_be_had();
+    let notes = ["tried", "failed"].map(|note| c.at(&format!("heel/dashboard/bin/{note}")));
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    notes.iter().for_each(|note| is_dated(note, now - 60));
     assert!(gone.hook(1, STOP, &[]).contains("its program is missing"), "{}", c.out());
     assert_eq!(gone.hook(0, STOP, &[]), "");
+    // Or each event would wait for it once only one of them counts.
+    let [tried, failed] = notes.map(|note| fs::metadata(note).unwrap().modified().unwrap());
+    assert!(tried <= failed, "that somebody asked for it counts for longer than that it failed");
     // Nothing can be written down in its folder.
     fs::rename(c.at("heel/dashboard/bin"), c.at("heel/dashboard/away")).unwrap();
     c.write("heel/dashboard/bin", "");

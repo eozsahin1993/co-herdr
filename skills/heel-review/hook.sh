@@ -48,12 +48,12 @@ if comes; then run_program review-hook <<<"$input"; fi
 # It must never help a commit through that nobody knows its verdict. So that of a final check is a no, whatever it was, and an earlier ok
 # for the same commit counts no more: may-merge.sh has git keep what is in these files before it looks there. What it has let through
 # already, it would for some more minutes: that goes at once.
-but=""
+but="" still=" An earlier ok still counts, as nothing could be written down: do not merge before that."
 for file in "${ended[@]}"; do
   (umask 077; jq -c 'if .kind == "check" then .said = "fix" | .said_at = (now * 1000 | floor) else . end' "$file" >"$file.new" \
-    && mv -f "$file.new" "$file") 2>/dev/null || but=" An earlier ok still counts, as nothing could be written down: do not merge before that."
+    && mv -f "$file.new" "$file") 2>/dev/null || but=$still
   commit=$(jq -r 'select(.kind == "check") | .commit' "$file" 2>/dev/null)
-  if [[ $commit =~ ^[0-9a-f]+$ ]]; then rm -f "$data/state/may-merge/$commit" 2>/dev/null; fi
+  if [[ $commit =~ ^[0-9a-f]+$ ]]; then rm -f "$data/state/may-merge/$commit" 2>/dev/null || but=$still; fi
 done
 jq -nc --arg fetch "$program_dir/fetch.sh" --arg but "$but" \
   '{systemMessage: "Heel: its program is missing, so what a reviewer has said does not count. Get it with \($fetch), then have it reviewed again.\($but)"}'

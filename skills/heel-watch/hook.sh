@@ -63,6 +63,7 @@ else
   if [[ -n $said ]]; then printf '%s\n' "$said"; exit 0; fi
 fi
 if [[ -x $program ]] || grep -qx said "$program_dir/bin/tried" 2>/dev/null; then exit 0; fi
-{ echo said >>"$program_dir/bin/tried"; } 2>/dev/null || true
+# It isn't to count for longer than that it failed: in between each event would wait for nothing.
+{ echo said >>"$program_dir/bin/tried" && touch -r "$program_dir/bin/failed" "$program_dir/bin/tried"; } 2>/dev/null || true
 echo "Heel: its program is missing, so nobody knows what happens in this session. This gets it, or says why it can't: $program_dir/fetch.sh" >&2
 exit 1
