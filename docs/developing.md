@@ -10,7 +10,7 @@ In a terminal:
 
 ```bash
 tests/run.sh          # ShellCheck, the lints and tests of the Rust, then the tests of it all
-tests/run.sh report   # one test file: tests/test-report.sh
+tests/run.sh resume   # one test file: tests/test-resume.sh
 tests/run.sh run:a_single_check_can_be_run    # one check of it
 tests/run.sh --lints  # only ShellCheck and the Rust
 ```
@@ -26,8 +26,9 @@ What the report shows and sends is checked in Rust, in `dashboard/src/report/tes
 second. Each one has a world of its own (`dashboard/src/tests/world.rs`), with a made-up herdr, git, `gh` and `ps`, and a clock
 that only the test moves: `w.passes(30)` does all that the report does in 30 seconds, at once. A command that the world doesn't
 know fails the test. One check compares the made-up git with the real one, so give it what else the report asks git for. A new
-check of the report belongs there. `tests/test-report.sh` and `tests/test-sidebar.sh` have only what needs the real thing: git's
-history, processes, and a terminal with clicks. There, wait for what is expected, and never for a number of seconds.
+check of the report belongs there. What needs the real git is in `git.rs` there, and what needs real processes or a terminal with
+clicks in `dashboard/tests/program/report.rs`, and in `tests/test-sidebar.sh`. There, wait for what is expected, and never for a number
+of seconds.
 
 **Where it counts what git really does, a test in Rust has the real one**: `World::with_git()` is the same world, with a clone and its
 remote in the test's own folder, and git knows nothing there of yours. `w.commit("feat/a")`, `w.push("feat/a")` and the others then

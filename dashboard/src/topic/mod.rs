@@ -26,7 +26,8 @@ pub fn run(words: &[&str]) -> ! {
     exit(0)
 }
 
-fn topic(words: &[&str]) -> Result<Vec<String>, Stop> {
+/// What it says, and why not, if it can't be done.
+pub fn topic(words: &[&str]) -> Result<Vec<String>, Stop> {
     let usage = || Stop(view::USAGE.to_owned(), 2);
     let (branch, what, told) = match *words {
         [branch] => (branch, "", ""),

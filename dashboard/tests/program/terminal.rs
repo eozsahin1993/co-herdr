@@ -4,7 +4,7 @@
 use crate::home::{runs, soon_or, Home};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -15,7 +15,8 @@ use std::{fs, mem, ptr, thread};
 /// How a frame begins and ends.
 const FRAME: &str = "\x1b[?2026h";
 const DRAWN: &str = "\x1b[?2026l";
-/// What gives the screen back.
+/// What takes the clicks back, and then what gives the screen back.
+pub const NO_CLICKS: &str = "\x1b[?1006l\x1b[?1000l";
 pub const BACK: &str = "\x1b[?2031l\x1b[0m\x1b[?25h\x1b[?1049l";
 
 /// A shell has it, which runs the program and then says how that ended, as the one of a person does.
@@ -56,8 +57,8 @@ impl Terminal {
         let process = home.path("tmp/program");
         drop(fs::remove_file(&process)); // of one before
         let heel = home.heel(words);
-        // The shell itself goes on after Ctrl-C.
-        let script = r#"trap : INT
+        // The shell itself goes on after Ctrl-C. With jobs, as a person's: else nothing could be stopped with Ctrl-Z.
+        let script = r#"set -m; trap : INT
             sh -c 'echo $$ >"$0"; exec "$@"' "$0" "$@"
             echo "ended $?."
             "#;
@@ -78,20 +79,17 @@ impl Terminal {
         Terminal { ours, shell: shell.spawn().unwrap(), process, got: vec![], read: 0, rows: BTreeMap::new(), before }
     }
 
-    /// Takes what there is, and waits a moment for it. Whether anything still has the terminal.
-    fn hear(&mut self) -> bool {
+    /// Takes what there is, and waits a moment for it.
+    fn hear(&mut self) {
         let mut poll = libc::pollfd { fd: self.ours.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // SAFETY: one pollfd.
         if unsafe { libc::poll(&mut poll, 1, 20) } <= 0 {
-            return true;
+            return;
         }
         let mut bytes = [0; 65536];
         match self.ours.read(&mut bytes) {
             Ok(some) if some > 0 => self.got.extend(&bytes[..some]),
-            _ => {
-                thread::sleep(Duration::from_millis(20));
-                return false;
-            }
+            _ => thread::sleep(Duration::from_millis(20)), // the other side is gone
         }
         // A frame can come in two parts.
         while let Some(end) = find(&self.got[self.read..], DRAWN) {
@@ -99,7 +97,6 @@ impl Terminal {
             self.read += end + DRAWN.len();
             self.rows.extend(rows(&frame));
         }
-        true
     }
 
     /// Waits until that gives something.
@@ -151,6 +148,57 @@ impl Terminal {
         });
     }
 
+    pub fn types(&mut self, keys: &str) {
+        self.ours.write_all(keys.as_bytes()).unwrap();
+    }
+
+    /// The left button goes down at that column and row, and up again that many columns further on.
+    fn presses(&mut self, col: usize, row: usize, further: usize) {
+        self.types(&format!("\x1b[<0;{col};{row}M\x1b[<0;{};{row}m", col + further));
+    }
+
+    /// A click near the begin of the row with that text. A second one at once would be a double click, so what comes of this one has to be
+    /// waited for.
+    #[track_caller]
+    pub fn clicks_row(&mut self, text: &str) {
+        let (row, _) = self.shows(text);
+        self.presses(3, row, 0);
+    }
+
+    /// A click on that text itself, on its second character.
+    #[track_caller]
+    pub fn clicks(&mut self, text: &str) {
+        let (row, line) = self.shows(text);
+        let before = line.split_once(text).unwrap().0.chars().count();
+        self.presses(before + 2, row, 0);
+    }
+
+    #[track_caller]
+    pub fn drags(&mut self, text: &str) {
+        let (row, _) = self.shows(text);
+        self.presses(3, row, 20);
+    }
+
+    #[track_caller]
+    pub fn turns_the_wheel(&mut self, text: &str) {
+        let (row, _) = self.shows(text);
+        self.types(&format!("\x1b[<64;3;{row}M"));
+    }
+
+    /// It's that large from now on.
+    pub fn resizes(&mut self, cols: u16, rows: u16) {
+        self.rows.clear();
+        let size = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
+        // SAFETY: ioctl only reads the size.
+        assert_eq!(unsafe { libc::ioctl(self.ours.as_raw_fd(), libc::TIOCSWINSZ, &size) }, 0);
+    }
+
+    /// What it was told to copy, one after the other.
+    pub fn copied(&self) -> Vec<String> {
+        let all = self.all();
+        all.split("\x1b]52;c;").skip(1).filter_map(|rest| Some(decoded(rest.split_once('\x07')?.0))).collect()
+    }
+
     /// The program's process.
     #[track_caller]
     pub fn process(&mut self) -> i32 {
@@ -158,12 +206,17 @@ impl Terminal {
         self.until("started", |_| fs::read_to_string(&file).ok()?.strip_suffix('\n')?.parse().ok())
     }
 
+    /// The program's exit status, once its shell has said it.
+    fn status(&self) -> Option<i32> {
+        self.all().rsplit_once("ended ")?.1.split_once('.')?.0.parse().ok()
+    }
+
     /// Ends it with that signal.
     #[track_caller]
     pub fn ends_by(self, signal: libc::c_int) -> Left {
         self.ends(|it| {
             let process = it.process();
-            assert!(!it.all().contains("ended "), "it has ended by itself:\n{}", it.all());
+            assert_eq!(it.status(), None, "it has ended by itself:\n{}", it.all());
             // SAFETY: this test started it, and it runs until its shell has waited for it.
             unsafe { libc::kill(process, signal) };
         })
@@ -174,12 +227,11 @@ impl Terminal {
     pub fn ends(mut self, last: impl FnOnce(&mut Self)) -> Left {
         let since = self.got.len();
         last(&mut self);
-        let status = |text: &str| text.rsplit_once("ended ")?.1.split_once('.')?.0.parse().ok();
         // Killed, it's another process that gives the screen back, perhaps after the shell goes on.
         let ended = |it: &mut Self| {
             let all = it.all();
             let back = !all.contains("\x1b[?1049h") || all.contains("\x1b[?1049l");
-            status(&all).filter(|_| back)
+            it.status().filter(|_| back)
         };
         let status = self.until("ended", ended);
         let now = input(&self.ours);
@@ -229,6 +281,17 @@ fn input(terminal: &File) -> libc::termios {
         assert_eq!(libc::tcgetattr(terminal.as_raw_fd(), &mut input), 0);
         input
     }
+}
+
+/// What base64 stands for.
+fn decoded(text: &str) -> String {
+    const DIGITS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let digits: Vec<usize> = text.trim_end_matches('=').chars().map(|digit| DIGITS.find(digit).unwrap()).collect();
+    let bytes = digits.chunks(4).flat_map(|four| {
+        let bits = (0..4).fold(0, |bits, at| bits << 6 | four.get(at).unwrap_or(&0));
+        [bits >> 16, bits >> 8, bits].map(|bits| bits as u8).into_iter().take(four.len() - 1)
+    });
+    String::from_utf8(bytes.collect()).unwrap()
 }
 
 fn find(bytes: &[u8], text: &str) -> Option<usize> {

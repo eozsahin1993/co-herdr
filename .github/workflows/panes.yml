@@ -103,7 +103,7 @@ jobs:
       - name: The tests of what it does, with this one
         if: matrix.system == 'linux-arm64'
         run: |
-          tests/run.sh table report sidebar show
+          tests/run.sh table sidebar show
           cargo build --locked --manifest-path dashboard/Cargo.toml --example stand-in
           HEEL_PROGRAM=$(echo "$PWD"/dashboard/bin/heel-*) cargo test --locked --manifest-path dashboard/Cargo.toml --test program
         env:

@@ -5,7 +5,7 @@
 //! herdr, GitHub and Claude Code are those of the shell tests too, in stand_in/: here they have what they go by in memory. git is
 //! made up only here, as the shell tests have the real one. Where it counts what git really does, a test has that one too, with repos of
 //! its own: see World::with_git. What isn't known here fails the test. A real terminal and a socket that herdr could have are in
-//! tests/test-report.sh and tests/test-sidebar.sh.
+//! dashboard/tests/program/ and tests/test-sidebar.sh.
 
 mod agents;
 mod real_git;
@@ -214,6 +214,18 @@ pub fn forgets(names: &[&str]) -> bool {
 pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<End, Why>> {
     let (command, args) =
         if let ("env", ["LC_ALL=C", "git", args @ ..]) = (command, args) { ("git", args) } else { (command, args) };
+    // That one finds it in the real git itself, where there is one.
+    let by_itself = |here: &Here| {
+        let state = here.state.borrow();
+        state.files.git.is_some() && state.stands.is_empty()
+    };
+    if command.ends_with("skills/heel-watch/waiting.sh") && here(by_itself)? {
+        assert!(args == ["--facts"] && Path::new(command).is_file(), "{command} {args:?}");
+        here(|here| here.state.borrow_mut().files.add_line("calls", &format!("{command} {}", args.join(" "))));
+        let Ok(all) = crate::waiting::facts() else { return Some(Ok(End { status: Some(1), ..End::default() })) };
+        let lines: String = all.iter().map(|wait| crate::waiting::view::fact(wait) + "\n").collect();
+        return Some(Ok(End { status: Some(0), out: lines.into_bytes(), ..End::default() }));
+    }
     here(|here| {
         let script = if command == "bash" { args.first().copied().unwrap_or_default() } else { command };
         if Path::new(script).starts_with(&here.folder) {

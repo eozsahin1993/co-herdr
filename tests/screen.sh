@@ -60,8 +60,6 @@ topic() {
 }
 
 animations_are() { "$root/skills/heel-settings/settings.sh" --project app set Animations "$1" >/dev/null; }
-# redraws: how often the screen changed, in what `live` gave.
-redraws() { grep -oF $'\033[?2026h' <<<"$out" | wc -l | tr -d ' '; }
 
 # clicks <step>...: the report, or what $screen names with its flags, in a terminal of its own that a shell keeps. A
 # step is `row <text>` or `number <text>`: a click on the row with that text, or on the #number there.

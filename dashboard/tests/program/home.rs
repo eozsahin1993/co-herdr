@@ -1,9 +1,11 @@
 //! A home folder for one test, and the program in it.
 
 use crate::real_git;
+use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -123,6 +125,41 @@ impl Home {
         }
     }
 
+    /// One more in that list of the made-up herdr or GitHub, such as `agents` or `pulls`.
+    pub fn adds(&self, list: &str, one: &Value) {
+        let mut file = fs::OpenOptions::new().create(true).append(true).open(self.path(&format!("fake/{list}"))).unwrap();
+        writeln!(file, "{one}").unwrap();
+    }
+
+    /// A branch with a worktree and a workspace, and nobody in it.
+    pub fn space(&self, space: &str, branch: &str) {
+        let (name, folder) = (branch.replace('/', "-"), self.at.borrow().clone());
+        let path = self.path(&format!("worktrees/{name}"));
+        let end = self.command("git").args(["worktree", "add", "-q", "-b", branch]).arg(&path).arg("origin/main").status();
+        assert!(end.unwrap().success());
+        let tree = json!({"is_linked_worktree": true, "repo_key": folder.join(".git"), "checkout_path": path});
+        self.adds("workspaces", &json!({"workspace_id": space, "label": name, "worktree": tree}));
+        self.adds("tabs", &json!({"workspace_id": space, "tab_id": format!("{space}:t1"), "number": 1}));
+    }
+
+    /// The same with its lead.
+    pub fn topic(&self, space: &str, branch: &str, status: &str) {
+        self.space(space, branch);
+        self.adds(
+            "agents",
+            &json!({"workspace_id": space, "tab_id": format!("{space}:t1"), "pane_id": format!("{space}:p1"),
+                "name": branch.replace('/', "-"), "agent_status": status}),
+        );
+    }
+
+    /// That runs beside the program until the test is over. Its process.
+    pub fn starts(&self, command: &mut Command) -> u32 {
+        let child = command.spawn().unwrap();
+        let process = child.id();
+        self.beside.borrow_mut().push(child);
+        process
+    }
+
     /// herdr's socket is there from now on, for the pane that the program is in. It answers from the files in fake/, or always with what is in
     /// fake/socket-says. The pane is shown unless there is a fake/hidden.
     pub fn herdr_listens(&self) {
@@ -131,7 +168,7 @@ impl Home {
             .borrow_mut()
             .extend([("HERDR_SOCKET_PATH".into(), socket.clone().into()), ("HERDR_PANE_ID".into(), "here:p1".into())]);
         let stand_in = self.sets.borrow()["HEEL_STAND_IN".as_ref() as &std::ffi::OsStr].clone();
-        self.beside.borrow_mut().push(self.command(stand_in).arg("socket").arg(&socket).spawn().unwrap());
+        self.starts(self.command(stand_in).arg("socket").arg(&socket));
         soon("a socket", || socket.exists().then_some(()));
     }
 
@@ -175,8 +212,11 @@ impl Home {
 
     #[track_caller]
     fn knows_all(&self) {
-        let unknown = fs::read_to_string(self.path("fake/unknown")).unwrap_or_default();
-        assert_eq!(unknown, "", "a made-up command got a call that it doesn't know");
+        assert_eq!(self.unknown(), "", "a made-up command got a call that it doesn't know");
+    }
+
+    fn unknown(&self) -> String {
+        fs::read_to_string(self.path("fake/unknown")).unwrap_or_default()
     }
 }
 
@@ -186,10 +226,9 @@ impl Drop for Home {
             drop(child.kill());
             drop(child.wait());
         }
-        if !std::thread::panicking() {
-            self.knows_all(); // also of what ran in a terminal
-        }
+        let unknown = self.unknown(); // also of what ran in a terminal
         drop(fs::remove_dir_all(&self.folder));
+        assert!(unknown.is_empty() || std::thread::panicking(), "a made-up command got a call that it doesn't know: {unknown}");
     }
 }
 

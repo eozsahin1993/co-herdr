@@ -7,6 +7,7 @@
 mod home;
 #[path = "../../src/tests/real_git.rs"]
 mod real_git;
+mod report;
 mod settings;
 mod terminal;
 mod usage;
