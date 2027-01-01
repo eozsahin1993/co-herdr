@@ -9,6 +9,7 @@ use super::{start_lead, view, Stop};
 use crate::ask::queue;
 use crate::order::tests::{other, ours, sidebar};
 use crate::repo::Repo;
+use crate::starter::is_at_the_top;
 use crate::world::{shell, World};
 use serde_json::{json, Value};
 use std::fs;
@@ -172,16 +173,10 @@ fn wrong_calls_are_refused() {
     assert_eq!(refused(&w, &["fix/x"]), "run this from inside a herdr pane");
 }
 
-/// What the script itself says of that is the same.
 #[test]
-fn the_usage_is_that_of_the_script() {
-    let script = fs::read_to_string(crate::clone().join("skills/heel-kickoff/start-lead.sh")).unwrap();
-    let words = |text: &str| text.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
-    let there: Vec<&str> =
-        script.lines().map(|line| line.trim_start_matches('#')).skip_while(|line| !line.contains("  start-lead.sh")).collect();
-    let there = words(&there.join(" "));
-    let usage = view::USAGE.trim_start_matches("usage: ").replace(", or start", " start");
-    assert_eq!(there[..words(&usage).len()], words(&usage));
+fn the_usage_is_at_the_top() {
+    let usage = format!("  {}", view::USAGE.trim_start_matches("usage: ").replace(", or start", "\n  start"));
+    assert!(is_at_the_top(&usage, include_str!("../mod.rs")));
 }
 
 // --- Its setup ---

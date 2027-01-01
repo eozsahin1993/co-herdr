@@ -110,7 +110,7 @@ impl Home {
             mkdir -p heel/dashboard/src/settings heel/dashboard/bin
             : >heel/dashboard/src/main.rs && : >heel/dashboard/src/settings/mod.rs
             cp -R "$1/agents" "$1/bin" "$1/skills" "$1/herdr-plugin.toml" heel
-            cp "$1"/dashboard/*.sh "$1"/dashboard/Cargo.* heel/dashboard
+            cp -RP "$1"/dashboard/*.sh "$1"/dashboard/Cargo.* heel/dashboard
             source heel/dashboard/binary.sh
             ln "$2" "$program" 2>/dev/null || cp "$2" "$program"
             echo "$program""#;

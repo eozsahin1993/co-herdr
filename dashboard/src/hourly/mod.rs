@@ -1,6 +1,20 @@
-//! `heel sweep-loop.sh`: every hour, the removal of the topics that are finished, while the Claude session that started it lives. What
-//! it does with which words is at the top of the heel-cleanup skill's sweep-loop.sh, which runs it. The word is that script's name,
-//! as those that look for a loop go by its command line.
+//! `heel sweep-loop.sh`, for the heel-cleanup skill's script of that name. It's the whole name, as those that look for a loop go by its
+//! command line.
+//!
+//! Every hour, remove the worktrees that sweep.sh calls "done", while the Claude
+//! session that started it lives. It costs no tokens.
+//!
+//!     sweep-loop.sh     starts it, and returns at once
+//!
+//! Run it from inside the repo with the Bash tool, in the foreground. The loop
+//! detaches itself rather than being one of Claude Code's own background commands:
+//! on some accounts those wake the model when they stay silent. It ends by itself
+//! when the session does, and starting it again is harmless: one runs per session,
+//! and only one per repo sweeps. The others stand by, and one of them takes over
+//! when that session ends. What it did is in ~/.config/heel/state/<project>.sweep.log.
+//!
+//! In seconds: SWEEP_EVERY (3600) between rounds, SWEEP_TICK (15) between looks
+//! at whether the session still lives, SWEEP_LIMIT (900) for one round.
 
 pub mod data;
 pub mod logic;

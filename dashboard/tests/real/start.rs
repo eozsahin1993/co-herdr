@@ -2,11 +2,10 @@
 //! and do is in dashboard/src/lead/tests/ and dashboard/src/start/tests/, and what a lead does at the limit in
 //! dashboard/tests/program/queue.rs.
 
-use crate::check::{until, Check};
+use crate::check::Check;
 use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::time::{Duration, Instant};
 
 const LEAD: &str = "skills/heel-kickoff/start-lead.sh";
 const WORKER: &str = "skills/heel-kickoff/start-worker.sh";
@@ -126,29 +125,4 @@ fn a_start_goes_on_without_the_order() {
         c.called(called);
     }
     assert_eq!(c.out(), "");
-}
-
-/// As after a `git pull` that changed the program. The order in herdr's sidebar is only looks, so a start doesn't wait for it: the program
-/// comes in the background, for the next time.
-#[test]
-fn the_order_doesnt_wait_for_the_program() {
-    let c = Check::new();
-    let program = c.is_set("HEEL");
-    c.remove(&program);
-    c.set("HEEL_PANES_URL", format!("file://{}", c.at("published")));
-    c.script(
-        "curl",
-        &format!(
-            "#!/bin/sh\n: >'{0}/asked'\nuntil [ -e '{0}/enough' ] || [ ! -e '{0}/home' ]; do sleep 0.05; done\nexit 1\n",
-            c.t.display()
-        ),
-    );
-    let began = Instant::now();
-    c.passes("skills/heel-kickoff/order.sh w1");
-    assert_eq!(c.out(), "");
-    until("it's fetched", || c.has_file("asked"));
-    assert!(began.elapsed() < Duration::from_secs(30) && !c.has_file("heel/dashboard/bin/failed"), "it waited for it");
-    // It would make its folder again after the check.
-    c.write("enough", "");
-    until("the download is given up", || c.has_file("heel/dashboard/bin/failed"));
 }

@@ -130,7 +130,7 @@ mkdir -p home/.claude/skills home/.config bin fake heel/dashboard/bin heel/dashb
 : >fake/calls && : >heel/dashboard/src/main.rs && : >heel/dashboard/src/settings/mod.rs
 cp -R "$repos/code" "$repos/origin.git" .
 cp -R "$root/agents" "$root/bin" "$root/skills" heel/
-cp "$root"/dashboard/*.sh "$root"/dashboard/Cargo.* heel/dashboard/
+cp -RP "$root"/dashboard/*.sh "$root"/dashboard/Cargo.* heel/dashboard/
 git -C code/app remote set-url origin "$PWD/origin.git"
 "#;
 

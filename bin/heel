@@ -34,7 +34,7 @@ case ${1:-} in
     done ;;
 esac
 # `heel report` and `heel usage` show that screen of the dashboard, live, in this
-# terminal. With --chat, for Claude, they open its pane and print a list: see dashboard/show.sh.
+# terminal. With --chat, for Claude, they open its pane and print a list: see dashboard/src/show/.
 if [[ ${1:-} == report || ${1:-} == usage ]]; then
   [[ -x $dashboard/show.sh ]] || die "the dashboard isn't installed: in a terminal, run Heel's install.sh again"
   HEEL_RAN=$HEEL_RAN exec "$dashboard/show.sh" "$@"
@@ -92,7 +92,7 @@ if [[ ${1:-} == key ]]; then
   source "$(dirname "$self")/../dashboard/binary.sh"
   run_program "$@"
 fi
-# `heel bar` is for herdr's own bar, which runs it every few seconds: see dashboard/sidebar.sh.
+# `heel bar` is for herdr's own bar, which runs it every few seconds: see dashboard/src/herdr_config/.
 if [[ ${1:-} == bar ]]; then
   [[ $# -eq 1 ]] || wrong bar "bar doesn't know $2"
   # shellcheck source=dashboard/binary.sh
@@ -102,7 +102,7 @@ if [[ ${1:-} == bar ]]; then
   exec "$program" bar
 fi
 # `heel settings` is a table of the settings, to change them. Not in a terminal, or with --once, it prints them. With --chat, for
-# Claude, it opens the table in a pane and prints them as a list: see dashboard/show.sh. Two more are for scripts, in the
+# Claude, it opens the table in a pane and prints them as a list: see dashboard/src/show/. Two more are for scripts, in the
 # project's folder. --here: this is a project, even outside a repository and without any settings yet. --start: that too, and it's
 # the first look, before a coordinator starts. Enter starts with what it shows, q and Ctrl-C start nothing. It exits with
 #   0 if the user went on, with all that they changed saved, 1 or 2 if it couldn't be shown, and says why, and any other status if

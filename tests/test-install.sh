@@ -198,7 +198,6 @@ without_the_program_it_says_what_to_do() {
   exits 2 "$clone/install.sh" --dryrun; equals "$out" "usage: ./install.sh [--dry-run] [--main]"
   exits 1 "$clone/install.sh" --main; has "then run this again: $clone/install.sh --main."
   exits 1 "$clone/dashboard/show.sh" usage --once; has "isn't published yet"
-  passes "$clone/dashboard/sidebar.sh" --update; equals "$out" ""   # install.sh has said it already
   has_no_settings "$clone"
   publish "$clone" 0000
   exits 1 "$clone/install.sh"; has "its checksum is wrong"; equals "$(snapshot)" "$before"

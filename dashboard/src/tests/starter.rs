@@ -10,6 +10,15 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 /// All that open sessions, skills and roles may still call, and the program does. None of them may go.
 const OLD_PATHS: &[&str] = &[
+    "dashboard/open.sh",
+    "dashboard/show.sh",
+    "dashboard/sidebar.sh",
+    "skills/heel-cleanup/sweep-loop.sh",
+    "skills/heel-cleanup/sweep.sh",
+    "skills/heel-kickoff/order.sh",
+    "skills/heel-kickoff/queue.sh",
+    "skills/heel-kickoff/start-lead.sh",
+    "skills/heel-kickoff/start-worker.sh",
     "skills/heel-review/review.sh",
     "skills/heel-review/reviewing.sh",
     "skills/heel-watch/answer.sh",
@@ -22,7 +31,12 @@ const OLD_PATHS: &[&str] = &[
     "skills/heel-watch/wait-agent.sh",
     "skills/heel-watch/waiting.sh",
     "skills/heel-watch/watch-ci.sh",
+    "skills/heel/cleanup.sh",
+    "skills/heel/start.sh",
 ];
+
+/// Those whose command isn't called as they are.
+const OTHERS: &[(&str, &str)] = &[("open.sh", "layout"), ("start.sh", "start-coordinator"), ("sweep-loop.sh", "sweep-loop.sh")];
 
 /// Whether all of that usage, and no more, is a part of its own in what is written at the top of a command's mod.rs. Its examples are
 /// two columns further in there.
@@ -118,8 +132,9 @@ fn each_old_path_leads_to_the_command_of_its_name() {
         assert_eq!(link.canonicalize().ok().as_ref(), Some(&starter), "{}", link.display());
         // Within the clone, wherever that is.
         assert!(fs::read_link(link).unwrap().is_relative(), "{}", link.display());
-        let name = link.file_stem().unwrap().to_str().unwrap();
-        assert!(main.contains(&format!("\n        [\"{name}\", ref ")), "the program has no command {name}");
+        let (name, file) = [link.file_stem(), link.file_name()].map(|name| name.unwrap().to_str().unwrap()).into();
+        let command = OTHERS.iter().find(|(other, _)| *other == file).map_or(name, |(_, command)| command);
+        assert!(main.contains(&format!("\n        [\"{command}\", ref ")), "the program has no command {command}");
     }
     for path in OLD_PATHS {
         assert!(links.contains(&repo.join(path)), "{path} is gone");
@@ -151,6 +166,11 @@ fn it_hands_on_all_that_it_was_given() {
     }
     assert_eq!(text(&clone.runs("", &["skills/heel-watch/topic.sh"], "").stdout), "<topic>\n");
     assert_eq!(text(&clone.runs("skills", &["../dashboard/show.sh", "a b"], "").stdout), "<show>\n<a b>\n");
+    for (file, command) in OTHERS {
+        symlink("../../bin/starter.sh", clone.0.join("skills/heel-watch").join(file)).unwrap();
+        let said = clone.runs("", &[&format!("skills/heel-watch/{file}"), "a b"], "");
+        assert_eq!(text(&said.stdout), format!("<{command}>\n<a b>\n"));
+    }
 }
 
 /// As in a copy of the clone that was made with all links followed: then nothing says where the clone is.
