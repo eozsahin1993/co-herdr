@@ -1,5 +1,5 @@
 //! show.sh in a made-up world: which screen it goes on with, from which folder, and what it says before. What the screens and the lists
-//! look like then, and the real ones in a terminal, is in tests/test-show.sh.
+//! look like then, and the real ones in a terminal, is in dashboard/tests/program/show.rs.
 
 use super::logic::{Call, Wrong};
 use super::{logic, next, Next};

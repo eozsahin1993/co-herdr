@@ -105,15 +105,14 @@ fn ready_made() -> &'static Path {
         let new = folder.with_extension(process::id().to_string());
         fs::create_dir_all(new.join("code")).expect("can't make the repos");
         let check = Check::bare(new.clone());
-        // Without git's own maintenance, which would go on in the background while they are copied.
         for (at, words) in [
             ("", "git init -q --bare origin.git"),
             ("origin.git", "git symbolic-ref HEAD refs/heads/main"),
             ("", "git init -q code/app"),
             ("code/app", "git symbolic-ref HEAD refs/heads/main"),
-            ("code/app", "git -c maintenance.auto=false commit -q --allow-empty -m first"),
+            ("code/app", "git commit -q --allow-empty -m first"),
             ("code/app", "git remote add origin ../../origin.git"),
-            ("code/app", "git -c maintenance.auto=false push -q -u origin main"),
+            ("code/app", "git push -q -u origin main"),
             ("code/app", "git remote set-head origin main"),
         ] {
             check.cd(new.join(at));
@@ -171,6 +170,13 @@ impl Check {
             ("HEEL_STAND_IN", stand_in().to_owned()),
         ] {
             set.insert(name.to_owned(), value);
+        }
+        // git's own maintenance would go on in the background, in a folder that a check copies, compares or removes meanwhile.
+        let off = [("maintenance.auto", "false"), ("gc.auto", "0"), ("receive.autogc", "false")];
+        set.insert("GIT_CONFIG_COUNT".to_owned(), off.len().to_string());
+        for (at, (name, value)) in off.into_iter().enumerate() {
+            set.insert(format!("GIT_CONFIG_KEY_{at}"), name.to_owned());
+            set.insert(format!("GIT_CONFIG_VALUE_{at}"), value.to_owned());
         }
         for who in ["AUTHOR", "COMMITTER"] {
             set.insert(format!("GIT_{who}_NAME"), "Test".to_owned());

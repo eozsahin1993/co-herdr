@@ -235,6 +235,17 @@ fn the_users_word_outlives_the_lead() {
     }
 }
 
+/// Nor could its hook ever write anything down.
+#[test]
+fn a_mark_alone_outlives_the_lead() {
+    let w = lead("idle");
+    w.list("agents").clear();
+    let file = notes(&w, &json!({}), json!({}));
+    fs::rename(&file, file.with_file_name("feat-x.json.unknown.a")).unwrap();
+    let lines = is_lost(&w, &[], "feat-x gone");
+    assert!(lines.iter().any(|line| line.starts_with("nobody knows whether the user wrote to it, ")), "{lines:?}");
+}
+
 /// Told each time, unless something runs in its pane again.
 #[test]
 fn one_that_is_dead_stays_dead_for_the_next_wait() {

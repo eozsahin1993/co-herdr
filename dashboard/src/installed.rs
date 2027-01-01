@@ -228,6 +228,13 @@ mod tests {
             assert!(only(home, folder).unwrap_err().contains("is outside "), "{home} {folder}");
         }
         assert!(only("none/home", "none").is_ok());
+        // Nor is it where a link leads there from inside.
+        let linked = both("linked", |root| {
+            fs::create_dir_all(root.join("real")).unwrap();
+            symlink(root.join("real"), root.join("home/.config/heel")).unwrap();
+            Around { only: Some(root.join("home").into()), ..at(root) }
+        });
+        assert!(linked.unwrap_err().contains("/home/.config/heel is outside "));
         // As in a copy of the real folder: its state/ is a link to the real one.
         for (state, is_fine) in [("real", false), ("home/real", true)] {
             let copied = both(state, |root| {

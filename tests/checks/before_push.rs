@@ -291,11 +291,20 @@ fn the_nearest_checks_come_first() {
     c.write("made/dashboard/src/main.rs", "fn apple() {}\n");
     saves(&c, "rust");
     assert!(picks("HEAD~1", "main").contains("rust\nall:works"), "{}", c.out());
-    // And the scripts that the tests of that Rust run.
-    for file in ["bin/guard.sh", "bin/starter.sh", "skills/heel-watch/hook.sh", "dashboard/tests/real/quiet.rs"] {
+    // The tests of that Rust run the scripts, where it has such tests.
+    for (file, goes) in [
+        ("bin/before.sh", false),
+        ("dashboard/tests/real/quiet.rs", true),
+        ("bin/guard.sh", true),
+        ("bin/heel", true),
+        ("install.sh", true),
+        ("skills/heel-watch/hook.sh", true),
+        ("tests/fakes/gh", true),
+        ("get.sh", false),
+    ] {
         c.write(c.t.join("made").join(file), "echo\n");
         saves(&c, file);
-        assert!(picks("HEAD~1", "main").contains("rust\nall:works"), "{file}: {}", c.out());
+        assert_eq!(picks("HEAD~1", "main").contains("rust\nall:works"), goes, "{file}: {}", c.out());
     }
 }
 

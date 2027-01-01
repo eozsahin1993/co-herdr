@@ -50,7 +50,7 @@ pub fn run(words: &[&str]) -> ! {
     exit(0)
 }
 
-fn review(words: &[&str], say: Say) -> Done {
+pub fn review(words: &[&str], say: Say) -> Done {
     let usage = || Stop(view::USAGE.to_owned(), 2);
     match logic::call(words).ok_or_else(usage)? {
         Call::Done(id, said) => Ok(done(id, said)?),
@@ -171,6 +171,13 @@ pub fn is_all_kept(repo: &str, branch: &str) -> bool {
     let its = |review: &Review| review.repo.as_deref() == Some(repo) && review.branch.as_deref() == Some(branch);
     let waits = |id| reviews::read(id).filter(its).filter(|review| review.said.is_some());
     reviews::all().iter().all(|id| waits(id).is_none_or(|review| settle(id, &review, true).is_ok()))
+}
+
+/// For sessions that began before review.sh was there, and still run reviewing.sh around a review.
+pub fn around(words: &[&str]) -> ! {
+    let review = clone().join("skills/heel-review/review.sh");
+    print(&view::does_nothing(words.first() == Some(&"end"), &review.to_string_lossy()));
+    exit(0)
 }
 
 /// In doubt it does nothing. A session that is killed runs no hook: then the label ends with it.

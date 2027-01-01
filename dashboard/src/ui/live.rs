@@ -335,13 +335,16 @@ fn draw<P: Pane>(bell: libc::c_int, pane: &P, hears: bool) {
                 }
                 let there = last.as_ref().filter(|_| size() == Some((cols, rows)));
                 let line = |row| there?.1.get(usize::try_from(row).ok()?);
-                mouse.read(bytes, |col, row| hit(line(row)?, col).cloned()).into_iter().for_each(|target| pane.go(target));
-                let clicked = keys.read(bytes, |col, row| pressed(line(row)?, col));
-                for one in keyboard.read(bytes).into_iter().chain(clicked) {
-                    match pane.press(one) {
-                        Then::Nothing => {}
-                        Then::Draw => bell::ring(),
-                        Then::End => bell::end(),
+                // Several can come at once, and count in their order: each part has one sequence at most, and the keys in it are behind that.
+                for part in bytes.chunk_by(|_, next| *next != 0x1b) {
+                    mouse.read(part, |col, row| hit(line(row)?, col).cloned()).into_iter().for_each(|target| pane.go(target));
+                    let clicked = keys.read(part, |col, row| pressed(line(row)?, col));
+                    for one in clicked.into_iter().chain(keyboard.read(part)) {
+                        match pane.press(one) {
+                            Then::Nothing => {}
+                            Then::Draw => bell::ring(),
+                            Then::End => bell::end(),
+                        }
                     }
                 }
             };

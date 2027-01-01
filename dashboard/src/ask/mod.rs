@@ -2,7 +2,7 @@
 //! not at all, and what comes instead says what failed: `gh pr list: not logged in`.
 //!
 //! herdr.rs, git.rs and github.rs give what they were told as the types of ../shared/. Nobody else runs these three:
-//! tests/test-windows.sh looks for it.
+//! dashboard/tests/sources/windows.rs looks for it.
 
 pub mod beside;
 pub mod git;

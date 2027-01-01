@@ -16,13 +16,13 @@ use super::list::Check;
 use crate::run::{asked, git, Done, Stop};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Of the nearest one's score. The furthest of those failures had a quarter of it.
 const AT_LEAST: f64 = 0.2;
 
 pub struct Change {
-    /// The panes' program, a script that its tests run, or what goes for all Rust.
+    /// Heel's program, a script that its tests run, or what goes for all Rust.
     pub is_in_the_program: bool,
     /// tools/, or the checks there.
     pub is_in_the_tools: bool,
@@ -47,23 +47,28 @@ impl Change {
         }
         let is_any = |is_one: fn(&str) -> bool| files.iter().any(|file| is_one(file));
         Ok(Change {
-            // What bin/installed.sh and lock.sh say is in Rust too, and its tests hold both to the same. The other scripts are run by
-            // those in dashboard/tests/real/.
-            is_in_the_program: is_any(|file| {
-                let is_in = |folder: &str| file.starts_with(folder);
-                is_in("dashboard/src/")
-                    || is_in("dashboard/tests/")
-                    || is_in("dashboard/Cargo.")
-                    || is_in("agents/") && file.ends_with(".rs")
-                    || (is_in("skills/heel-review/") || is_in("skills/heel-watch/")) && file.ends_with(".sh")
-                    || ["rustfmt.toml", "bin/guard.sh", "bin/installed.sh", "bin/lock.sh", "bin/starter.sh"].contains(&file)
-            }),
+            is_in_the_program: is_any(is_of_the_program) || Path::new("dashboard/tests").is_dir() && is_any(is_run_by_its_tests),
             is_in_the_tools: is_any(|file| {
                 file.starts_with("tools/") || file.starts_with("tests/checks/") || file == "rustfmt.toml"
             }),
             words: words(&lines),
         })
     }
+}
+
+fn is_of_the_program(file: &str) -> bool {
+    file == "rustfmt.toml"
+        || ["dashboard/src/", "dashboard/tests/", "dashboard/Cargo."].iter().any(|start| file.starts_with(start))
+        || file.starts_with("agents/") && file.ends_with(".rs")
+}
+
+/// The tests in Rust run the scripts too: those in dashboard/tests/real/ and program/. What bin/installed.sh and lock.sh say is in Rust
+/// too, and its tests hold both to the same. And dashboard/tests/sources/ reads them all.
+fn is_run_by_its_tests(file: &str) -> bool {
+    let is_one_of = |folder: &str| file.strip_prefix(folder).is_some_and(|name| !name.contains('/'));
+    ["bin/heel", "install.sh", "tests/stand-in.sh"].contains(&file)
+        || file.starts_with("tests/fakes/")
+        || file.ends_with(".sh") && (file.starts_with("skills/") || ["dashboard/", "agents/", "bin/"].into_iter().any(is_one_of))
 }
 
 /// Those that go with that change.

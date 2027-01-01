@@ -3,8 +3,9 @@
 //! it. Outside git it's in Heel's state folder. ask/turns.rs reads and changes it. Times are seconds since 1970.
 //!
 //! Beside the files is .lock, which one that changes them has meanwhile: it stays there. And <agent>.json.unknown.<any>, a mark that
-//! something had to be written down and couldn't. Until the next change nobody knows then what is so, whatever the file says, as with one
-//! that can't be read.
+//! something had to be written down and couldn't, also where there is no file yet. Until the next change nobody knows then what is so,
+//! whatever the file says, as with one that can't be read. While its hook only waits for Heel's program, it's <agent>.json.unknown.waits-<its
+//! process>.<any>: then that hook writes it down, as of when the mark was left.
 //!
 //! Sessions of an older and of a newer Heel use the files at the same time: a field can be added, but none may ever mean something else, or
 //! be of another kind.

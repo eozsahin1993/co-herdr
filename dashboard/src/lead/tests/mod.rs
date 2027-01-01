@@ -1,5 +1,5 @@
 //! start-lead.sh in a made-up world. What needs the real git, several starts at once or one that is killed is in
-//! tests/test-start-lead.sh and tests/test-queue.sh.
+//! tests/test-start-lead.sh and dashboard/tests/program/queue.rs.
 
 mod again;
 mod place;

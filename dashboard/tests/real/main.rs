@@ -5,9 +5,11 @@
 
 mod calls;
 mod check;
+mod guard;
 mod handover;
 mod lead;
 mod listen;
+mod may_merge;
 mod quiet;
 mod restart;
 mod review;
