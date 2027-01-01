@@ -1142,7 +1142,7 @@ fn a_shell_file_that_cant_be_written_ends_well() {
 
 #[test]
 fn a_home_with_a_space_and_git_settings_of_ones_own() {
-    let m = machine_in("my machine", TOOLS);
+    let m = machine_in("my machine", &["git"]);
     // The first three are those of every check.
     for (name, value) in [("COUNT", "4"), ("KEY_3", "clone.defaultRemoteName"), ("VALUE_3", "upstream")] {
         m.set(&format!("GIT_CONFIG_{name}"), value);
