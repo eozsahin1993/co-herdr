@@ -139,5 +139,43 @@ jobs:
           cat SHA256SUMS
           # A prerelease: the program of one version of the sources, and no release of Heel.
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Panes $program_key" \
-            --notes "The program that reads the settings and draws the panes, for the checkouts that have these sources. install.sh gets it by itself." \
+            --notes "Heel's program, for the checkouts that have these sources. install.sh gets it by itself." \
             heel-* SHA256SUMS
+
+  # For whoever has no checkout yet to take the key from: the file `key` of the release panes-newest. It's that of main as it is now,
+  # and not of the commit of this run: that may be late, and of those that wait here GitHub keeps only one, whichever came last. Not
+  # before its program is out: then its own run says it. get.sh asks for it on every new computer, so a red run says when this fails.
+  newest:
+    needs: publish
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: panes-newest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - shell: bash  # with pipefail
+        run: |
+          git fetch --quiet --depth 1 origin main
+          mkdir "$RUNNER_TEMP/main"
+          git archive FETCH_HEAD dashboard agents | tar xf - -C "$RUNNER_TEMP/main"
+          source "$RUNNER_TEMP/main/dashboard/binary.sh"
+          [[ -n $program_key ]]
+          if ! gh release view "panes-$program_key" >/dev/null 2>&1; then echo "main's program isn't out yet: $program_key"; exit 0; fi
+          echo "$program_key" >key
+          gh release view panes-newest >/dev/null 2>&1 ||
+            gh release create panes-newest --target "$GITHUB_SHA" --prerelease --title "Newest panes" \
+              --notes "Which of the panes-… releases has the program of main: its key is in the file below."
+          # It takes the old file away first, so it may not end there.
+          for pause in 5 20 60 0; do
+            if gh release upload panes-newest key --clobber; then exit 0; fi
+            sleep "$pause"
+          done
+          exit 1

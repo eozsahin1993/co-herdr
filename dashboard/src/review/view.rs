@@ -4,7 +4,7 @@ use super::logic::begins;
 use crate::shared::pull::{Outcome, Words};
 use crate::shared::review::{Kind, Review};
 
-/// As at the top of review.sh.
+/// As at the top of mod.rs.
 pub const USAGE: &str = "  review.sh diff [<branch>]     for a lead's reviewer: the commits and the diff, as they are here
   review.sh check <branch>      for the coordinator's final check: the same as pushed, with the pull request
   review.sh done <id> <verdict> ends it with ok or fix, or with none if there was no answer. In Claude

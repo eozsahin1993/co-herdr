@@ -120,6 +120,11 @@ pub enum Plan {
     Update(Old),
 }
 
+/// Whether herdr's bar runs `heel bar`, which only ours does.
+pub fn is_in_use(config: &Config) -> bool {
+    config.lines().any(|line| line.split('#').next().is_some_and(|line| line.contains("/heel bar\"")))
+}
+
 pub fn plan(config: &Config, only_ours: bool) -> Plan {
     let has = |text: &str| config.lines().any(|line| !is_comment(line) && line.contains(text));
     let is_there = |ours: &str| config.lines().any(|line| line == ours);

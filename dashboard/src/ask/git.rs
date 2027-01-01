@@ -1,15 +1,21 @@
 //! git: the repository, its worktrees and branches, and what the skills keep with a branch in its settings.
 
-use super::{Failed, Result, Why, DAY};
+use super::{Failed, Group, Result, Why, DAY};
 use crate::shared::topic::Branch;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// What git prints for that.
 pub fn run(args: &[&str]) -> Result<String> {
     super::run("git", args)
+}
+
+/// Clones that repository's main into that empty folder. What git prints goes into `log`.
+pub fn clones_main(log: &Path, from: &str, to: &str) -> Result<()> {
+    let how = ["clone", "--quiet", "--origin", "origin", "--single-branch", "--branch", "main", from, to];
+    super::printed_to(log, to, "git", &how)
 }
 
 /// The git folder that all worktrees of the repository here share, as it is.
@@ -110,6 +116,11 @@ impl At<'_> {
         super::run_to_its_end("git", &[&["-C", self.0], args].concat())
     }
 
+    /// For what moves the files there, as from one version to another. Halfway, the rest would look like changes of the user's.
+    pub fn moves(&self, args: &[&str]) -> Result<()> {
+        super::runs_whatever_comes("git", &[&["-C", self.0], args].concat())
+    }
+
     /// Whether nothing is there any more, so that no git can ever answer for it. In doubt it isn't gone.
     pub fn is_gone(&self) -> bool {
         !self.0.is_empty() && matches!(std::fs::exists(self.0), Ok(false))
@@ -206,10 +217,15 @@ impl At<'_> {
         if !super::has("git") {
             return Ok(None);
         }
+        self.parses(&["--path-format=absolute", "--git-common-dir"])
+    }
+
+    /// What `git rev-parse` says to that, and None outside a repository.
+    fn parses(&self, what: &[&str]) -> Result<Option<String>> {
         // In English, as only its words say which of these it is.
-        let args = ["LC_ALL=C", "git", "-C", self.0, "rev-parse", "--path-format=absolute", "--git-common-dir"];
+        let args = [&["LC_ALL=C", "git", "-C", self.0, "rev-parse"], what].concat();
         match super::run("env", &args) {
-            Ok(common) => Ok(Some(common.trim_end_matches('\n').to_owned())),
+            Ok(said) => Ok(Some(said.trim_end_matches('\n').to_owned())),
             // That of a worktree whose repository is gone goes on with the path to that.
             Err(failed) if failed.says("not a git repository (or any") => Ok(None),
             Err(failed) => Err(Failed::new("git rev-parse", failed.why)),
@@ -274,6 +290,73 @@ impl At<'_> {
         super::output_within(DAY, "git", &args)
     }
 
+    /// Whether that folder is a clone of its own, and not a plain copy that is in some other repository.
+    pub fn is_clone(&self) -> bool {
+        let top = self.run(&["rev-parse", "--show-toplevel"]).unwrap_or_default();
+        crate::system::are_same(Path::new(top.trim_end_matches('\n')), Path::new(self.0))
+    }
+
+    /// The same, and it fails if git can't tell, as without its tools after an update of macOS.
+    pub fn surely_is_clone(&self) -> Result<bool> {
+        let top = self.parses(&["--show-toplevel"])?;
+        Ok(top.is_some_and(|top| crate::system::are_same(Path::new(&top), Path::new(self.0))))
+    }
+
+    /// The names of all that is set in its own config.
+    pub fn settings(&self) -> Result<String> {
+        self.run(&["config", "--local", "--name-only", "--list"])
+    }
+
+    /// The branch that it's on, and None on none, as with a release. It's there also without a commit.
+    pub fn on(&self) -> Option<String> {
+        // Not --short, which says heads/main if there is a tag called main too.
+        let name = self.run(&["symbolic-ref", "--quiet", "HEAD"]).unwrap_or_default();
+        name.trim_end_matches('\n').strip_prefix("refs/heads/").map(str::to_owned)
+    }
+
+    /// Whether files of git's have changes there. Not whether there are new ones. Another git isn't held up meanwhile.
+    pub fn has_changes(&self) -> Result<bool> {
+        let args = ["--no-optional-locks", "-C", self.0, "status", "--porcelain", "--untracked-files=no"];
+        super::run_to_its_end("git", &args).map(|changed| !changed.is_empty())
+    }
+
+    /// The tags of the commit that it's at, the highest version first.
+    pub fn tags(&self) -> Result<Vec<String>> {
+        let tags = self.run(&["tag", "--points-at", "HEAD", "--sort=-version:refname"])?;
+        Ok(tags.lines().map(str::to_owned).collect())
+    }
+
+    /// The last tag like that before the commit that it's at.
+    pub fn last_tag(&self, like: &str, not: &str) -> Option<String> {
+        let tag = self.run(&["describe", "--tags", "--abbrev=0", "--match", like, "--exclude", not]).ok()?;
+        Some(tag.trim_end().to_owned()).filter(|tag| !tag.is_empty())
+    }
+
+    /// The first characters of the commit that it's at, as many as it takes.
+    pub fn short_head(&self) -> Result<String> {
+        Ok(self.run(&["rev-parse", "--short", "HEAD"])?.trim_end().to_owned())
+    }
+
+    /// Gets that tag as its remote has it, whatever is here under the name.
+    pub fn gets_tag(&self, tag: &str) -> Result<()> {
+        let name = format!("refs/tags/{tag}");
+        self.run_to_its_end(&["fetch", "--quiet", "--force", "origin", &format!("{name}:{name}")]).map(drop)
+    }
+
+    /// Goes to one that is here. Not over a file of the user's, also not one that git ignores.
+    pub fn goes_to_tag(&self, tag: &str) -> Result<()> {
+        let name = format!("refs/tags/{tag}");
+        self.moves(&["-c", "advice.detachedHead=false", "checkout", "--quiet", "--no-overwrite-ignore", "--detach", &name])
+    }
+
+    /// What the remote has under that tag right now, and None if it has none.
+    pub fn tag_at_remote(&self, tag: &str) -> Result<Option<String>> {
+        let name = format!("refs/tags/{tag}");
+        let there = self.run_to_its_end(&["ls-remote", "--tags", "origin", &name])?;
+        let mut all = there.lines().filter_map(|line| line.split_once('\t'));
+        Ok(all.find(|(_, its)| *its == name).map(|(commit, _)| commit.to_owned()))
+    }
+
     /// How many commits the later one has that the earlier one hasn't.
     pub fn count(&self, earlier: &str, later: &str) -> usize {
         let count = self.run(&["rev-list", "--count", &format!("{earlier}..{later}")]);
@@ -302,6 +385,38 @@ impl At<'_> {
     }
 
     // --- Its remote ---
+
+    /// All that the remote has right now, a commit and its name in each line. It asks for no password, and gives up on a network that is
+    /// as good as gone.
+    pub fn all_at_remote(&self) -> Result<String> {
+        let slow = ["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=10"];
+        let args = [&["GIT_TERMINAL_PROMPT=0", "git", "-C", self.0], &slow[..], &["ls-remote", "origin"]].concat();
+        super::run_to_its_end("env", &args)
+    }
+
+    /// What kind each of these is, one in each line, of those that are here: a kind and a name in each.
+    pub fn kinds_of(&self, these: &str) -> Result<String> {
+        super::run_on(these, "git", &["-C", self.0, "cat-file", "--batch-check=%(objecttype) %(objectname)"])
+    }
+
+    /// The same for all that is in the repository, also what nothing leads to. Fails if git has anything to say,
+    /// as it passes over what it can't read, such as a pack's damaged index, and ends as if all were well.
+    pub fn all_objects(&self) -> Result<String> {
+        let args = ["-C", self.0, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"];
+        let end = super::end_within(DAY, Group::Ours, None, "git", &args)?;
+        if end.status == Some(0) && end.words.trim().is_empty() {
+            return Ok(super::text(&end.out));
+        }
+        Err(Failed::new(super::named("git", &args), Why::Ended(end.status, end.words)))
+    }
+
+    /// Whether there is nothing in these commits that isn't in those.
+    pub fn are_all_in(&self, these: &[&str], those: &[&str]) -> Result<bool> {
+        let input: String =
+            these.iter().map(|one| format!("{one}\n")).chain(those.iter().map(|one| format!("^{one}\n"))).collect();
+        let more = super::run_on(&input, "git", &["-C", self.0, "rev-list", "--max-count=1", "--stdin"])?;
+        Ok(more.trim().is_empty())
+    }
 
     /// The commit that the remote has as that branch right now, and None if it has none.
     pub fn at_remote(&self, branch: &str) -> Result<Option<String>> {

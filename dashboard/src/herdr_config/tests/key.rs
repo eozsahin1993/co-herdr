@@ -241,3 +241,32 @@ fn wrong_calls_are_refused() {
     assert_eq!(ends(&["--write"]), ("heel: herdr isn't installed".to_owned(), 1));
     assert_eq!(ends(&["--write", "--remove"]), two);
 }
+
+/// `heel uninstall` takes out just what `heel key --remove` does, and stops at the same.
+#[test]
+fn an_uninstall_takes_out_the_same() {
+    let ours = lines(PLUGIN);
+    let own = "[[keys.command]]\nkey = \"prefix+o\"\ncommand = \"heel.open\"\n";
+    let configs = [
+        ("".to_owned(), None),
+        (OURS.to_owned(), None),
+        (format!("{ours}\n"), Some("".to_owned())),
+        (format!("{OURS}\n{ours}\n\n# mine\n"), Some(format!("{OURS}\n# mine\n"))),
+        (format!("{ours}\n\nwidth = \"50%\"\n"), None),
+        (format!("{ours}\n\n[ui]\nx = 1\n"), Some("\n[ui]\nx = 1\n".to_owned())),
+        (own.to_owned(), None),
+        (format!("{ours}\n{own}"), None),
+    ];
+    for (before, after) in configs {
+        let (_w, config) = with(&before);
+        let theirs = super::super::ours();
+        assert_eq!(theirs.has_key, before.contains("heel.open"), "{before}");
+        assert_eq!(theirs.plugin(), PLUGIN);
+        let removed = if theirs.has_key { theirs.removes_key() } else { Ok(()) };
+        assert_eq!(removed.is_ok(), after.is_some() || !theirs.has_key, "{before}: {removed:?}");
+        assert_eq!(read(&config), after.unwrap_or(before.clone()), "{before}");
+        let (_w, other) = with(&before);
+        let _ = super::super::key(&["--remove"], &mut |question| panic!("it asks {question}"));
+        assert_eq!(read(&other), read(&config), "{before}");
+    }
+}

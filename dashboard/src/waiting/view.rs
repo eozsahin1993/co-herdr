@@ -2,7 +2,7 @@
 
 use super::logic::{Stands, Wait};
 
-/// As at the top of waiting.sh.
+/// As at the top of mod.rs.
 pub const USAGE: &str = "  waiting.sh              what can go on; nothing if nothing can
   waiting.sh --all        the others too
   waiting.sh --facts      for the report: a line for each that waits, \"<branch> <other> <state>\", with tabs. Changes nothing

@@ -1,5 +1,5 @@
 //! Where Heel's own files are: the settings, and in state/ what the scripts and the program remember. bin/installed.sh says it for the
-//! scripts, and for install.sh, with the same words for the same folder: see the test here.
+//! scripts, with the same words for the same folder: see the test here.
 
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -16,11 +16,50 @@ struct Around {
 
 /// The folder, or why there is none.
 pub fn folder() -> Result<PathBuf, String> {
-    let set = |name| env::var_os(name).filter(|set| !set.is_empty());
-    Around { home: set("HOME"), config: set("XDG_CONFIG_HOME"), state: set("XDG_STATE_HOME"), only: set("HEEL_ONLY_IN") }.folder()
+    Around::now().folder()
+}
+
+/// Where an install makes the folders. The last two are only there once it did.
+pub struct Places {
+    pub home: PathBuf,
+    /// The folder.
+    pub data: PathBuf,
+    /// The same at home. That's a link to it where there is another XDG_CONFIG_HOME.
+    pub at_home: PathBuf,
+    /// Where its state/ leads: what is only this computer's.
+    pub state: PathBuf,
+}
+
+impl Places {
+    /// With ~ for the home folder.
+    pub fn short(&self, path: &Path) -> String {
+        match path.strip_prefix(&self.home) {
+            Ok(rest) if rest != Path::new("") => format!("~/{}", rest.display()),
+            _ => path.display().to_string(),
+        }
+    }
+}
+
+/// These places, or why there are none.
+pub fn places() -> Result<Places, String> {
+    let around = Around::now();
+    let (data, home) = (around.folder()?, around.home.as_ref().map(PathBuf::from).unwrap_or_default());
+    let state = in_set(&around.state).unwrap_or_else(|| home.join(".local/state/heel"));
+    around.keep_in(&state)?;
+    Ok(Places { at_home: home.join(".config/heel"), data, state, home })
+}
+
+/// Why that folder may not be changed, if it's outside of the one that all has to stay in.
+pub fn may_use(folder: &Path) -> Result<(), String> {
+    Around::now().keep_in(folder)
 }
 
 impl Around {
+    fn now() -> Self {
+        let set = |name| env::var_os(name).filter(|set| !set.is_empty());
+        Around { home: set("HOME"), config: set("XDG_CONFIG_HOME"), state: set("XDG_STATE_HOME"), only: set("HEEL_ONLY_IN") }
+    }
+
     fn folder(&self) -> Result<PathBuf, String> {
         // Never the one that the system knows for this user: who tries something without a HOME means none of theirs.
         let home = self.home.as_ref().filter(|home| !home.is_empty()).map(Path::new);

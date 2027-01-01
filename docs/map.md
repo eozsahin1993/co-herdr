@@ -6,8 +6,8 @@ you is in [How it works inside](how-it-works.md), and how to change it in [Worki
 ## The parts
 
 Heel is instructions for agents, shell scripts that those run, and one program in Rust, which draws the panes and knows the
-settings. The scripts are [moving into that program](developing.md#moving-a-script), one after another. One that has moved is
-still there under its old name, as a line that calls the program: `quiet.sh` is the first.
+settings. The scripts are [moving into that program](developing.md#moving-a-script), one after another. One that is all in there
+still has its old path, as a link to `bin/starter.sh`, which runs the program's command of that name: `quiet.sh` is `heel quiet`.
 
 | Where | What it does | Who runs it |
 |---|---|---|
@@ -21,7 +21,7 @@ still there under its old name, as a line that calls the program: `quiet.sh` is 
 | `agents/` | all that is special about Claude Code: how it's started, its hooks, its models, its screen, its log, its theme | the program |
 | `dashboard/*.sh` | gets or builds the program, and calls it for the panes, the status line and herdr's sidebar | `bin/heel`, `install.sh` |
 | `dashboard/src/` | the program: `heel report`, `usage` and `settings`, herdr's bar, `settings.sh`, and the scripts that have moved | the panes, every script that needs a setting, and the scripts that have moved |
-| `install.sh`, `get.sh`, `bin/version.sh` | install and update | you |
+| `install.sh`, `get.sh` | install | you |
 
 For one topic, that goes like this:
 
@@ -70,7 +70,7 @@ against that.
 | `ask/` | asks herdr, git and GitHub, with a time limit, and says what failed. Nothing else does. It reads and changes the files `turns/`, `state/queue.<id>.json` and `state/reviews/` too, and starts what goes on beside the program | `shared/`, and what is small and for all: `system.rs`, `text.rs`, `time.rs`. Where Heel's files are is in `installed.rs` |
 | `shared/` | what they answer, and what is in those files, as types: a topic, its agents, its pull request, its CI, a turn, a handover, the plan limits | nothing that asks |
 | `report/`, `usage/`, `settings/` | a window each: `data` asks and saves, `logic` decides, `view` draws | `data`: `ask/` and `logic`. All three: `shared/` |
-| `quiet/`, `listen/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/`, `sweep/`, `hourly/`, `cleanup/`, `topic/`, `waiting/`, `may_merge/`, `status_line/`, `guard/`, `help/`, `layout/`, `show/`, `herdr_config/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
+| `get/`, `quiet/`, `listen/`, `hook/`, `handover/`, `watch_ci/`, `queue/`, `start/`, `lead/`, `order/`, `review/`, `sweep/`, `hourly/`, `cleanup/`, `topic/`, `waiting/`, `may_merge/`, `status_line/`, `guard/`, `help/`, `layout/`, `show/`, `herdr_config/`, `install/`, `version/`, `update/`, `uninstall/` | a script each that has moved, with the same three: its `view` is what it prints | the same, and each other's `data` and `logic` |
 | `repo.rs` | the repository that a script runs in: what is set for it, its worktrees, and who is busy there | `ask/`, `agents/` and the settings |
 | `coordinator.rs` | which coordinator a workspace or a folder is of, its own pane, and where it works | `ask/`, `agents/` and `shared/` |
 | `agents/`, beside `dashboard/` | what is special about each kind of agent, with a list of them in `mod.rs`: how it's started, its models, how its screen is read, its conversations. [How to add one](../agents/README.md) | `ask/` |

@@ -356,6 +356,9 @@ fn a_worker_owes_it_to_its_lead() {
     its.prompt("From your lead: go on");
     its.is_by(By::Lead, true);
     assert!(!its.talks());
+    let brief = crate::clone().join("skills/heel-kickoff/worker-brief.md");
+    its.prompt(&fs::read_to_string(brief).unwrap().replace("<lead>", "feat-x"));
+    its.is_by(By::Lead, true);
     // To a lead, nobody writes that but the user.
     let its = lead();
     its.prompt("From your lead: go on");

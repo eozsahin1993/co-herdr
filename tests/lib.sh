@@ -68,14 +68,15 @@ make_repos() {
 git_as_test() {
   export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
   export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
+  # Its own maintenance would go on in the background, in a folder that a check clones from, compares or removes meanwhile.
+  export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=gc.auto GIT_CONFIG_VALUE_1=0
+  export GIT_CONFIG_KEY_2=receive.autogc GIT_CONFIG_VALUE_2=false
 }
 # With run.sh, they are made once for all test files, in its folder, as that takes git several times as long as unpacking them. As an
 # archive: each check has files of its own, and none can change those of the next. Two files at once each make one, and any will do.
 ready_made=${HEEL_SLOTS:+${HEEL_SLOTS%/*}/repos.tar}
 if [[ -n $ready_made && ! -e $ready_made ]]; then
-  # Without git's own maintenance, which would go on in the background while they are packed.
-  if ! { made=$(mktemp -d "$ready_made.XXXXXX") && printf '[maintenance]\nauto = false\n[receive]\nautogc = false\n' >"$made/gitconfig" &&
-    ( git_as_test; export GIT_CONFIG_GLOBAL="$made/gitconfig"; make_repos "$made" ) && COPYFILE_DISABLE=1 tar -cf "$made.tar" -C "$made" code origin.git &&
+  if ! { made=$(mktemp -d "$ready_made.XXXXXX") && ( git_as_test; export GIT_CONFIG_GLOBAL=/dev/null; make_repos "$made" ) && COPYFILE_DISABLE=1 tar -cf "$made.tar" -C "$made" code origin.git &&
     chmod 444 "$made.tar" && mv -f "$made.tar" "$ready_made"; }; then echo "FAIL  $suite: couldn't make the repos for its checks"; exit 1; fi
   unset made
 fi

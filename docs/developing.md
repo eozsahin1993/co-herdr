@@ -58,9 +58,16 @@ lists and marks with names: `agents` and `pulls` say what there is, and `gh-down
 | something goes wrong | `w.with("gh-down")` | `touch "$FAKE/gh-down"` |
 | what was asked | `w.called("gh pr list")` | `called "gh pr list …"` |
 
-The shell tests run them as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and `listening` in
-`tests/lib.sh` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or
-a request that they don't know fails the test, so give it to them there, and both kinds of tests have it. Only what the shell tests
+**What needs the real thing for the scripts of `heel-watch` and `heel-review`, and for Heel's hooks, is in `dashboard/tests/real/`**, also
+in Rust: the program as a process of its own, those hooks, and the real git, locks and signals. Each `Check::new()` there has a throwaway
+home, a repo `app` with a local origin, and a clone of Heel with the program that cargo has just built. `c.passes("heel topic feat/x hold")`
+runs it, and `c.lead("idle")` has a lead with its hook. They go by the same lists and marks, as files in `fake/`. `cargo test --test real
+<name>`, in `dashboard/`, runs a few of them. A new test of such a thing belongs there, and what a command says of what there is in the
+made-up world, where it takes no time.
+
+All of those and the shell tests run the made-up ones as commands: `tests/fakes/herdr`, `gh` and `claude` call one small program for all, and
+`listening` in `tests/lib.sh` has it answer at herdr's socket. `tests/stand-in.sh` builds that after a change. It's no part of `heel`. A command or
+a request that they don't know fails the test, so give it to them there, and all kinds of tests have it. Only what these tests
 have for real is made up for Rust alone: `ps`, the time and, but for a world that has the real one, git, in `world.rs`.
 
 ## Before a push
@@ -210,16 +217,18 @@ The shell scripts move into the program one after another. `skills/heel-watch/qu
    in the script's name, and ends with the same status as that.
 2. **Ask with `ask/`, and use the types of `shared/`.** What is missing there goes there, for the next script too. One that hasn't moved
    is asked like any other command, or takes over at the end with `go_on_as`.
-3. **Leave the script as a thin line.** Open sessions, the skills and Claude Code's hooks know its path. Its text at the top stays, and
-   then it's only `run_program quiet "$@"`. Its words, its exit status and what it prints stay as they were. That line costs
-   about 20 ms, most of it for finding the program. If the program isn't there, as after a `git pull`, that line fetches it, which
-   takes a while and can fail. So where others go by what it writes down, it says first that nobody knows, as `heel-watch/hook.sh` does.
+3. **Leave a link at its path**, to `bin/starter.sh`: open sessions, the skills and Claude Code's hooks know that path. It runs the
+   command that is called as the link is, and hands on all that it was given. Its words, its exit status and what it prints stay as
+   they were. What stood at the top of the script goes to the top of its `mod.rs`. Starting the program that way costs about 20 ms
+   more than by itself, most of it for finding it. If the program isn't there, as after a `git pull`, the starter fetches it, which
+   takes a while and can fail. So a hook still has a script of its own: where others go by what it writes down, it says first that
+   nobody knows, as `heel-watch/hook.sh` does.
    And what runs all the time asks for it only once in two minutes (`fetch_failed` in `dashboard/binary.sh`), but not what comes only once.
    `bin/guard.sh` is the one exception: Claude waits for it before each tool, so it doesn't look for the program that belongs to the
    commit as long as there is only one.
 4. **Move its tests** to `quiet/tests/`, with a `World` each, by the table above. What the world doesn't know of git goes into `world.rs`,
-   and into the check in `report/tests/report.rs` that compares it with the real one. What has to do
-   with what git really loses or merges has a `World::with_git()`. In `tests/test-quiet.sh` stays what needs real processes.
+   and into the check in `report/tests/report.rs` that compares it with the real one. What has to do with what git really loses or merges
+   has a `World::with_git()`. What needs a hook, real processes or the real git beside them goes to `dashboard/tests/real/quiet.rs`.
 5. **Compare before it goes out.** Run the old and the new one on the same made-up worlds, and see that they print the same to the
    last character, and which one is faster.
 6. **What other scripts source stays in shell** until the last of them has moved. Until then a test holds both to the same, as

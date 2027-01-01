@@ -51,6 +51,9 @@ pub struct Branch {
     pub log: Vec<String>,
 }
 
+/// What the real herdr says if it doesn't run, where that matters. Else it's enough that it fails.
+const NOT_RUNNING: &str = r#"{"id":"cli","error":{"code":"server_not_running","message":"no herdr server is running"}}"#;
+
 /// A project's repository.
 pub struct Repo {
     pub branches: Vec<Branch>,
@@ -96,6 +99,8 @@ pub struct State {
     pub git: Vec<(Vec<String>, Option<String>)>,
     /// Those with a time: commits, for git show.
     pub made: HashMap<String, i64>,
+    /// How many commands it has run.
+    asked: u32,
     /// What happens in each moment that the program waits: see World::meanwhile.
     meanwhile: Option<Happens>,
     /// And after each command of herdr's: see World::after_each_call.
@@ -210,6 +215,11 @@ pub fn forgets(names: &[&str]) -> bool {
     .is_some()
 }
 
+/// The program has these in its environment from now on. False in a test without a world.
+pub fn gives(all: &[(&'static str, &str)]) -> bool {
+    here(|here| here.state.borrow_mut().sets.extend(all.iter().map(|(name, value)| (*name, (*value).to_owned())))).is_some()
+}
+
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
 pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<End, Why>> {
     let (command, args) =
@@ -237,6 +247,8 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             return state.files.has("no-ps").then_some(Err(Why::NotThere));
         }
         assert!(state.breaks != command, "it breaks off here");
+        state.asked += 1;
+        assert!(state.asked < 10_000, "it goes on for ever"); // and so would the test
         if matches!(command, "git" | "gh" | "herdr") && state.fails(&format!("{command} {}", args.join(" "))) {
             return Some(Ok(End { status: Some(if command == "git" { 128 } else { 1 }), ..End::default() }));
         }
@@ -265,6 +277,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 };
                 let refuses = state.files.text("git-refuses").filter(|_| args.contains(&"--git-common-dir"));
                 let said = refuses.map(|words| Said::fails(128, &words)).or_else(|| state.sets_in_git(args));
+                let said = said.or_else(|| state.heels_clone(args));
                 let said = said.unwrap_or_else(|| state.git(args).map_or_else(fails, |out| Said::text(&out)));
                 let answer = (said.status == 0).then(|| said.out.clone());
                 state.git.push((args.iter().map(|arg| (*arg).to_owned()).collect(), answer));
@@ -272,6 +285,10 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             }
             ("gh", _) => github::run(&mut state.files, args),
             ("claude", _) => claude::run(&mut state.files, args),
+            ("herdr", ["agent", "list"]) if state.files.has("herdr-down") => Some(Said::fails(1, NOT_RUNNING)),
+            ("herdr", ["session", "list", ..]) if state.files.has("herdr-down") => {
+                Some(Said::text("{\"sessions\": [{\"name\": \"default\", \"running\": false}]}\n"))
+            }
             ("herdr", _) if state.files.has("herdr-down") && args != ["server"] => Some(Said::fails(1, "")),
             // `herdr-slow`: it's there, but the socket gives no answer, nor the first command that begins with that.
             ("herdr", _) if state.files.text("herdr-slow").is_some_and(|slow| args.join(" ").starts_with(&slow)) => {
@@ -326,6 +343,15 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 };
                 Some(Said { out: only("<", &old, &new) + &only(">", &new, &old), words: String::new(), status: 1 })
             }
+            // `latest`: the tag of Heel's latest release. GitHub goes on to that, or to the list if there is none.
+            ("curl", _) if state.files.has("offline") => Some(Said::fails(6, "")),
+            ("curl", [.., address]) if address.ends_with("/releases/latest") => {
+                let list = address.strip_suffix("/latest").unwrap_or_default();
+                Some(Said::text(&state.files.text("latest").map_or(list.to_owned(), |tag| format!("{list}/tag/{tag}"))))
+            }
+            ("uname", [what]) => Some(Said::text(if *what == "-s" { "Darwin\n" } else { "arm64\n" })),
+            // `commands`: with what each process on this computer was started. Without it, that can't be told.
+            ("ps", ["-axww", "-o", "command="]) => Some(Said::text(&state.files.text("commands").unwrap_or_default())),
             // Every pane has the shell 100 here. What it has started is in `children`, a line for each. `children-change`: there is another
             // one at each look.
             ("ps", ["-axo", "pid=,ppid="]) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),
@@ -368,6 +394,11 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
             // Which queued topics could start after a change of the settings.
             ("bash", [script, "--next"]) if script.ends_with("skills/heel-kickoff/queue.sh") => Some(Said::nothing()),
+            // `clone-program`: what the program of the version that Heel's clone is at is called.
+            ("bash", ["-c", _, names]) if names.ends_with("clone/dashboard/binary.sh") => {
+                let its = state.files.text("clone-program").unwrap_or("heel-panes-0123456789ab\n".to_owned());
+                Some(Said::text(&names.replace("binary.sh", &format!("bin/{its}"))))
+            }
             (script, []) if script.ends_with("skills/heel-review/hook.sh") => Some(Said::text(&state.review_hook)),
             _ => None,
         };
@@ -552,6 +583,9 @@ impl State {
             ["-C", path, "rev-parse", "--show-toplevel"] => tree(on(path)?) + "\n",
             ["rev-parse", "--path-format=absolute", "--git-common-dir"] => main + "/.git\n",
             // `no-remote`: the repository was made here, not cloned, and so it doesn't know at which branch new ones begin.
+            ["-C", path, "symbolic-ref", "--quiet", "HEAD"] => {
+                format!("refs/heads/{}\n", on(path).map_or("main", |branch| branch.name.as_str()))
+            }
             ["-C", path, "symbolic-ref", "--quiet", "--short", name] => match *name {
                 "HEAD" => on(path).map_or("main", |branch| branch.name.as_str()).to_owned() + "\n",
                 _ => (!self.files.has("no-remote")).then(|| "origin/main\n".to_owned())?,
@@ -592,7 +626,7 @@ impl State {
             ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"] => "origin/main\n".to_owned(),
             ["config", "--local", "--get", "coord.queue"] => format!("{}\n", repo.queue.as_ref()?),
             ["ls-remote", ..] if self.files.has("remote-down") => return None,
-            ["ls-remote", "origin", name] => {
+            ["ls-remote", "origin", name] | ["ls-remote", "--heads", "origin", name] => {
                 let of = |name: &str| if name == "main" { Some(MAIN.to_owned()) } else { on_remote(name) };
                 of(name.strip_prefix("refs/heads/")?).map_or_else(String::new, |commit| format!("{commit}\t{name}\n"))
             }
@@ -686,11 +720,46 @@ impl State {
         })
     }
 
+    /// What git says of Heel's own clone, once a test has made the folder `clone`. It's on the branch in `clone-on`, with the tags in
+    /// `clone-tags`, the changes in `clone-changes` and so many commits of its own as in `clone-ahead`. Without `clone-on` it's on none, and
+    /// with `clone-is-copy` it's no clone. With `clone-on-nothing`, no branch has its commits. It gets each release, but not with
+    /// `offline`.
+    fn heels_clone(&mut self, args: &[&str]) -> Option<Said> {
+        let clone = format!("{}/clone", self.root);
+        let args = args.strip_prefix(&["--no-optional-locks"]).unwrap_or(args);
+        let args = args.strip_prefix(&["-C", clone.as_str()])?;
+        let says = |name: &str| Some(Said::text(&self.files.text(name).unwrap_or_default()));
+        match args {
+            _ if self.files.has("clone-is-copy") => Some(Said::fails(128, "fatal: not a git repository")),
+            ["rev-parse", "--show-toplevel"] => Some(Said::text(&(clone + "\n"))),
+            ["rev-parse", "--short", "HEAD"] => Some(Said::text("abc1234\n")),
+            ["symbolic-ref", ..] if !self.files.has("clone-on") => Some(Said::fails(1, "")),
+            ["symbolic-ref", ..] => Some(Said::text(&format!("refs/heads/{}", self.files.text("clone-on")?))),
+            ["tag", ..] => says("clone-tags"),
+            ["describe", ..] => Some(Said::fails(128, "fatal: No names found")),
+            ["status", "--porcelain", "--untracked-files=no"] => says("clone-changes"),
+            ["for-each-ref", "--count=1", "--contains", "HEAD"] => {
+                Some(Said::text(if self.files.has("clone-on-nothing") { "" } else { "abc1234 commit refs/heads/main\n" }))
+            }
+            ["rev-list", "--count", "origin/main..HEAD"] => {
+                Some(Said::text(&self.files.text("clone-ahead").unwrap_or("0\n".to_owned())))
+            }
+            ["fetch", ..] if self.files.has("offline") => Some(Said::fails(128, "fatal: unable to access GitHub")),
+            ["fetch", ..] => Some(Said::nothing()),
+            ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--no-overwrite-ignore", "--detach", tag] => {
+                self.files.remove("clone-on");
+                self.files.put("clone-tags", &format!("{}\n", tag.strip_prefix("refs/tags/")?));
+                Some(Said::nothing())
+            }
+            _ => None,
+        }
+    }
+
     /// The settings are the same ones from each worktree and from the git folder.
     fn without_place<'a, 'b>(&self, args: &'a [&'b str]) -> &'a [&'b str] {
         let main = format!("{}/code/{}", self.root, self.here);
         match args {
-            ["-C", path, rest @ ..] if path.strip_suffix("/.git") == Some(&main) => rest,
+            ["-C", path, rest @ ..] if *path == "." || path.strip_suffix("/.git") == Some(&main) => rest,
             ["-C", path, "config" | "-c" | "merge-base" | "worktree", ..] if path.starts_with(&self.root) => &args[2..],
             _ => args,
         }
@@ -864,6 +933,7 @@ impl World {
             review_hook: String::new(),
             git: vec![],
             made: HashMap::new(),
+            asked: 0,
             meanwhile: None,
             after_each_call: None,
             fails: None,
@@ -1324,6 +1394,11 @@ impl World {
     /// Every command that was run.
     pub fn calls(&self) -> Vec<String> {
         self.lines("calls")
+    }
+
+    /// The questions to the user.
+    pub fn asked(&self) -> Vec<String> {
+        self.lines("asked")
     }
 
     fn lines(&self, name: &str) -> Vec<String> {

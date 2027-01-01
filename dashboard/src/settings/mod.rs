@@ -59,6 +59,14 @@ pub fn line() -> Option<String> {
     wrong.is_none().then(|| told.collect::<Vec<_>>().join("\n"))
 }
 
+/// What settings.sh says to those words about the settings in that folder, for an install: each line, with whether it's a warning. And why
+/// it failed, if it did.
+pub fn told(folder: &str, words: &[&str]) -> (Vec<(bool, String)>, Option<String>) {
+    let (told, wrong) = data::editor::called(&Place::new(folder, false), words);
+    let wrong = wrong.map(|wrong| format!("settings.sh: {}", if let Wrong::Said(why) = wrong { why } else { String::new() }));
+    (told.iter().map(|told| (told.is_warning(), view::print::text(told, false))).collect(), wrong)
+}
+
 /// The table to change them in: `heel settings` in a terminal.
 pub struct Table {
     state: Mutex<State>,

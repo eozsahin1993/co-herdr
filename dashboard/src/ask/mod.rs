@@ -12,6 +12,7 @@ pub mod lock;
 pub mod processes;
 pub mod queue;
 pub mod reviews;
+mod terminal;
 mod tied;
 pub mod turns;
 
@@ -21,7 +22,7 @@ use crate::time::ticks;
 use serde_json::Value;
 use std::cell::Cell;
 use std::fs::{self, File};
-use std::io::{self, BufRead, IsTerminal, Read, Seek, Write};
+use std::io::{self, BufRead, BufReader, IsTerminal, Read, Seek, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
@@ -30,6 +31,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use std::{env, fmt};
+pub use terminal::Terminal;
+pub use tied::Halts;
 use tied::Tied;
 
 /// How long a command may take.
@@ -170,6 +173,25 @@ pub fn run_to_its_end(command: &str, args: &[&str]) -> Result<String> {
     Ok(text(&output_within(DAY, command, args)?))
 }
 
+/// How it ends, for one that takes as long as it takes. It has no terminal, and what ends this program ends it too.
+pub fn end_tied(command: &str, args: &[&str]) -> Result<End> {
+    end_within(DAY, Group::Tied, None, command, args)
+}
+
+/// Has it print for itself, but for its output, of which each line goes to `hears`. Fails if it does.
+pub fn heard(command: &str, args: &[&str], mut hears: impl FnMut(String)) -> Result<()> {
+    let failed = |why| Failed::new(named(command, args), why);
+    let started = Command::new(command).args(args).stdout(Stdio::piped()).spawn();
+    let mut child = started.map_err(|error| failed(broken(&error)))?;
+    let lines = child.stdout.take().into_iter().flat_map(|out| BufReader::new(out).split(b'\n'));
+    lines.map_while(io::Result::ok).for_each(|line| hears(text(&line)));
+    match child.wait().map(|status| status.code()) {
+        Ok(Some(0)) => Ok(()),
+        Ok(status) => Err(failed(Why::Ended(status, String::new()))),
+        Err(error) => Err(failed(Why::Broken(error.to_string()))),
+    }
+}
+
 /// What the environment has under that name, as herdr and whoever starts an agent set it. None if that is empty.
 pub fn set(name: &str) -> Option<String> {
     #[cfg(test)]
@@ -226,6 +248,32 @@ pub fn forget(names: &[&str]) {
         return;
     }
     names.iter().for_each(|name| std::env::remove_var(name));
+}
+
+/// From here on, whoever is started has these in its environment. For a script, before it does anything else.
+pub fn sets(all: &[(&'static str, &str)]) {
+    #[cfg(test)]
+    if crate::world::gives(all) {
+        return;
+    }
+    all.iter().for_each(|(name, value)| std::env::set_var(name, value));
+}
+
+/// From here on that folder is the first on the PATH. Whether it was on it before.
+pub fn puts_first_on_path(folder: &Path) -> bool {
+    // As it is: a folder on it can be in no encoding at all.
+    #[cfg(test)]
+    let before = std::ffi::OsString::from(set("PATH").unwrap_or_default());
+    #[cfg(not(test))]
+    let before = env::var_os("PATH").unwrap_or_default();
+    let was_there = env::split_paths(&before).any(|one| one == folder);
+    if let Ok(path) = env::join_paths([folder.to_owned()].into_iter().chain(env::split_paths(&before))) {
+        #[cfg(test)]
+        sets(&[("PATH", &path.to_string_lossy())]);
+        #[cfg(not(test))]
+        env::set_var("PATH", path);
+    }
+    was_there
 }
 
 /// What it prints, as it is: a name of a folder can be in no encoding at all.
@@ -290,13 +338,31 @@ pub fn is_in_terminal() -> bool {
     io::stdin().is_terminal() && io::stdout().is_terminal()
 }
 
+/// Whether somebody can answer, even if what this program prints goes through a pipe first.
+pub fn can_be_answered() -> bool {
+    #[cfg(test)]
+    if let Some(is_there) = crate::world::is_in_terminal() {
+        return is_there;
+    }
+    io::stdin().is_terminal()
+}
+
+/// Whether somebody sees what it prints, even if they can't answer there, as behind a pipe.
+pub fn prints_to_terminal() -> bool {
+    #[cfg(test)]
+    if let Some(is_there) = crate::world::is_in_terminal() {
+        return is_there;
+    }
+    io::stdout().is_terminal()
+}
+
 /// What the user types then, or None if there is nobody.
 pub fn user(question: &str) -> Option<String> {
     #[cfg(test)]
     if let Some(answer) = crate::world::types(question) {
         return answer;
     }
-    print!("{question}");
+    let _ = write!(io::stdout(), "{question}");
     io::stdout().flush().ok()?;
     let mut answer = String::new();
     io::stdin().lock().read_line(&mut answer).ok()?;
@@ -424,6 +490,28 @@ pub fn says(command: &str, args: &[&str]) -> Result<String> {
 /// What it prints, for one that may take only so long. Then all that it started ends with it, which would keep a lock else.
 pub fn run_within(limit: Duration, command: &str, args: &[&str]) -> Result<String> {
     Ok(text(&passed(command, args, end_within(limit, Group::Own, None, command, args)?)?))
+}
+
+/// For one that may not be stopped halfway: what would end this program waits for its end, and if this one is killed all the same, that
+/// one goes on. What it says goes to a file without a name, as it would fail with its next word on a pipe that nobody reads any more.
+pub fn runs_whatever_comes(command: &str, args: &[&str]) -> Result<()> {
+    let failed = |why| Failed::new(named(command, args), why);
+    #[cfg(test)]
+    if let Some(end) = crate::world::end_of(command, args, DAY) {
+        return passed(command, args, end.map_err(failed)?).map(drop);
+    }
+    let odd = |error: io::Error| failed(Why::Broken(error.to_string()));
+    let mut said = unnamed(&env::temp_dir(), b"").map_err(odd)?;
+    let mut started = Command::new(command);
+    started.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(said.try_clone().map_err(odd)?);
+    apart(&mut started);
+    // Never tied to that one, so a signal comes to this program once this is gone.
+    let _later = Tied::new();
+    let status = started.status().map_err(|error| failed(broken(&error)))?.code();
+    let mut words = Vec::new();
+    let read = said.rewind().and_then(|()| said.take(WORDS as u64).read_to_end(&mut words));
+    read.map_err(odd)?;
+    passed(command, args, End { status, out: Vec::new(), words: text(&words) }).map(drop)
 }
 
 /// What it prints, as JSON.

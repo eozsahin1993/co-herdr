@@ -3,12 +3,24 @@
 use crate::shown::Shown;
 use serde_json::Value;
 use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, thread};
+
+/// Makes a folder there that only this user can open, with a name that begins like that and that nothing has yet.
+pub fn new_folder(beside: &Path, begins: &str) -> io::Result<PathBuf> {
+    let mut last = 0;
+    loop {
+        let folder = beside.join(format!("{begins}{}-{last}", std::process::id()));
+        match fs::DirBuilder::new().mode(0o700).create(&folder) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && last < 100 => last += 1,
+            made => return made.map(|()| folder),
+        }
+    }
+}
 
 /// None if it broke off, by something odd that nobody thought of. Whoever goes by what it finds has to say so then: what was
 /// found before stays there, and looks as if it were so now.
@@ -18,6 +30,42 @@ pub fn whole<T>(work: impl FnOnce() -> T) -> Option<T> {
         return Some(work()); // so that a test fails by it
     }
     catch_unwind(AssertUnwindSafe(work)).ok()
+}
+
+/// Whether both are there, and are one and the same: also by another path, as through a link.
+pub fn are_same(one: &Path, other: &Path) -> bool {
+    let its = |path| fs::metadata(path).map(|file| (file.dev(), file.ino())).ok();
+    its(one).is_some_and(|one| its(other) == Some(one))
+}
+
+/// Whether that says only that there is no such file.
+pub fn is_nothing(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+}
+
+/// Whether it's a link to what isn't there now, as on a disk that is away.
+pub fn leads_nowhere(link: &Path) -> bool {
+    link.is_symlink() && link.metadata().is_err_and(|error| is_nothing(&error))
+}
+
+/// The folder on the way to that file, or the file itself, that does.
+pub fn lost_on_the_way(file: &Path) -> Option<&Path> {
+    file.ancestors().find(|part| leads_nowhere(part))
+}
+
+/// Where to keep a file of the user's that is in the way or is about to be changed: `<name>.before-heel` beside it, or with the
+/// time behind that, but never where something is, such as an earlier one.
+pub fn place_to_keep(file: &Path) -> PathBuf {
+    let named = |more: &str| {
+        let mut name = file.as_os_str().to_owned();
+        name.push(".before-heel");
+        name.push(more);
+        PathBuf::from(name)
+    };
+    let dated = format!(".{}", crate::time::in_a_name(crate::time::now()));
+    let more = (2..).map(|n| format!("{dated}-{n}"));
+    let is_free = |place: &PathBuf| place.symlink_metadata().is_err();
+    [String::new(), dated.clone()].into_iter().chain(more).map(|more| named(&more)).find(is_free).unwrap_or_else(|| named(&dated))
 }
 
 /// While it's there, Ctrl-C and the like wait: nothing may stop halfway.
@@ -97,17 +145,28 @@ impl Drop for Stops {
 pub struct Busy(Option<(mpsc::Sender<()>, thread::JoinHandle<()>)>);
 
 impl Busy {
-    pub fn new(what: &'static str) -> Self {
-        if cfg!(test) || !crate::ask::is_in_terminal() {
+    pub fn new(what: &str) -> Self {
+        Busy::shows(what, false)
+    }
+
+    /// For what can take long: with the seconds since then.
+    pub fn timed(what: &str) -> Self {
+        Busy::shows(what, true)
+    }
+
+    fn shows(what: &str, timed: bool) -> Self {
+        if cfg!(test) || !crate::ask::prints_to_terminal() {
             return Busy(None);
         }
+        let (what, since) = (what.to_owned(), Instant::now());
         let (ends, ended) = mpsc::channel();
         let shows = move || {
             let say = |text: &str| {
                 let _ = io::stdout().write_all(text.as_bytes()).and_then(|()| io::stdout().flush());
             };
             for sign in ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'].into_iter().cycle() {
-                say(&format!("\r\x1b[K{sign} {what}"));
+                let passed = if timed { format!(" · {} s", since.elapsed().as_secs()) } else { String::new() };
+                say(&format!("\r\x1b[K{sign} {what}{passed}"));
                 if ended.recv_timeout(Duration::from_millis(100)) != Err(mpsc::RecvTimeoutError::Timeout) {
                     return say("\r\x1b[K");
                 }

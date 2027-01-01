@@ -168,7 +168,7 @@ fn the_made_up_git_answers_as_the_real_one() {
     w.report(80, 22);
     w.with("not-github");
     w.report(80, 22);
-    // And that a review asks, and has it keep. What a branch changes is for tests/test-review.sh.
+    // And that a review asks, and has it keep. What a branch changes is for dashboard/tests/real/review.rs.
     let common = w.common();
     let repo = crate::ask::git::At(&common);
     for name in [
@@ -914,8 +914,8 @@ fn while_tests_run_the_row_says_so() {
 
 // --- What stands still, and why ---
 
-// How it stands with the other topic is up to waiting.sh, and what is queued to queue.sh: tests/test-waiting.sh and
-// dashboard/tests/program/queue.rs check those, and git.rs here that the report goes by them.
+// How it stands with the other topic is up to waiting.sh, and what is queued to queue.sh: dashboard/tests/real/waiting.rs
+// and dashboard/tests/program/queue.rs check those, and git.rs here that the report goes by them.
 
 #[test]
 fn a_topic_that_waits_for_another_says_for_which() {
