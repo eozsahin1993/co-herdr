@@ -5,11 +5,15 @@
 //! With HEEL_PROGRAM it's another one than cargo's own, such as the one that is about to be published.
 
 mod home;
+mod layout;
 mod queue;
 #[path = "../../src/tests/real_git.rs"]
 mod real_git;
 mod report;
 mod resume;
 mod settings;
+mod show;
+mod sidebar;
+mod status_line;
 mod terminal;
 mod usage;

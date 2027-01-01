@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::Write;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -118,6 +119,20 @@ impl Home {
         let made = clones.output().unwrap();
         assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
         *self.program.borrow_mut() = Said::of(&made).out.into();
+    }
+
+    /// The same as install.sh leaves it, so that `bin/heel` finds the dashboard.
+    pub fn is_installed(&self) {
+        self.clones_heel();
+        fs::create_dir_all(self.path("home/.config/heel")).unwrap();
+        symlink(self.path("heel/dashboard"), self.path("home/.config/heel/dashboard")).unwrap();
+    }
+
+    /// One of the clone's scripts with those words.
+    pub fn script(&self, path: &str, words: &[&str]) -> Command {
+        let mut script = self.command(self.path("heel").join(path));
+        script.args(words);
+        script
     }
 
     /// The clone is as after an update whose program isn't there yet, and nobody can get it.

@@ -5,7 +5,7 @@
 //! herdr, GitHub and Claude Code are those of the shell tests too, in stand_in/: here they have what they go by in memory. git is
 //! made up only here, as the shell tests have the real one. Where it counts what git really does, a test has that one too, with repos of
 //! its own: see World::with_git. What isn't known here fails the test. A real terminal and a socket that herdr could have are in
-//! dashboard/tests/program/ and tests/test-sidebar.sh.
+//! dashboard/tests/program/.
 
 mod agents;
 mod real_git;

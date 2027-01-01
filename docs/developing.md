@@ -27,8 +27,8 @@ second. Each one has a world of its own (`dashboard/src/tests/world.rs`), with a
 that only the test moves: `w.passes(30)` does all that the report does in 30 seconds, at once. A command that the world doesn't
 know fails the test. One check compares the made-up git with the real one, so give it what else the report asks git for. A new
 check of the report belongs there. What needs the real git is in `git.rs` there, and what needs real processes or a terminal with
-clicks in `dashboard/tests/program/report.rs`, and in `tests/test-sidebar.sh`. There, wait for what is expected, and never for a number
-of seconds.
+clicks in `dashboard/tests/program/`, in `report.rs` and `sidebar.rs`. There, wait for what is expected, and never for a number of
+seconds.
 
 **Where it counts what git really does, a test in Rust has the real one**: `World::with_git()` is the same world, with a clone and its
 remote in the test's own folder, and git knows nothing there of yours. `w.commit("feat/a")`, `w.push("feat/a")` and the others then
@@ -39,7 +39,8 @@ do that in it, and `w.git("merge -q feat/a")` runs anything else. All that the c
 closes. `Home::new()` is a home folder of its own, with such a clone and the commands of `tests/fakes/`, and `home.heel(&["bar"])` is
 the program there. `Terminal::open(&home, &["usage"])` is that in a real terminal of 113 columns: `draws("…")` and `shows("…")` wait for
 what it's to draw, and `ends_by(signal)` says how it leaves the terminal. Where the program goes on with a script of Heel, call
-`home.clones_heel()` first: that one is then in the test's folder too, with cargo's program in it. All else belongs beside the code: that
+`home.clones_heel()` first: that one is then in the test's folder too, with cargo's program in it. `home.is_installed()` also has the
+dashboard where `heel` looks for it, and `home.script("bin/heel", &["layout"])` is one of its scripts. All else belongs beside the code: that
 is where a look at it costs nothing.
 
 **What the sources have to keep to is in `dashboard/tests/sources/`**, which only reads them: who may know whom, who asks, and where

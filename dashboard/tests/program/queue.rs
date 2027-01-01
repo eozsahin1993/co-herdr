@@ -469,11 +469,7 @@ fn wrong_calls_print_the_usage() {
     let said = ends(&home, &mut queue(&home, &["drop", "fix/x"]), 1);
     assert_eq!([said.out, said.words].concat(), "queue.sh: fix/x isn't queued");
     // Its script gives it all words, and its status.
-    let script = |words: &[&str]| {
-        let mut script = home.command(home.path("heel/skills/heel-kickoff/queue.sh"));
-        script.args(words);
-        script
-    };
+    let script = |words: &[&str]| home.script("skills/heel-kickoff/queue.sh", words);
     ends(&home, &mut script(&["drop"]), 2).has("queue.sh drop <branch>");
     ends(&home, &mut script(&["drop", "fix/x"]), 1).has("queue.sh: fix/x isn't queued");
     assert_eq!(says(&home, &mut script(&[])), "");

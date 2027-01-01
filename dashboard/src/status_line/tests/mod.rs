@@ -1,4 +1,5 @@
-//! status-line.sh in a made-up world. What Claude Code and the shells do with it is in tests/test-status-line.sh.
+//! status-line.sh in a made-up world. What Claude Code and the shells do with it is in
+//! dashboard/tests/program/status_line.rs.
 
 use super::{line, settings};
 use crate::usage;
