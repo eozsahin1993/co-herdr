@@ -99,6 +99,9 @@ fn nothing_is_lost_while_an_older_coordinator_writes() {
         .map(|_| {
             let (file, mut turn) = (app.file(), None);
             app.tidy_with(move |name, first| {
+                if name.contains(".new-") {
+                    return; // the old one is about to come back
+                }
                 drop(turn.take());
                 if name == file && !first {
                     turn = Some(TURN.lock().unwrap());

@@ -1250,7 +1250,8 @@ fn notes_are_never_cut_short() {
 /// Each time that it's about to write the project's file, that has changed. All of it goes into the notes the next time.
 #[test]
 fn a_move_that_gives_up_leaves_the_notes_as_they_were() {
-    for before in ["", "# app\n\n- a rule from before\n\n## Next up\n\n- an idea from before\n"] {
+    let noted = "# app\n\n- a rule from before\n\n## Next up\n\n- an idea from before\n";
+    for (before, moment) in [("", true), ("", false), (noted, true), (noted, false)] {
         let mut app = App::new();
         app.write(&app.file(), "# app\n\n- Merge: me\n- a rule\n\n## Next up\n\n- idea 0\n");
         if !before.is_empty() {
@@ -1258,7 +1259,7 @@ fn a_move_that_gives_up_leaves_the_notes_as_they_were() {
         }
         let (file, mut count) = (app.file(), 0);
         let wrong = app.tidy_with(move |name, first| {
-            if name == file && first {
+            if name == file && first == moment {
                 count += 1;
                 fs::write(&file, fs::read_to_string(&file).unwrap() + &format!("- idea {count}\n")).unwrap();
             }
@@ -1267,6 +1268,8 @@ fn a_move_that_gives_up_leaves_the_notes_as_they_were() {
         assert!(matches!(wrong, Some(Wrong::Said(why)) if why == said));
         let now = Path::new(&app.notes()).exists().then(|| app.read(&app.notes()));
         assert_eq!(now.as_deref(), Some(before).filter(|before| !before.is_empty()));
+        let folder = fs::read_dir(Path::new(&app.file()).parent().unwrap()).unwrap().map(|file| file.unwrap().file_name());
+        assert_eq!(folder.filter(|name| name != "notes").collect::<Vec<_>>(), ["app.md"], "something else is left there");
         app.passes("tidy");
         let notes = app.noted();
         let rules = ["a rule", "a rule from before", "an idea from before"].map(str::to_owned);
@@ -1303,6 +1306,80 @@ fn a_move_that_gives_up_leaves_what_someone_else_noted() {
         app.passes("tidy");
         for rule in ["a rule", "a rule of theirs", &format!("rule {TRIES}")] {
             assert!(app.noted().lines().any(|line| line.strip_prefix("- ") == Some(rule)), "{rule}: {}", app.noted());
+        }
+    }
+}
+
+/// Someone writes in the project's file right before the new one takes its place, and then the old one can't come back, or the next round
+/// can't write. Only where the old one is back, the notes are as before, and if they can't be, it says so.
+#[test]
+fn a_move_that_ends_with_an_error_leaves_each_rule_in_one_place() {
+    if is_root() {
+        return;
+    }
+    for (comes_back, can_note) in [(true, true), (false, true), (true, false)] {
+        let mut app = App::new();
+        app.write(&app.file(), "# app\n\n- Merge: me\n- a rule\n");
+        app.write(&app.notes(), "# app\n\n- a rule from before\n");
+        let folders = ["projects", "projects/notes"].map(|name| format!("{}/{name}", app.place.data));
+        let (file, closed, mut written) = (app.file(), folders.clone(), false);
+        let wrong = app.tidy_with(move |name, before_the_look| {
+            if name == file && !before_the_look && !written {
+                written = true;
+                fs::write(&file, fs::read_to_string(&file).unwrap() + "- a new rule\n").unwrap();
+            } else if written && comes_back != name.contains(".new-") {
+                closed[..if can_note { 1 } else { 2 }].iter().for_each(|folder| mode(folder, 0o500));
+            }
+        });
+        folders.iter().for_each(|folder| mode(folder, 0o700));
+        assert!(
+            matches!(&wrong, Some(Wrong::Said(why)) if why.contains(if comes_back { "so it stays as it is" } else { "couldn't put" })),
+            "{wrong:?}"
+        );
+        assert_eq!(matches!(&wrong, Some(Wrong::Said(why)) if why.contains(". And couldn't write ")), !can_note, "{wrong:?}");
+        assert_eq!(app.noted().lines().any(|line| line == "- a rule"), !(comes_back && can_note), "{}", app.noted());
+        assert_eq!(app.read(&app.file()).lines().any(|line| line == "- a rule"), comes_back);
+        app.passes("tidy");
+        for rule in ["a rule from before", "a rule"] {
+            let count = app.noted().lines().filter(|line| line.strip_prefix("- ") == Some(rule)).count();
+            assert!(count == 1 || count > 1 && !can_note, "{rule}: {}", app.noted());
+        }
+    }
+}
+
+/// The first one writes right before the new file takes the old one's place, so the old one comes back. The second one writes right before
+/// that, in the new file: at its end, or all of it once more, as an editor does.
+#[test]
+fn two_who_write_while_the_file_changes_places_both_keep_their_words() {
+    for at_the_end in [true, false] {
+        let mut app = App::new();
+        app.write(&app.file(), "# app\n\n- Merge: me\n- a rule\n");
+        let (file, mut first, mut second) = (app.file(), Some("- rule of the first\n"), Some("- rule of the second\n"));
+        let wrong = app.tidy_with(move |name, before_the_look| {
+            let now = fs::read_to_string(&file).unwrap_or_default();
+            if name.contains(".new-") {
+                let Some(words) = second.take() else { return };
+                assert!(!now.contains("a rule"), "that isn't the new one: {now}");
+                fs::write(&file, if at_the_end { now + words } else { format!("{words}{now}") }).unwrap();
+            } else if name == file && !before_the_look {
+                let Some(words) = first.take() else { return };
+                fs::write(&file, now + words).unwrap();
+            }
+        });
+        let folder = || fs::read_dir(Path::new(&app.file()).parent().unwrap()).unwrap().map(|file| file.unwrap().path());
+        let left: Vec<_> = folder().filter(|file| file.is_file() && *file != Path::new(&app.file())).collect();
+        if at_the_end {
+            assert_eq!(wrong, None);
+            assert_eq!(left, [""; 0].map(PathBuf::from));
+        } else {
+            let said = format!("{} was written twice at once: what came second is in {}", app.file(), left[0].display());
+            assert!(matches!(&wrong, Some(Wrong::Said(why)) if *why == said), "{wrong:?}");
+            assert!(fs::read_to_string(&left[0]).unwrap().contains("- rule of the second"));
+        }
+        app.passes("tidy");
+        for rule in ["a rule", "rule of the first", "rule of the second"].iter().take(if at_the_end { 3 } else { 2 }) {
+            let count = app.noted().lines().filter(|line| line.strip_prefix("- ") == Some(rule)).count();
+            assert_eq!(count, 1, "{rule}: {}", app.noted());
         }
     }
 }

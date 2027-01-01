@@ -114,6 +114,17 @@ fn take_away(state: &str, lock: &std::path::Path) {
 #[cfg(test)]
 pub type Meanwhile = Box<dyn FnMut(&str, bool)>;
 
+/// What a tidy has done so far.
+#[derive(Default)]
+struct Moved {
+    /// The notes as they were before.
+    base: Option<String>,
+    /// And as this left them, if it wrote any.
+    mine: Option<String>,
+    /// What it wanted to leave of the project's file.
+    own: Option<String>,
+}
+
 /// The files of one project.
 pub struct Files {
     pub data: String,
@@ -267,9 +278,18 @@ impl Files {
             return clear(Err(format!("couldn't write {to}, so it stays as it is")));
         }
         if !is(&old, before) {
-            return match fs::rename(path(&old), path(&to)) {
-                Ok(()) => Ok(false),
-                Err(_) => Err(format!("couldn't put {to} back as it was: that is in {old}")),
+            // So does the new one now: what someone writes in that before the old one is back goes to its end.
+            let _ = fs::hard_link(path(&to), path(&half));
+            self.others(&half, false);
+            if fs::rename(path(&old), path(&to)).is_err() {
+                let _ = fs::remove_file(path(&half));
+                return Err(format!("couldn't put {to} back as it was: that is in {old}"));
+            }
+            let now = fs::read(path(&half)).unwrap_or_else(|_| bytes(content));
+            let add = |more: &[u8]| fs::OpenOptions::new().append(true).open(path(&to))?.write_all(more);
+            return match now.strip_prefix(&bytes(content)[..]) {
+                Some(more) if more.is_empty() || add(more).is_ok() => clear(Ok(false)),
+                _ => Err(format!("{to} was written twice at once: what came second is in {half}")),
             };
         }
         clear(Ok(true))
@@ -375,10 +395,25 @@ impl Files {
             }
             self.lock()?; // and look again, now that nobody else writes
         }
+        let mut moved = Moved::default();
+        self.move_out(&mut moved).map_err(|why| {
+            // All of it is still in that file, and would be in the notes twice after the next time. But if the old one couldn't
+            // come back, or is gone, only the notes have it.
+            let is_there = read(&self.own).is_ok_and(|own| own.is_some() && own != moved.own);
+            let back = match (&moved.mine, &moved.base) {
+                (Some(mine), Some(base)) if is_there => self.put(&self.notes, base, Some(mine)).map(drop),
+                (Some(mine), None) if is_there => self.take_back(&self.notes, mine),
+                _ => Ok(()),
+            };
+            back.err().map_or(why.clone(), |error| format!("{why}. And {error}"))
+        })
+    }
+
+    fn move_out(&self, moved: &mut Moved) -> Result<Option<String>> {
         let own = &self.own;
-        // The notes as they were before, and as this left them. If the project's file changes right after that, it starts again
-        // from the first. So they end up as after one move of the last file: nothing doubled, all in order.
-        let (mut base, mut mine) = (None, None);
+        // If the project's file changes right after the notes did, it starts again from the first ones. So they end up as after one
+        // move of the last file: nothing doubled, all in order.
+        let Moved { base, mine, own: new } = moved;
         for _ in 0..TRIES {
             let (before, found) = self.untidy()?;
             let Untidy { after, same } = match found {
@@ -395,20 +430,21 @@ impl Files {
             let moves = !after.rules.is_empty() || !after.list.is_empty();
             if moves || mine.is_some() {
                 let now = read(&self.notes)?;
-                if mine.is_none() || now != mine {
+                if mine.is_none() || now != *mine {
                     base.clone_from(&now);
                 }
                 let next = with_moved(&self.project, &Lines::of(base.as_deref().unwrap_or_default()), &after).text();
                 if now.as_ref() != Some(&next) && !self.put(&self.notes, &next, now.as_deref())? {
                     continue; // someone else is writing there
                 }
-                mine = Some(next);
+                *mine = Some(next);
             }
             let there = [Some(after.own.clone()), read(&self.notes)?, read(&self.shared)?];
             let there: Vec<Lines> = there.iter().flatten().map(|text| Lines::of(text)).collect();
             if !Lines::of(&before).is_kept_in(&there.iter().collect::<Vec<_>>()) {
                 return Err(format!("something of {own} would be lost, so it stays as it is. Please report this"));
             }
+            *new = Some(after.own.clone());
             if !self.put(own, &after.own, Some(&before))? {
                 continue;
             }
@@ -420,12 +456,6 @@ impl Files {
                 did += &format!("; {same} of its settings are the same for all projects, and only there now");
             }
             return Ok(Some(format!("{did}. As it was: {backup}")));
-        }
-        // All of it is still in that file, and would be in the notes twice after the next time.
-        match (mine, base) {
-            (Some(mine), Some(base)) => drop(self.put(&self.notes, &base, Some(&mine))?),
-            (Some(mine), None) => self.take_back(&self.notes, &mine)?,
-            (None, _) => {}
         }
         Err(format!("{own} keeps changing, so it wasn't tidied up"))
     }
