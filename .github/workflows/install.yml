@@ -92,11 +92,13 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
       - run: cargo build --locked --example from-nothing --manifest-path dashboard/Cargo.toml
       # There it has no cargo, and looks for the checkout where it was built. First without git, as on many a new machine.
+      # python3 is for herdr's own hook for Claude Code, which does nothing without it: herdr then doesn't know which conversation a session
+      # has, and a general that nobody has written to doesn't come back after a restart.
       - name: In a clean Debian, as an ordinary user
         run: |
           docker run --rm -v "$PWD:$PWD:ro" -e "TEST=$PWD/dashboard/target/debug/examples/from-nothing" debian:stable-slim bash -ec '
             quietly() { "$@" >/dev/null 2>&1 || { echo "failed: $*"; exit 1; }; }
-            quietly apt-get update; quietly apt-get install -y curl ca-certificates
+            quietly apt-get update; quietly apt-get install -y curl ca-certificates python3
             useradd -m -s /bin/bash someone
             su - someone -c "$TEST --no-git"
             quietly apt-get install -y git
