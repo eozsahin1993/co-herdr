@@ -249,9 +249,9 @@ fn is_cut_off(said: &str) {
     let cut = |name: &str, how: &str, words: &[&str]| {
         c.write("looks", "");
         let sets = [format!("PATH={path}"), format!("AT=branch.feat/x.{name}"), format!("HOW={how}")];
-        c.exits_any(&[&sets.each_ref().map(String::as_str), words].concat()[..]);
+        c.starts(&[&sets.each_ref().map(String::as_str), words].concat()[..]).ends()
     };
-    cut("coordSentBack", "unread", &[MAY_MERGE, "feat/x", &head]);
+    assert_eq!(cut("coordSentBack", "unread", &[MAY_MERGE, "feat/x", &head]), 1);
     c.has(&format!("no   no final check has passed {}: ", short(&head)));
     c.lacks("yes ");
     // Git has the other one, of long ago.
@@ -312,6 +312,7 @@ fn no_if_a_reviewer_finds_something_while_it_looks() {
         asked = look;
     }
     c.has("yes ");
+    assert!(t.lets_through(), "no merge gets through");
     assert!((2..19).contains(&asked), "it asked GitHub {asked} times");
 }
 
@@ -418,7 +419,9 @@ fn no_if_that_becomes_unknown_while_it_looks() {
         c.write("looks", "");
         c.exits(1, [&format!("LOOK={look}"), MAY_MERGE, "feat/x", &t.head()]);
         c.lacks("yes ");
-        let whys = ["the user wrote to it at ", "nobody knows whether the user wrote to feat-x"];
+        // The first is run before the program is, so that one sees the mark for sure.
+        let whys = ["nobody knows whether the user wrote to feat-x", "the user wrote to it at "];
+        let whys = if look == 1 { &whys[..1] } else { &whys };
         assert!(whys.iter().any(|why| c.out().contains(why)), "{look}: {}", c.out());
         if !c.has_file(&mark) {
             break;
@@ -462,10 +465,10 @@ fn a_lead_without_that_hook_is_an_if() {
     t.pulls("feat/new", 7);
     has("feat/new", "feat-x");
     c.lacks("feat-y");
-    // Nor whatever it is called itself, or if it has no name.
-    agent(&c, Some("other"), &t.tree);
+    // Nor whatever it is called itself, or if it has no name. Only its workspace says where it belongs.
+    agent(&c, Some("other"), &c.repo);
     has("feat/new", "other");
-    agent(&c, None, &t.tree);
+    agent(&c, None, &c.repo);
     has("feat/new", "the agent in pane w1");
     // With the lead's own hook there, another agent in its worktree is none.
     let pid = process::id();

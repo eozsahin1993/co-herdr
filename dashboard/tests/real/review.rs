@@ -377,7 +377,7 @@ fn a_locked_git_config_loses_no_verdict() {
     let lock = c.repo.join(".git/config.lock");
     c.write(&lock, "");
     let hook = t.begins_to_end(COORDINATOR, "SubagentStop", &t.end(COORDINATOR, "c1", "verdict: ok"));
-    pause(1000);
+    t.waits(&hook);
     c.remove(&lock.to_string_lossy());
     assert_eq!(hook.ends(), 0, "{}", c.out());
     t.row("your review");
