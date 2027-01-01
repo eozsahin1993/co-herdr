@@ -60,10 +60,16 @@ pub fn has_own_main(clone: &str) -> String {
     )
 }
 
-pub fn is_main_further(clone: &str) -> String {
-    format!(
-        "main in {clone} is at a version whose program isn't there yet, so nothing was changed. Run heel update again in a few minutes"
-    )
+/// With `--main`, from a release. Without the word it would stay with those.
+pub fn is_main_further(clone: &str, how: Option<Builds>) -> String {
+    let then = match how {
+        Some(Builds::Failed) => {
+            "GitHub couldn't build it, so that takes another change of main. Run heel update --main again after that"
+        }
+        Some(Builds::None) => "GitHub isn't building it",
+        _ => "Run heel update --main again in a few minutes",
+    };
+    format!("main in {clone} is at a version whose program isn't there yet, so nothing was changed. {then}")
 }
 
 pub fn cant_switch(clone: &str, to: &str) -> String {
