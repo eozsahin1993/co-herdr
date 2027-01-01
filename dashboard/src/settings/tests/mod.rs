@@ -7,6 +7,7 @@ mod table;
 
 use super::data::agents::Agents;
 use super::data::editor::{called, Editor};
+use super::data::files::TRIES;
 use super::data::place::Place;
 use super::logic::catalog::{Key, KEYS};
 use super::logic::commands::{Told, Wrong};
@@ -1244,6 +1245,36 @@ fn notes_are_never_cut_short() {
         ends.push(wrong.is_some());
     }
     assert!(ends.contains(&true) && ends.last() == Some(&false), "some steps have to fail, and not all: {ends:?}");
+}
+
+/// Each time that it's about to write the project's file, that has changed. All of it goes into the notes the next time.
+#[test]
+fn a_move_that_gives_up_leaves_the_notes_as_they_were() {
+    for before in ["", "# app\n\n- a rule from before\n\n## Next up\n\n- an idea from before\n"] {
+        let mut app = App::new();
+        app.write(&app.file(), "# app\n\n- Merge: me\n- a rule\n\n## Next up\n\n- idea 0\n");
+        if !before.is_empty() {
+            app.write(&app.notes(), before);
+        }
+        let (file, mut count) = (app.file(), 0);
+        let wrong = app.tidy_with(move |name, first| {
+            if name == file && first {
+                count += 1;
+                fs::write(&file, fs::read_to_string(&file).unwrap() + &format!("- idea {count}\n")).unwrap();
+            }
+        });
+        let said = format!("{} keeps changing, so it wasn't tidied up", app.file());
+        assert!(matches!(wrong, Some(Wrong::Said(why)) if why == said));
+        assert_eq!(app.read(&app.notes()), before);
+        app.passes("tidy");
+        let notes = app.noted();
+        let rules = ["a rule", "a rule from before", "an idea from before"].map(str::to_owned);
+        let ideas = (0..=TRIES).map(|number| format!("idea {number}"));
+        for line in rules.into_iter().take(if before.is_empty() { 1 } else { 3 }).chain(ideas) {
+            assert_eq!(notes.lines().filter(|one| one.strip_prefix("- ") == Some(&line)).count(), 1, "{line}: {notes}");
+        }
+        assert_eq!(app.lines(), "- Merge: me");
+    }
 }
 
 #[test]
