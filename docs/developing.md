@@ -38,7 +38,7 @@ do that in it, and `w.git("merge -q feat/a")` runs anything else. All that the c
 **What only the program itself can show is in `dashboard/tests/program/`**: how it ends, several of them at once, a signal, a pipe that
 closes. `Home::new()` is a home folder of its own, with such a clone and the commands of `tests/fakes/`, and `home.heel(&["bar"])` is
 the program there. `Terminal::open(&home, &["usage"])` is that in a real terminal of 113 columns: `draws("…")` and `shows("…")` wait for
-what it's to draw, and `ends_by(signal)` says how it leaves the terminal. Where the program goes on with a script of Heel, call
+what it's to draw, `types("…")` and `clicks("…")` are the user's, and `ends_by(signal)` says how it leaves the terminal. Where the program goes on with a script of Heel, call
 `home.clones_heel()` first: that one is then in the test's folder too, with cargo's program in it. `home.is_installed()` also has the
 dashboard where `heel` looks for it, and `home.script("bin/heel", &["layout"])` is one of its scripts. All else belongs beside the code: that
 is where a look at it costs nothing.
@@ -117,7 +117,7 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
 CI builds the program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
 comes to `main` (`panes.yml`). A real Mac only starts both of those for a release, before it's published.
 
-Before it publishes them, `panes.yml` runs the tests of the panes, and those in `dashboard/tests/`, with the one it built for
+Before it publishes them, `panes.yml` runs the tests in `dashboard/tests/program/` with the one it built for
 Linux on ARM. If one fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by
 chance, run it again, and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 

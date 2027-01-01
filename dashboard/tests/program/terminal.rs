@@ -186,7 +186,13 @@ impl Terminal {
     /// A click on that text itself, on its second character.
     #[track_caller]
     pub fn clicks(&mut self, text: &str) {
-        let (row, line) = self.shows(text);
+        self.clicks_in(text, text);
+    }
+
+    /// The same in the row with that other text, as it can be in several.
+    #[track_caller]
+    pub fn clicks_in(&mut self, row: &str, text: &str) {
+        let (row, line) = self.shows(row);
         let before = line.split_once(text).unwrap().0.chars().count();
         self.presses(before + 2, row, 0);
     }

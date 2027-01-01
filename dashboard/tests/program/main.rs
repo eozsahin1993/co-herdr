@@ -15,5 +15,6 @@ mod settings;
 mod show;
 mod sidebar;
 mod status_line;
+mod table;
 mod terminal;
 mod usage;
