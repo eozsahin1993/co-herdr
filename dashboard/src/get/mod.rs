@@ -715,6 +715,14 @@ impl<'a> Get<'a> {
             view::next(&run, project.as_deref())
         };
         self.says(&next);
+        if data::is_logged_out() {
+            let gh = if self.on_path || !self.to.bin.join("gh").exists() {
+                "gh".to_owned()
+            } else {
+                self.to.short(&self.to.bin.join("gh"))
+            };
+            self.says(&format!("\n{}", view::logged_out(&gh)));
+        }
         for note in self.notes.clone() {
             self.says(&format!("\n{note}"));
         }

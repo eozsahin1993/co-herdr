@@ -119,6 +119,14 @@ pub fn kept(to: &Places) -> Vec<PathBuf> {
     all
 }
 
+/// Those of herdr's config from before each change.
+pub fn copies(config: &Path) -> Vec<PathBuf> {
+    let begins = format!("{}.before-heel", config.file_name().unwrap_or_default().to_string_lossy());
+    let mut all = all_in(config.parent().unwrap_or(config));
+    all.retain(|file| file.file_name().is_some_and(|name| name.to_string_lossy().starts_with(&begins)));
+    all
+}
+
 pub fn removes(link: &Path) -> io::Result<()> {
     match fs::remove_file(link) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),

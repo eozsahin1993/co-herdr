@@ -485,7 +485,8 @@ fn what_failed_with_herdrs_config_is_a_sentence_of_its_own() {
 }
 
 fn left<'a>(itself: &'a Itself<'a>, in_herdr: &'a [String]) -> view::Left<'a> {
-    view::Left { settings: "~/.config/heel", clone: "~/heel", itself, in_herdr, kept: &[], lost: &[] }
+    let (settings, clone) = ("~/.config/heel", "~/heel");
+    view::Left { settings, state: None, clone, itself, in_herdr, without_welcome: None, copies: &[], kept: &[], lost: &[] }
 }
 
 #[test]
@@ -499,6 +500,22 @@ fn what_is_left_is_named() {
     let said = done(Itself::Rest("~/heel.old.1-0".to_owned()), Some("/h/heel/bin/heel uninstall"));
     assert!(said.starts_with("Heel is uninstalled, but a rest of it couldn't be taken away. Still there:\n"), "{said}");
     assert!(said.contains("\n  - a rest of Heel itself, which you can delete: ~/heel.old.1-0\n"), "{said}");
+    let (state, config) = ("~/.local/state/heel".to_owned(), "~/config.toml".to_owned());
+    let copies = ["~/config.toml.before-heel".to_owned(), "~/config.toml.before-heel.2".to_owned()];
+    let (itself, in_herdr) = (Itself::Gone, [view::KEY.to_owned()]);
+    let all = view::Left { state: Some(&state), without_welcome: Some(&config), copies: &copies, ..left(&itself, &in_herdr) };
+    let lines = [
+        "  - your settings, rules and lists: ~/.config/heel",
+        "  - what Heel remembers of your projects: ~/.local/state/heel",
+        "  - the key in herdr's config: see above",
+        "  - \"onboarding = false\" in ~/config.toml: herdr's welcome screen stays off",
+        "  - herdr's config as it was before each change of Heel's. You can delete them:",
+        "      ~/config.toml.before-heel",
+        "      ~/config.toml.before-heel.2",
+        "  - herdr, Claude Code and the other tools, ",
+    ];
+    let said = view::done(&all, None);
+    assert!(said.contains(&format!("Still there:\n{}", lines.join("\n"))), "{said}");
 }
 
 #[test]

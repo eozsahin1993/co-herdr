@@ -138,13 +138,19 @@ pub enum Itself<'a> {
     Rest(String),
 }
 
-/// `settings`, `clone` and `kept` are where they are.
+/// Each file and folder is where it is.
 pub struct Left<'a> {
     pub settings: &'a str,
+    /// What scripts remember, if there is a folder for it.
+    pub state: Option<&'a String>,
     pub clone: &'a str,
     pub itself: &'a Itself<'a>,
     /// What couldn't be taken out of herdr.
     pub in_herdr: &'a [String],
+    /// herdr's config, if that has its welcome screen off.
+    pub without_welcome: Option<&'a String>,
+    /// herdr's config from before each change.
+    pub copies: &'a [String],
     /// What an install moved out of its way.
     pub kept: &'a [String],
     /// Links as Heel makes them that lead nowhere.
@@ -153,7 +159,7 @@ pub struct Left<'a> {
 
 /// `finishes`: the command that goes on with it, if something couldn't be taken away.
 pub fn done(left: &Left, finishes: Option<&str>) -> String {
-    let Left { settings, clone, itself, in_herdr, kept, lost } = left;
+    let Left { settings, state, clone, itself, in_herdr, without_welcome, copies, kept, lost } = left;
     let begins = match (finishes, itself) {
         (_, Itself::Rest(_)) => "Heel is uninstalled, but a rest of it couldn't be taken away. ".to_owned(),
         (None, _) => "Heel is uninstalled. ".to_owned(),
@@ -176,10 +182,14 @@ pub fn done(left: &Left, finishes: Option<&str>) -> String {
         [] => String::new(),
         files => format!("  - {what}:\n      {}\n", files.join("\n      ")),
     };
+    let state = state.map_or_else(String::new, |folder| format!("  - what Heel remembers of your projects: {folder}\n"));
+    let without_welcome = without_welcome
+        .map_or_else(String::new, |config| format!("  - \"onboarding = false\" in {config}: herdr's welcome screen stays off\n"));
+    let copies = named(copies, "herdr's config as it was before each change of Heel's. You can delete them");
     let yours = named(kept, "yours, moved out of the way when it was installed. You can give them their names back")
         + &named(lost, "links to a Heel that isn't there any more, as one that was moved. You can delete them");
     format!(
-        "{begins}Still there:\n  - your settings, rules and lists: {settings}\n{itself}{in_herdr}{yours}  - herdr, Claude Code and \
-         the other tools, herdr's hook and skill in Claude Code, and ~/.local/bin on your PATH"
+        "{begins}Still there:\n  - your settings, rules and lists: {settings}\n{state}{itself}{in_herdr}{without_welcome}{copies}{yours}  \
+         - herdr, Claude Code and the other tools, herdr's hook and skill in Claude Code, and ~/.local/bin on your PATH"
     )
 }

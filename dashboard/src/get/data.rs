@@ -1,7 +1,7 @@
 //! What is on this machine, and what gets put there.
 
 use super::logic::{self, Tool};
-use crate::ask::{self, git, herdr, path_of, set};
+use crate::ask::{self, git, github, herdr, path_of, set};
 use crate::system::is_old_folder;
 use sha2::{Digest, Sha256};
 use std::ffi::CString;
@@ -294,6 +294,11 @@ fn is_made_by_get(temp: &Path) -> bool {
 
 pub fn removes(folder: &Path) {
     let _ = fs::remove_dir_all(folder);
+}
+
+/// Whether there is a gh that the user has logged in to no GitHub with. Without a network it only knows that of github.com.
+pub fn is_logged_out() -> bool {
+    github::is_there() && !github::has_login("github.com") && !github::takes_login()
 }
 
 /// herdr's config, with nothing but that. Never over one that is there by now.

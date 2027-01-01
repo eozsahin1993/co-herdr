@@ -150,8 +150,18 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
     let finishes = (!is_whole).then(|| command(clone));
     let short = |files: Vec<PathBuf>| -> Vec<String> { files.iter().map(|file| to.short(file)).collect() };
     let (kept, lost) = (short(data::kept(to)), short(data::lost(to)));
-    let settings = to.short(&to.data);
-    let left = view::Left { settings: &settings, clone: &named, itself: &itself, in_herdr: &in_herdr, kept: &kept, lost: &lost };
+    let (settings, state, herdrs) = (to.short(&to.data), to.short(&to.state), to.short(Path::new(&config.path)));
+    let left = view::Left {
+        settings: &settings,
+        state: to.state.is_dir().then_some(&state),
+        clone: &named,
+        itself: &itself,
+        in_herdr: &in_herdr,
+        without_welcome: config.skips_welcome().then_some(&herdrs),
+        copies: &short(data::copies(Path::new(&config.path))),
+        kept: &kept,
+        lost: &lost,
+    };
     said.adds(view::done(&left, finishes.as_deref()));
     is_whole.then_some(()).ok_or(Stop(String::new(), 1))
 }

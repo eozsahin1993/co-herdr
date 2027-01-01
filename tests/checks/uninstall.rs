@@ -212,7 +212,13 @@ fn all_of_it_goes_and_the_settings_stay() {
     links(h.at("source/skills/heel"), h.in_home(".claude/skills/other"));
     h.uninstalls(0);
     h.has_all(&["the plugin in herdr", "the key in herdr's config", "Heel's look"]);
-    h.has("your settings, rules and lists: ~/.config/heel");
+    // What stays is named. Here get.sh made herdr's config.
+    h.has_all(&["your settings, rules and lists: ~/.config/heel", "of your projects: ~/.local/state/heel"]);
+    h.has(r#""onboarding = false" in ~/.config/herdr/config.toml"#);
+    let copies = names(h.in_home(".config/herdr")).into_iter().filter(|name| name != "config.toml");
+    let copies: String = copies.map(|name| format!("\n      ~/.config/herdr/{name}")).collect();
+    assert!(copies.matches(".before-heel").count() > 1, "there are no copies:{copies}");
+    h.has(&format!("You can delete them:{copies}\n"));
     assert_eq!(h.links_into_it(), "");
     h.is_gone(&h.clone);
     assert_eq!(h.herdrs_config(), "onboarding = false\n");
