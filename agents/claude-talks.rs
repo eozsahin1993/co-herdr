@@ -60,6 +60,22 @@ impl Talk {
         self.names().iter().any(|its| its == name || its == short)
     }
 
+    /// The folders for its temporary files, each as often as it was told of it. A failure stands for a line that can't be read.
+    pub fn scratchpads(&self) -> impl Iterator<Item = Result<PathBuf>> {
+        // In what somebody said, there is a \ before each of these quotes.
+        let has = memmem::Finder::new(r#""scratchpadDirectory":"#);
+        let entries = entries(&self.0, move |line| has.find(line).map(|_| 0));
+        entries.filter_map(|entry| {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(failed) => return Some(Err(failed)),
+            };
+            let its = &entry["attachment"];
+            let is_told = entry["type"] == "attachment" && its["type"] == "environment";
+            its["snapshot"]["scratchpadDirectory"].as_str().filter(|_| is_told).map(|folder| Ok(folder.into()))
+        })
+    }
+
     /// The pull requests that were opened or worked with in it, also some whose address was only printed. Fails if one can be missing.
     pub fn pulls(&self) -> Result<BTreeSet<Pull>> {
         const LINK: &[u8] = br#"{"type":"pr-link""#;
@@ -126,7 +142,7 @@ fn kept_as(folder: &str) -> String {
 }
 
 /// The conversations that can be of that folder: Claude Code keeps them in one named after it, which it cuts short if that is long.
-fn in_folder(folder: &str) -> Vec<PathBuf> {
+pub fn in_folder(folder: &str) -> Vec<PathBuf> {
     let name = kept_as(folder);
     let name = &name[..name.len().min(200)];
     let all = fs::read_dir(crate::home().join(".claude/projects")).into_iter().flatten().flatten();
@@ -215,16 +231,10 @@ pub fn talk_of(process: i64) -> Option<String> {
 /// herdr says it of, `has_it` tells whether it's so. Fails if nobody is known to and someone can't be asked: then leave the conversation
 /// alone, as two sessions on one would mix it up.
 pub fn is_open_elsewhere(id: &str, pane: &str, process: Option<i64>, has_it: impl Fn(&str) -> bool) -> Result<bool> {
-    let its_files = match fs::read_dir(crate::home().join(SESSIONS)).and_then(Iterator::collect::<io::Result<Vec<_>>>) {
-        Ok(files) => files.into_iter().map(|file| file.path()).collect(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => vec![],
-        Err(error) => return Err(Failed::new(SESSIONS, Why::Broken(error.to_string()))),
-    };
-    // Next to them are others, with keys: those are none of ours to read.
-    let its_files = its_files.iter().filter(|file| file.extension().is_some_and(|end| end == "json"));
+    let its_files = session_files()?;
+    let in_processes = its_files.iter().map(|file| is_in_process(id, file, process));
     let mut unknown = None;
-    for has in std::iter::once_with(|| is_in_pane(id, pane, has_it)).chain(its_files.map(|file| is_in_process(id, file, process)))
-    {
+    for has in std::iter::once_with(|| is_in_pane(id, pane, has_it)).chain(in_processes) {
         match has {
             Ok(true) => return has,
             Ok(false) => {}
@@ -236,6 +246,33 @@ pub fn is_open_elsewhere(id: &str, pane: &str, process: Option<i64>, has_it: imp
 
 /// Where Claude Code has a file for each of its processes that runs.
 const SESSIONS: &str = ".claude/sessions";
+
+fn session_files() -> Result<Vec<PathBuf>> {
+    let files = match fs::read_dir(crate::home().join(SESSIONS)).and_then(Iterator::collect::<io::Result<Vec<_>>>) {
+        Ok(files) => files,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(error) => return Err(Failed::new(SESSIONS, Why::Broken(error.to_string()))),
+    };
+    // Next to them are others, with keys: those are none of ours to read.
+    Ok(files.into_iter().map(|file| file.path()).filter(|file| file.extension().is_some_and(|end| end == "json")).collect())
+}
+
+/// The conversations that any Claude Code has open. Fails if that can't be told of one that runs.
+pub fn all_open() -> Result<Vec<String>> {
+    let mut all = vec![];
+    for session in session_files()?.iter().filter_map(|file| Session::of(file)) {
+        let Some(process) = session.process.filter(|process| processes::is_there(*process) && session.is_of(*process)) else {
+            continue;
+        };
+        all.push(session.talk.ok_or_else(|| cant_be_read(process))?);
+    }
+    Ok(all)
+}
+
+fn cant_be_read(process: i64) -> Failed {
+    let what = "it can't be read which conversation it has open. If that stays so, close that session first";
+    Failed::new(format!("Claude Code's process {process}"), Why::Broken(what.to_owned()))
+}
 
 /// Whether herdr knows that conversation in another pane than that one, and it's there. Also where herdr names no agent: in a pane
 /// that it brings back it names one for the first half second of the shell only, and then once Claude runs.
@@ -319,10 +356,7 @@ fn is_in_process(id: &str, file: &Path, but: Option<i64>) -> Result<bool> {
         Err(failed) => return Err(failed),
     };
     match session.talk {
-        None if runs => {
-            let what = "it can't be read which conversation it has open. If that stays so, close that session first";
-            Err(Failed::new(format!("Claude Code's process {its}"), Why::Broken(what.to_owned())))
-        }
+        None if runs => Err(cant_be_read(its)),
         _ => Ok(runs),
     }
 }

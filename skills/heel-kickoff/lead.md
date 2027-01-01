@@ -16,6 +16,8 @@ with workers for the parts that stand on their own. This holds for every lead.
   quick checks failed, fix what it names: never push with `--no-verify`. Where a push waits for such checks
   it can take 5 minutes, so run `git push` in the background, or give it 10, and commit nothing on that
   branch until it's through.
+- Try things out in one copy of the repo in your scratchpad, not in a new one each time. When that round ends, delete
+  it with its build folder, by `rm -rf` and its full path, written out: nothing of it is left at your report.
 - Never put secrets, keys or private data into commits, logs or messages.
 - Stay on this topic. Anything unrelated goes in your report, not in the change.
 

@@ -39,9 +39,11 @@ from="$releases/panes-$program_key"
 if [[ ${1:-} == --dry-run ]]; then echo "would download $from for this machine, to $program"; exit 0; fi
 
 again=${HEEL_RAN:-$program_dir/fetch.sh}
+# has_place: a folder for it. Without mkdir -p: the checkout can be gone by now, and must not come back with nothing else in it.
+has_place() { mkdir "$program_dir/bin" 2>/dev/null || [[ -d $program_dir/bin ]]; }
 # fail <what happened> <what to do> [<exit status>]
 fail() {
-  { mkdir -p "$program_dir/bin" && echo "$program_key" >"$program_dir/bin/failed"; } 2>/dev/null || true  # see fetch_failed: by its key
+  { has_place && echo "$program_key" >"$program_dir/bin/failed"; } 2>/dev/null || true  # see fetch_failed: by its key
   printf "missing  Heel's program%s: %s\n         %s\n" "${HEEL_RAN:+, which $HEEL_RAN needs}" "$1" "$2" >&2
   exit "${3:-1}"
 }
@@ -57,7 +59,7 @@ esac
 command -v curl >/dev/null || fail "curl isn't installed" "Install curl, then run this again: $again"
 if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
 
-{ mkdir -p "$program_dir/bin" && temp=$(mktemp -d "$program_dir/bin/new.XXXXXX"); } 2>/dev/null \
+{ has_place && temp=$(mktemp -d "$program_dir/bin/new.XXXXXX"); } 2>/dev/null \
   || fail "nothing can be written to $program_dir/bin" "Is that folder yours, and is there room on the disk? Then run this again: $again"
 trap 'rm -rf "$temp"' EXIT
 name="heel-$machine"

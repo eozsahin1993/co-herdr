@@ -12,11 +12,13 @@
 //!           in a conversation, and a lead that isn't through or that the user wrote to, or to a worker
 //!     ask   commits that are in no merged pull request and not in the default
 //!           branch: only the user can say they're abandoned. Or nobody can tell whether its lead has another
-//!           pull request open, as when Claude Code has deleted its conversation
+//!           pull request open, as when Claude Code has deleted its conversation. Or a commit or a changed
+//!           file is only in a temporary folder of its sessions
 //! and remove the ones you name, each only if it is still "done" or "read" then.
 //!
 //!     sweep.sh                          list
-//!     sweep.sh --remove <topic>...      remove: worktree, its agents, local and remote branch.
+//!     sweep.sh --remove <topic>...      remove: worktree, its agents, local and remote branch, and the
+//!                                       temporary folders of its sessions that nothing uses any more.
 //!                                       A topic is its workspace's id or label, or its branch.
 //!                                       One stays that the user wrote to since the list or --check last
 //!                                       told of it, which is branch.<branch>.coordTold in git's config
@@ -52,7 +54,7 @@ use crate::start::Stop;
 use crate::time::now;
 use crate::{print, waiting, warn};
 use data::Place;
-use logic::{Call, Did, Judged, Tree, Verdict};
+use logic::{Call, Did, Judged, Only, Tree, Verdict};
 use std::process::exit;
 
 /// It says each thing as soon as it's so: all of them can take a while, and what was removed is gone, whatever comes after it.
@@ -95,6 +97,7 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
                 say(&view::line(tree, judged.as_ref(), &place.into));
                 judged.iter().for_each(|judged| is_told(&place, judged, began));
             }
+            told(place.left_over()).iter().flatten().flat_map(|left| &left.said).for_each(|line| say(line));
         }
         Call::Check(name, _) => {
             let Some(tree) = find(name) else {
@@ -107,8 +110,12 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
             for name in names {
                 name_goes(&place, find(name), name, Why::Named, lead_turn, say)?;
             }
+            told(clear(&place, say));
         }
-        Call::Drop(name, state) => name_goes(&place, find(name), name, Why::Dropped(state), lead_turn, say)?,
+        Call::Drop(name, state) => {
+            name_goes(&place, find(name), name, Why::Dropped(state), lead_turn, say)?;
+            told(clear(&place, say));
+        }
         Call::RemoveDone => {
             let mut all_well = true;
             for tree in &trees {
@@ -123,6 +130,7 @@ pub fn sweep(words: &[&str], lead_turn: Option<&str>, say: Say) -> std::result::
                     }
                 }
             }
+            all_well &= told(clear(&place, say)).is_some();
             return if all_well { Ok(()) } else { Err(Stop(String::new(), 1)) };
         }
     }
@@ -163,19 +171,22 @@ fn check(place: &Place, tree: &Tree, say: Say) -> Result<bool> {
         return Ok(false);
     };
     // The state first: what changes while the rest is listed then stops the drop.
-    match state(place, tree, branch).and_then(|state| Ok((state, told(place.lost(tree, branch)).ok_or(None)?))) {
+    let found = state(place, tree, branch);
+    match found.and_then(|(state, only)| Ok((state, told(place.lost(tree, branch, only)).ok_or(None)?))) {
         Ok((state, lost)) => say(&view::would_lose(&lost, &place.into, &state)),
         Err(file) => say(&view::cant_drop(file.as_deref(), &why)),
     }
     Ok(false)
 }
 
-/// What the user can agree to lose. If nobody can tell that, it fails, with the file of a worker if that is why.
-fn state(place: &Place, tree: &Tree, branch: &str) -> std::result::Result<String, Option<String>> {
-    match told(place.unread(tree)).ok_or(None)? {
-        Some(file) => Err(Some(file)),
-        None => told(place.state(tree, branch)).ok_or(None),
+/// What the user can agree to lose, with what of that is only in the temporary folders of its sessions. If nobody can tell that, it
+/// fails, with the file of a worker if that is why.
+fn state(place: &Place, tree: &Tree, branch: &str) -> std::result::Result<(String, Vec<Only>), Option<String>> {
+    if let Some(file) = told(place.unread(tree)).ok_or(None)? {
+        return Err(Some(file));
     }
+    let only = told(place.only_there(tree)).ok_or(None)?;
+    Ok((told(place.state(tree, branch, &only)).ok_or(None)?, only))
 }
 
 /// Its branch, if it can go with the user's yes.
@@ -210,12 +221,12 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
     let Some((head, pushed)) = told(place.commits(tree)) else { return Ok(Did::CantRead) };
     let Some(judged) = told(place.judge(tree)) else { return Ok(Did::CantTell) };
     let verdict = judged.reason.verdict();
-    let mut all_the_same = false;
+    let (mut all_the_same, mut agreed) = (false, vec![]);
     if let (Why::Dropped(seen), true) = (why, verdict != Verdict::Done) {
         let Some(branch) = told(can_be_dropped(place, tree, &judged)) else { return Ok(Did::CantTell) };
         if let Some(branch) = branch {
             match state(place, tree, branch) {
-                Ok(now) if now == *seen => all_the_same = true,
+                Ok((now, only)) if now == *seen => (all_the_same, agreed) = (true, only),
                 Ok(_) => return Ok(Did::Changed),
                 Err(file) => return Ok(Did::CantDrop(file)),
             }
@@ -253,10 +264,37 @@ fn remove(place: &Place, tree: &Tree, why: &Why, lead_turn: Option<&str>) -> Res
     // as their yes went to that one.
     let talks = if all_the_same && lead_turn.is_none() { told(place.open_talks(tree, &branch)) } else { Some(vec![]) };
     let Some(talks) = talks else { return Ok(Did::CantTell) };
+    // Only as long as it's there can anybody tell which these are.
+    let waiting = told(place.left_over()).unwrap_or_default();
+    let (mut left, strange) = place.goes_with(tree, &branch, &agreed, &waiting)?;
+    // A full disk must not keep a topic from being removed: once it's gone there is room, and it's written down then.
+    told(place.keep(&left));
     herdr::remove_worktree(&tree.space, all_the_same)?;
+    left.gone = Some(now());
+    told(place.keep(&left));
     let here = place.delete(&branch, &head);
     let talks = talks.into_iter().map(|talk| talk.line).collect();
-    Ok(Did::Removed { here, there: place.delete_there(&branch, pushed.as_deref()), own, talks })
+    Ok(Did::Removed { here, there: place.delete_there(&branch, pushed.as_deref()), own, talks, strange })
+}
+
+/// Deletes the temporary folders of the sessions of all topics that are gone, as far as they may go by now. It says how much that freed,
+/// and which ones stay, but not again and again. Only after all topics that go now: their sessions need a moment to end.
+fn clear(place: &Place, say: Say) -> Result<()> {
+    for mut left in place.left_over()? {
+        let cleared = place.clear(&mut left);
+        let label = left.label.clone().unwrap_or_default();
+        if let Some(bytes) = cleared.freed {
+            say(&view::freed(&label, bytes, cleared.stays.is_empty()));
+        }
+        let stay = view::stay(&label, &cleared);
+        stay.iter().filter(|line| !left.said.contains(line)).for_each(|line| say(line));
+        if stay.is_empty() {
+            left.talks.clear();
+        }
+        left.said = stay;
+        place.keep(&left)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

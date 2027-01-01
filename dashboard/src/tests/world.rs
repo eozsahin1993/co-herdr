@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use std::cell::{RefCell, RefMut};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
@@ -221,9 +222,11 @@ pub fn gives(all: &[(&'static str, &str)]) -> bool {
 }
 
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
-pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<End, Why>> {
-    let (command, args) =
-        if let ("env", ["LC_ALL=C", "git", args @ ..]) = (command, args) { ("git", args) } else { (command, args) };
+pub fn end_of(command: &str, args: &[&str], input: Option<&str>, limit: Duration) -> Option<Result<End, Why>> {
+    let (mut command, mut args, mut sets) = (command, args, &args[..0]);
+    if let Some(at) = args.iter().position(|arg| !arg.contains('=')).filter(|at| command == "env" && args[*at] == "git") {
+        (command, sets, args) = ("git", &args[..at], &args[at + 1..]);
+    }
     // That one finds it in the real git itself, where there is one.
     let by_itself = |here: &Here| {
         let state = here.state.borrow();
@@ -250,7 +253,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
         // What goes on for ever would hold up the test for ever.
         state.asked += 1;
         assert!(state.asked < 10_000, "it goes on for ever");
-        if matches!(command, "git" | "gh" | "herdr") && state.fails(&format!("{command} {}", args.join(" "))) {
+        if matches!(command, "git" | "gh" | "herdr" | "lsof") && state.fails(&format!("{command} {}", args.join(" "))) {
             return Some(Ok(End { status: Some(if command == "git" { 128 } else { 1 }), ..End::default() }));
         }
         // These keep their own calls.
@@ -258,7 +261,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             state.files.add_line("calls", &format!("{command} {}", args.join(" ")));
         }
         if command == "git" && state.files.git.is_some() {
-            return Some(Ok(state.real_git(args)));
+            return Some(Ok(state.real_git(sets, args, input)));
         }
         let said = match (command, args) {
             // `git-hangs`: it gives no answer to whether a folder is in a repository. `git-refuses`: it says that.
@@ -353,6 +356,18 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             ("uname", [what]) => Some(Said::text(if *what == "-s" { "Darwin\n" } else { "arm64\n" })),
             // `commands`: with what each process on this computer was started. Without it, that can't be told.
             ("ps", ["-axww", "-o", "command="]) => Some(Said::text(&state.files.text("commands").unwrap_or_default())),
+            // `open-files`: what processes have open, or as their folder, a line for each. `open-later`: the same, from the second look on.
+            // `no-lsof`: it isn't there. `lsof-is-blind`: it sees no process.
+            ("lsof", _) if state.files.has("no-lsof") => return Some(Err(Why::NotThere)),
+            ("lsof", _) if state.files.has("lsof-is-blind") => Some(Said::text("")),
+            ("lsof", ["-nP", "-w", "-u", _, "-Fpn"]) => {
+                let open = state.files.text("open-files").unwrap_or_default();
+                let open: String = open.lines().map(|file| format!("f3\nn{file}\n")).collect();
+                if let Some(later) = state.files.text("open-later") {
+                    state.files.put("open-files", &later);
+                }
+                Some(Said::text(&format!("p{}\nfcwd\nn/\n{open}", std::process::id())))
+            }
             // Every pane has the shell 100 here. What it has started is in `children`, a line for each. `children-change`: there is another
             // one at each look.
             ("ps", ["-axo", "pid=,ppid="]) if state.files.has("no-ps") => return Some(Err(Why::NotThere)),
@@ -521,12 +536,17 @@ impl State {
     }
 
     /// The real git, at the world's time.
-    fn real_git(&self, args: &[&str]) -> End {
+    fn real_git(&self, sets: &[&str], args: &[&str], input: Option<&str>) -> End {
         let mut git = self.files.git();
         for who in ["AUTHOR", "COMMITTER"] {
             git.env(format!("GIT_{who}_DATE"), format!("{:.0} +0000", self.now));
         }
-        let end = git.args(args).current_dir(self.at()).stdin(Stdio::null()).output().unwrap();
+        git.envs(sets.iter().filter_map(|set| set.split_once('=')));
+        git.args(args).current_dir(self.at()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut git = git.spawn().unwrap();
+        // One that reads nothing can have ended by now.
+        drop(git.stdin.take().map(|mut stdin| stdin.write_all(input.unwrap_or_default().as_bytes())));
+        let end = git.wait_with_output().unwrap();
         End { status: end.status.code(), out: end.stdout, words: String::from_utf8_lossy(&end.stderr).into_owned() }
     }
 
@@ -963,7 +983,7 @@ impl World {
     pub fn git(&self, args: &str) -> String {
         let args: Vec<&str> = args.split(' ').collect();
         let (folder, state) = (self.main(), self.state());
-        let end = state.real_git(&[&["-C", &folder], &args[..]].concat());
+        let end = state.real_git(&[], &[&["-C", &folder], &args[..]].concat(), None);
         assert!(end.status == Some(0), "git {args:?}: {}", end.words);
         String::from_utf8(end.out).unwrap().trim_end().to_owned()
     }
@@ -1015,7 +1035,7 @@ impl World {
         self.state().after_each_call = Some(Box::new(happens));
     }
 
-    /// From now on each command of git, gh or herdr, given with its words, gives no answer if that says so.
+    /// From now on each command of git, gh, herdr or lsof, given with its words, gives no answer if that says so.
     pub fn fails_when(&self, fails: impl FnMut(&str) -> bool + 'static) {
         self.state().fails = Some(Box::new(fails));
     }

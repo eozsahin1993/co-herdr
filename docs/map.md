@@ -54,6 +54,7 @@ most: sessions of an older and of a newer Heel use them at the same time, during
 | `state/may-merge/<commit>` | the yes for a merge, good for ten minutes | `may-merge.sh` | `guard.sh` |
 | `heel-sweep` in the repo's git folder, a link that leads nowhere | which loop does the hourly cleanup, and for which session | `sweep-loop.sh` | the same |
 | `state/<project>.sweep.log` | what was cleaned up without anybody looking | `sweep-loop.sh`, and `cleanup.sh` once the lead's turn is over | you, and the coordinator |
+| `state/temp-folders.json` | topics that are gone, and whose sessions' temporary folders aren't all deleted yet | `sweep.sh` | the same |
 | `state/limits.json` | the plan limits, as `shared/limits.rs` has them | `status-line.sh` of every session | the usage, herdr's bar |
 | `settings.md`, `projects/<repo>.md` in `~/.config/heel/` | your settings and rules | only the program | only the program: a script asks `settings.sh` |
 

@@ -4,12 +4,13 @@
 mod beside;
 pub mod git;
 mod goes;
+mod temp;
 mod verdicts;
 
 use super::logic::{
-    call, find, is_free, status_without, turn_of, Call, How, Judged, Lost, More, Reason, There, Tree, Unknown, Use, Verdict,
+    call, find, is_free, status_without, turn_of, Call, How, Judged, Lost, More, Only, Reason, There, Tree, Unknown, Use, Verdict,
 };
-use super::logic::{Did, Did::Removed};
+use super::logic::{Cleared, Did, Did::Removed, Stays, Strange};
 use super::view;
 use crate::shared::agent::Agent;
 use crate::shared::turn::since;
@@ -88,7 +89,13 @@ fn what_is_open_decides() {
     ] {
         assert_eq!(keep.verdict(), Verdict::Keep, "{keep:?}");
     }
-    for ask in [Reason::MoreOnGitHub, Reason::NotMerged, but(More::Unknown(Unknown::Asked("no answer".into())))] {
+    let only = Only { repo: "/tmp/copy".into(), what: "?? new".into(), state: "1".into() };
+    for ask in [
+        Reason::MoreOnGitHub,
+        Reason::NotMerged,
+        but(More::Unknown(Unknown::Asked("no answer".into()))),
+        but(More::Only(vec![only])),
+    ] {
         assert_eq!(ask.verdict(), Verdict::Ask, "{ask:?}");
     }
     for read in [More::Branch("feat/y".into()), More::Linked(8, "feat/y".into()), More::Left("it was cut off".into())] {
@@ -215,6 +222,7 @@ fn it_says_all_that_would_be_lost() {
         files: many("?? f", 21),
         ignored,
         commits: vec!["abc one\u{1b}[31m".into()],
+        only: vec![Only { repo: "/tmp/copy".into(), what: "?? new\u{1b}[31m".into(), state: "1".into() }],
         pull: Some(7),
         hold: true,
         talks: vec!["the user wrote to it".into()],
@@ -225,6 +233,8 @@ fn it_says_all_that_would_be_lost() {
     assert_eq!(lines[22..24], ["files and folders that git ignores, 42:", "  i1"]);
     assert!(!said.contains("f21") && !said.contains("i41") && !said.contains("built/") && !said.contains('\u{1b}'));
     let end = [
+        "commits and changed files that are only in the temporary folders of its sessions, 1:",
+        "  /tmp/copy: ?? new[31m",
         "pull request #7: GitHub closes it, as its branch goes",
         "it's on hold: the user is talking with its lead, or wants it kept",
         "the user wrote to it",
@@ -235,17 +245,61 @@ fn it_says_all_that_would_be_lost() {
 }
 
 #[test]
+fn it_says_what_became_of_the_temporary_folders() {
+    let sizes = [
+        (0, "0 kB"),
+        (1_499, "1 kB"),
+        (999_499, "999 kB"),
+        (999_500, "1 MB"),
+        (640_400_000, "640 MB"),
+        (999_500_000, "1.0 GB"),
+        (3_249_000_000, "3.2 GB"),
+        (110_000_000_000, "110.0 GB"),
+    ];
+    for (bytes, size) in sizes {
+        assert_eq!(
+            view::freed("feat-x", bytes, true),
+            format!("feat-x: the temporary folders of its sessions are deleted, which freed {size}")
+        );
+    }
+    let only = |n: u32| Only { repo: "/tmp/copy".into(), what: format!("?? f{n}\u{1b}"), state: "1".into() };
+    let stays = [Stays::Runs, Stays::Open, Stays::Only((1..=12).map(only).collect()), Stays::Unsure("no\u{1b} answer".into())];
+    let stays = Vec::from(stays.map(|why| ("/tmp/a\u{1b}".to_owned(), why)));
+    assert_eq!(
+        view::stay("feat-x", &Cleared { freed: None, stays }),
+        [
+            "feat-x: /tmp/a stays: its session still runs".to_owned(),
+            "feat-x: /tmp/a stays: a process uses it".to_owned(),
+            "feat-x: /tmp/a stays: this is only in a temporary folder of its sessions: /tmp/copy: ?? f1, and 11 more".to_owned(),
+            "feat-x: /tmp/a stays: no answer".to_owned(),
+        ]
+    );
+    let strange = Removed {
+        here: false,
+        there: There::Not,
+        own: vec![],
+        talks: vec![],
+        strange: vec![("/tmp/a".into(), Strange::Unknown), ("/tmp/b".into(), Strange::Elsewhere)],
+    };
+    let why = "stays: a session had it that began there, and no agent of Heel's is known to have had that one";
+    assert_eq!(
+        view::did(&tree("w1", "feat-x"), &strange, "main"),
+        format!("w1 feat-x: removed\nw1 feat-x: /tmp/a {why}\nw1 feat-x: /tmp/b doesn't go with it: its session began elsewhere")
+    );
+}
+
+#[test]
 fn it_says_what_became_of_it() {
     let said = |did: Did| view::did(&tree("w1", "feat-x"), &did, "main");
     let own: Vec<String> = (1..=12).map(|n| format!("n{n}")).collect();
     assert_eq!(
-        said(Removed { here: true, there: There::Newer, own, talks: vec![] }),
+        said(Removed { here: true, there: There::Newer, own, talks: vec![], strange: vec![] }),
         "w1 feat-x: removed, local branch deleted, remote branch kept: it got new commits meanwhile, ignored files that only it had: \
          n1, n2, n3, n4, n5, n6, n7, n8, n9, n10 and 2 more"
     );
     let talks = |talks: &[&str]| {
         let talks = talks.iter().map(|line| line.to_string()).collect();
-        said(Removed { here: false, there: There::Not, own: vec![], talks })
+        said(Removed { here: false, there: There::Not, own: vec![], talks, strange: vec![] })
     };
     assert_eq!(talks(&[]), "w1 feat-x: removed");
     assert_eq!(

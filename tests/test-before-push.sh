@@ -176,8 +176,9 @@ the_remote_can_have_any_name() {
 # A busy machine holds no push up. But what has failed by then has failed.
 what_takes_too_long_is_left_to_ci_and_named() {
   local pid
-  made_up; a_test apple "echo \$\$ >'$T/runs'; sleep 60"; a_test plum "sleep 0"; save "a slow one"
+  made_up; a_test apple "echo \$\$ >'$T/runs'; mktemp -d \"\$TMPDIR/left.XXXXXX\" >'$T/made-there'; sleep 60"; a_test plum "sleep 0"; save "a slow one"
   export HEEL_LIMIT=6; passes git push origin feat/x; there feat/x "$(git rev-parse HEAD)"
+  [[ -s $T/made-there && ! -e $(<"$T/made-there") ]] || fail "a folder of a test that was ended is left" "$(<"$T/made-there")"
   has "note  not finished in the time, and left to GitHub: apple:works"; has "1 of the 2 checks that go with the change"
   read -r pid <"$T/runs"; ! kill -0 "$pid" 2>/dev/null || fail "the check goes on"
   lacks "already"; passes tests/before-push.sh; lacks "already"   # so it's still not taken for passed

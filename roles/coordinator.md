@@ -98,7 +98,8 @@ one fresh subagent. Have it begin with the heel-review skill's `review.sh check 
 prints the pull request, its checks and the diff, and return what's off in under ten lines,
 with the verdict that the script asks for. The user's report says `reviewing` meanwhile, and
 the verdict is kept with that commit: without an `ok` for it, `may-merge.sh` says no. So
-after a new commit, check again.
+after a new commit, check again. If it makes a copy of the repo to try something, that goes
+with its build folder before it answers: `rm -rf` and the copy's full path, written out.
 
 - CI passed on the branch's last commit. If `gh pr checks` can't read it with the
   user's token, `gh run list --branch <branch>` can.
@@ -196,7 +197,8 @@ compaction, rebuild the state:
 ## Cleaning up
 
 A topic's worktree stays while any of its tabs works or waits on the user, or its
-pull request is open. Once all is merged, remove it without asking. The
+pull request is open. Once all is merged, remove it without asking: the
+temporary folders of its sessions go with it. The
 heel-cleanup skill says how: `sweep-loop.sh` at each start, restart and compaction,
 which then sweeps hourly, and `sweep.sh` yourself then and after each merge.
 
