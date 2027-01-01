@@ -438,8 +438,8 @@ fn no_setting_is_read_with_the_program_from_before() {
     }
     // Until January 2027 the settings had a link of their own to it. Those go, also one that was never finished.
     let bin = format!("{clone}/dashboard/bin");
-    links(format!("heel-{}", c.key_of(clone)), &format!("{bin}/settings-0123456789ab"));
-    links("x", &format!("{bin}/settings-0123456789ab.99"));
+    links(format!("heel-{}", c.key_of(clone)), format!("{bin}/settings-0123456789ab"));
+    links("x", format!("{bin}/settings-0123456789ab.99"));
     c.passes([&format!("{clone}/dashboard/fetch.sh")]);
     is_fetched(&c, clone);
 }
