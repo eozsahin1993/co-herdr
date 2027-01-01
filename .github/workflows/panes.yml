@@ -141,9 +141,10 @@ jobs:
             --notes "Heel's program, for the checkouts that have these sources. install.sh gets it by itself." \
             heel-* SHA256SUMS
 
-  # For whoever has no checkout yet to take the key from: the file `key` of the release panes-newest. Not if main has other sources
-  # by now, as its own run says that: this one may be late. One after the other, and of those that wait only the last. The program is
-  # out by then, so this fails without a red run: the file only says an older one until the next time.
+  # For whoever has no checkout yet to take the key from: the file `key` of the release panes-newest. It's that of main as it is now,
+  # and not of the commit of this run: that may be late, and of those that wait here GitHub keeps only one, whichever came last. Not
+  # before its program is out: then its own run says it. The program of this one is out already, so this fails without a red run: the
+  # file only says an older one until the next time.
   newest:
     needs: publish
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -163,13 +164,13 @@ jobs:
           persist-credentials: false
       - shell: bash  # with pipefail
         run: |
-          key() { (source "$1/dashboard/binary.sh"; [[ -n $program_key ]] && echo "$program_key"); }
           git fetch --quiet --depth 1 origin main
           mkdir "$RUNNER_TEMP/main"
           git archive FETCH_HEAD dashboard agents | tar xf - -C "$RUNNER_TEMP/main"
-          key . >key
-          newest=$(key "$RUNNER_TEMP/main")
-          if [[ $newest != "$(cat key)" ]]; then echo "main has other sources by now"; exit 0; fi
+          source "$RUNNER_TEMP/main/dashboard/binary.sh"
+          [[ -n $program_key ]]
+          if ! gh release view "panes-$program_key" >/dev/null 2>&1; then echo "main's program isn't out yet: $program_key"; exit 0; fi
+          echo "$program_key" >key
           gh release view panes-newest >/dev/null 2>&1 ||
             gh release create panes-newest --target "$GITHUB_SHA" --prerelease --title "Newest panes" \
               --notes "Which of the panes-… releases has the program of main: its key is in the file below."

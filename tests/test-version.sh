@@ -63,14 +63,23 @@ a_first_install_doesnt_wait_for_mains_program() {
   heel_repo; release v0.1.0; merged one; export HEEL_FETCH_PAUSE=0
   git -C "$clone" pull -q
   exits 1 "$clone/install.sh" --main; has "isn't published yet"; equals "$(branch)" main
-  git -C "$clone" commit -q --allow-empty -m mine
-  exits 1 "$clone/install.sh"; equals "$(branch)" main; [[ ! -e $HOME/.local/bin/heel ]] || fail "it installed something"
-  git -C "$clone" reset -q --hard origin/main
+  # Only where nothing of the user's is in the clone, and only if waiting is all that would help.
+  stays() { exits 1 "$clone/install.sh"; equals "$(branch)" "$1"; lacks "version  "; [[ ! -e $HOME/.local/bin/heel ]] || fail "it installed something"; }
+  git -C "$clone" commit -q --allow-empty -m mine; stays main; git -C "$clone" reset -q --hard origin/main
+  echo "# mine" >>"$clone/get.sh"; stays main; equals "$(tail -n 1 "$clone/get.sh")" "# mine"; git -C "$clone" checkout -q get.sh
+  git -C "$clone" checkout -q -b mine; stays mine; git -C "$clone" checkout -q main
+  mv "$FAKE/latest" "$T/latest"; stays main; mv "$T/latest" "$FAKE/latest"; touch "$FAKE/offline"; stays main; rm "$FAKE/offline"
+  HEEL_PANES_URL="http://127.0.0.1:1" stays main
   passes "$clone/install.sh"; has "version  v0.1.0, the latest release (to go to main instead: heel update --main)"
   at "Heel 0.1.0"; equals "$(readlink "$HOME/.local/bin/heel")" "$clone/bin/heel"
   # One that is in use from another home stays.
   git -C "$clone" checkout -q main; new_home "$T/another home"
   exits 1 "$clone/install.sh"; equals "$(branch)" main
+  # A machine that never gets a ready-made one has nothing to wait for on main.
+  git clone -q "$source_repo" "$T/second"; new_home "$T/home2"; mkdir "$T/plan9"
+  printf '#!/bin/sh\necho Plan9\n' >"$T/plan9/uname"; chmod +x "$T/plan9/uname"
+  PATH="$T/plan9:$PATH" exits 1 "$T/second/install.sh"; has "version  v0.1.0, the latest release"; has "https://rustup.rs"
+  equals "$(git -C "$T/second" describe --tags --exact-match)" v0.1.0
 }
 
 # A clone can be in use from a home that this one knows nothing of, as when someone tries Heel in a
@@ -90,6 +99,9 @@ a_clone_in_use_from_another_home_is_not_moved() {
   # Also once somebody has cleared what git ignores there, and something else than an install got the program again.
   rm -r "$clone/dashboard/bin"; passes "$clone/dashboard/fetch.sh"; new_home "$T/home1"
   passes "$clone/install.sh"; has "was installed from before, so it stays on main"; equals "$(branch)" main
+  # And if one from the home that uses it couldn't get the program then.
+  new_home "$T/another home"; rm -r "$clone/dashboard/bin"; HEEL_PANES_URL="file://$T/none" HEEL_FETCH_PAUSE=0 exits 1 "$clone/install.sh"
+  new_home "$T/home4"; passes "$clone/install.sh"; has "was installed from before, so it stays on main"; equals "$(branch)" main
   # Not from an install that couldn't get the program, as without a network: that has installed nothing.
   git clone -q "$source_repo" "$T/second"; new_home "$T/home2"
   HEEL_PANES_URL="file://$T/none" exits 1 "$T/second/install.sh" --main; has "nothing was installed"

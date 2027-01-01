@@ -32,6 +32,26 @@ fn the_first_install_goes_to_the_latest_release() {
     assert!(!at(&w, "clone/dashboard/bin/unused").exists() && !at(&w, ".local/bin/heel").exists());
 }
 
+/// Its `heel uninstall` would take that for a file of the user's, and keep the clone.
+#[test]
+fn the_program_of_the_version_before_goes_with_it() {
+    for (its, stays) in [("heel-panes-0123456789ab\n", false), ("heel-0123456789ab\n", true), ("heel-ba9876543210\n", false)] {
+        let w = fresh();
+        w.says("latest", "v0.5.0");
+        w.says("clone-program", its);
+        for name in ["heel-0123456789ab", "heel-panes-0123456789ab", "heel-mine", "other"] {
+            w.write(&format!("clone/dashboard/bin/{name}"), "");
+        }
+        assert_eq!(heel(&w, &[]).0, Ok(Last::GoesOn));
+        assert_eq!(at(&w, "clone/dashboard/bin/heel-0123456789ab").exists(), stays, "{its}");
+        assert!(["heel-panes-0123456789ab", "heel-mine", "other"].iter().all(|name| at(
+            &w,
+            &format!("clone/dashboard/bin/{name}")
+        )
+        .exists()));
+    }
+}
+
 /// What is so then, the words, and the first line that it says.
 type Case<'a> = (&'a dyn Fn(&World), &'a [&'a str], &'a str);
 
@@ -114,8 +134,9 @@ fn one_from_before_goes_to_0_4_0_first() {
 
 #[test]
 fn one_from_before_that_cant_go_there_says_how() {
-    let cases: [(&str, &str, &str); 3] = [
+    let cases: [(&str, &str, &str); 4] = [
         ("clone-is-copy", "", "Get Heel with git clone, and run install.sh in that one"),
+        ("clone-on-nothing", "", "Give them one first: git -C ~/clone branch <name>. Then run install.sh again"),
         ("clone-changes", " M x\n", "so run: git -C ~/clone checkout v0.4.0 && ~/clone/install.sh && heel update --main"),
         ("offline", "", "so run: git -C ~/clone checkout v0.4.0 && ~/clone/install.sh && heel update --main"),
     ];

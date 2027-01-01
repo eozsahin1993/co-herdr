@@ -53,19 +53,28 @@ goes_on_with() {
   echo "version  $1$2"
   exec "$here/install.sh"
 }
+# is_kept: whether what is checked out is on a branch or has a tag, so that nothing of it is lost once something else is.
+is_kept() { [[ -n $(git -C "$here" for-each-ref --count=1 --contains HEAD 2>/dev/null) ]]; }
 without_program() {
-  local tag latest="heel update"
+  local tag latest="heel update" only="missing  0.4.0: only that one can bring over an install from before it"
   # shellcheck source=/dev/null  # bin/version.sh, whose own look for a program would seem to be about this one
   source "$here/bin/version.sh"
   # shellcheck source=bin/installed.sh
   source "$here/bin/installed.sh"
   if from_before; then
     # Its old command may be gone with the version that the clone is at now, so it doesn't wait for a program.
+    if ! is_clone "$here"; then
+      echo "$only, and $here is no clone that could go there. Get Heel with git clone, and run install.sh in that one" >&2
+      return
+    elif ! is_kept; then
+      echo "$only, and $here has commits that are on no branch. Give them one first: git -C $here branch <name>. Then run install.sh again" >&2
+      return
+    fi
     [[ $(branch_of "$here") != main ]] || latest+=" --main"
-    if is_clone "$here" && ! has_changes "$here" && to_release "$here" v0.4.0; then
+    if ! has_changes "$here" && to_release "$here" v0.4.0; then
       goes_on_with v0.4.0 " for now, as only that one can bring over an install from before it. For the latest: end the coordinators and general sessions that are open with /exit once their leads are done, bring them back with heel resume, then run: $latest"
     fi
-    echo "missing  0.4.0: only that one can bring over an install from before it, so run: git -C $here checkout v0.4.0 && $here/install.sh && $latest" >&2
+    echo "$only, so run: git -C $here checkout v0.4.0 && $here/install.sh && $latest" >&2
   elif [[ $1 == [34] && $2 == 0 ]] && is_fresh && tag=$(latest_release) && [[ -n $tag ]] && to_release "$here" "$tag"; then
     goes_on_with "$tag" ", the latest release (to go to main instead: heel update --main)"
   fi
@@ -73,8 +82,10 @@ without_program() {
 
 if [[ ! -x $program ]]; then
   # Each install leaves this folder in its clone, and the first one from a clone moves that to the latest release. So where nobody has
-  # installed yet, a note in there says so.
-  [[ -d $program_dir/bin ]] || { mkdir "$program_dir/bin" && : >"$program_dir/bin/unused"; } 2>/dev/null || true
+  # installed yet, a note in there says so. With the command there, someone has: then only the folder was cleared.
+  if [[ ! -d $program_dir/bin && ! -L $HOME/.local/bin/heel ]]; then
+    { mkdir "$program_dir/bin" && : >"$program_dir/bin/unused"; } 2>/dev/null || true
+  fi
   status=0; HEEL_RAN="$here/install.sh${*:+ $*}" "$here/dashboard/fetch.sh" || status=$?
   if [[ $status -ne 0 ]]; then
     [[ " $* " == *" --dry-run "* ]] || without_program "$status" $#

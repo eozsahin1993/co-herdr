@@ -344,6 +344,11 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             (script, ["--facts"]) if script.ends_with("skills/heel-watch/waiting.sh") => Some(Said::text(&state.waiting())),
             // Which queued topics could start after a change of the settings.
             ("bash", [script, "--next"]) if script.ends_with("skills/heel-kickoff/queue.sh") => Some(Said::nothing()),
+            // `clone-program`: what the program of the version that Heel's clone is at is called.
+            ("bash", ["-c", _, names]) if names.ends_with("clone/dashboard/binary.sh") => {
+                let its = state.files.text("clone-program").unwrap_or("heel-panes-0123456789ab\n".to_owned());
+                Some(Said::text(&names.replace("binary.sh", &format!("bin/{its}"))))
+            }
             (script, []) if script.ends_with("skills/heel-review/hook.sh") => Some(Said::text(&state.review_hook)),
             _ => None,
         };
@@ -639,7 +644,8 @@ impl State {
 
     /// What git says of Heel's own clone, once a test has made the folder `clone`. It's on the branch in `clone-on`, with the tags in
     /// `clone-tags`, the changes in `clone-changes` and so many commits of its own as in `clone-ahead`. Without `clone-on` it's on none, and
-    /// with `clone-is-copy` it's no clone. It gets each release, but not with `offline`.
+    /// with `clone-is-copy` it's no clone. With `clone-on-nothing`, no branch has its commits. It gets each release, but not with
+    /// `offline`.
     fn heels_clone(&mut self, args: &[&str]) -> Option<Said> {
         let clone = format!("{}/clone", self.root);
         let args = args.strip_prefix(&["--no-optional-locks"]).unwrap_or(args);
@@ -654,6 +660,9 @@ impl State {
             ["tag", ..] => says("clone-tags"),
             ["describe", ..] => Some(Said::fails(128, "fatal: No names found")),
             ["status", "--porcelain", "--untracked-files=no"] => says("clone-changes"),
+            ["for-each-ref", "--count=1", "--contains", "HEAD"] => {
+                Some(Said::text(if self.files.has("clone-on-nothing") { "" } else { "abc1234 commit refs/heads/main\n" }))
+            }
             ["rev-list", "--count", "origin/main..HEAD"] => {
                 Some(Said::text(&self.files.text("clone-ahead").unwrap_or("0\n".to_owned())))
             }

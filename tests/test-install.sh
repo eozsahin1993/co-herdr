@@ -523,15 +523,16 @@ their_own_script_can_run_before_the_install_or_after_it() {
 # --- From before 0.4.0 ---
 
 # had_before <folder in ~/.claude>: a home as an install from before 0.4.0 left it, from a clone in $clone, and this checkout is
-# checked out there now. Its v0.4.0 is a stand-in, which says that it ran.
+# checked out there now. Its v0.4.0 is a stand-in, which says that it ran, and whose program has the name that it had then.
 had_before() {
   local command=coh; [[ $1 != herdr-coord ]] || command=coordinator
   clone="$T/heel"
   copy "$T/origin"
   (cd "$T/origin" && git init -q && git symbolic-ref HEAD refs/heads/main \
-    && mkdir "$T/new" && mv install.sh "$T/new/" && printf '#!/bin/bash\necho "0.4.0 was here: $*"\n' >install.sh && chmod +x install.sh \
+    && mkdir "$T/new" && mv install.sh dashboard/binary.sh "$T/new/" && printf '#!/bin/bash\necho "0.4.0 was here: $*"\n' >install.sh && chmod +x install.sh \
+    && echo "program=dashboard/bin/heel-panes-0123456789ab" >dashboard/binary.sh \
     && git add -A && git commit -qm "Heel 0.4.0" && git tag v0.4.0 \
-    && mv "$T/new/install.sh" . && git commit -qam "Heel 0.5.0" && git tag v0.5.0)
+    && mv "$T/new/install.sh" . && mv "$T/new/binary.sh" dashboard/ && git commit -qam "Heel 0.5.0" && git tag v0.5.0)
   git clone -q "$T/origin" "$clone"; git -C "$clone" -c advice.detachedHead=false checkout -q v0.5.0; git -C "$clone" tag -d v0.4.0 >/dev/null
   herdrs_skill; mkdir -p "$HOME/.claude/$1/projects" "$HOME/.local/bin"
   ln -s "$clone/roles/coordinator.md" "$HOME/.claude/$1/coordinator.md"; ln -s "$clone/bin/$command" "$HOME/.local/bin/$command"
@@ -550,6 +551,8 @@ an_install_from_before_0_4_0_goes_there_first() {
     passes "$clone/install.sh"
     has "version  v0.4.0 for now"; has "then run: heel update"; lacks "--main"; has "0.4.0 was here: "
     equals "$(at)" v0.4.0; equals "$(snapshot)" "$before"
+    # Its `heel uninstall` would take another version's program for a file of the user's.
+    equals "$(in_bin "$clone" | tr ' ' '\n' | grep '^heel-')" ""
   done
 }
 
@@ -567,6 +570,17 @@ from_before_0_4_0_it_needs_no_program() {
   git -C "$clone" checkout -q --detach v0.5.0; echo "# mine" >>"$clone/get.sh"
   exits 1 "$clone/install.sh"; has "missing  0.4.0"; has "git -C $clone checkout v0.4.0 && $clone/install.sh && heel update"; has "nothing was installed"
   equals "$(at)" v0.5.0; equals "$(snapshot)" "$before"
+  git -C "$clone" checkout -q get.sh; on_no_branch
+  mkdir "$T/other"; git -C "$T/other" init -q; copy "$T/other/heel"
+  exits 1 "$T/other/heel/install.sh"; has "missing  0.4.0"; has "Get Heel with git clone"; lacks "checkout v0.4.0"; equals "$(snapshot)" "$before"
+}
+# on_no_branch: a commit of the user's that would only be in the reflog once the clone is at 0.4.0.
+on_no_branch() {
+  local mine before; before=$(snapshot)
+  git -C "$clone" checkout -q --detach v0.5.0; commit "$clone" mine; mine=$(git -C "$clone" rev-parse HEAD)
+  exits 1 "$clone/install.sh"; has "missing  0.4.0"; has "has commits that are on no branch. Give them one first: git -C $clone branch <name>"
+  equals "$(git -C "$clone" rev-parse HEAD)" "$mine"; equals "$(snapshot)" "$before"
+  git -C "$clone" branch mine; passes "$clone/install.sh"; has "0.4.0 was here: "; equals "$(at)" v0.4.0; equals "$(git -C "$clone" rev-parse mine)" "$mine"
 }
 
 # Shortly before 0.4.0 main had the settings where they are now, and the old command.
@@ -602,6 +616,7 @@ where_that_cant_be_it_says_what_to_do() {
   equals "$(at)" v0.5.0; equals "$(snapshot)" "$before"
   git -C "$clone" checkout -q get.sh; mv "$T/origin" "$T/offline"
   exits 1 "$clone/install.sh"; has "missing  0.4.0"; equals "$(at)" v0.5.0; equals "$(snapshot)" "$before"
+  mv "$T/offline" "$T/origin"; on_no_branch
 }
 
 # --- Settings files of an older Heel ---

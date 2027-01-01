@@ -60,6 +60,13 @@ pub fn no_clone_for_first(here: &str) -> String {
     )
 }
 
+pub fn on_no_branch(here: &str) -> String {
+    format!(
+        "missing  0.4.0: only that one can bring over an install from before it, and {here} has commits that are on no branch. Give them \
+         one first: git -C {here} branch <name>. Then run install.sh again"
+    )
+}
+
 pub fn would_go_to_first(then: &str) -> String {
     format!("would check out v0.4.0 first: only that one can bring over an install from before it. Then, for the latest: {then}")
 }

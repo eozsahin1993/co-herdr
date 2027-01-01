@@ -153,6 +153,9 @@ impl Install<'_> {
         if !data::is_clone(self.here) {
             return Err(Stop(view::no_clone_for_first(self.here), 1));
         }
+        if !data::is_kept(self.here) {
+            return Err(Stop(view::on_no_branch(self.here), 1));
+        }
         let then = view::update(data::is_on_main(self.here));
         if self.dry {
             self.says(&view::would_go_to_first(&then));

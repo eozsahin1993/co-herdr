@@ -65,6 +65,11 @@ pub fn has_own_work(here: &str) -> bool {
     has_changes(here) || !ahead().is_ok_and(|count| count.trim() == "0")
 }
 
+/// Whether what is checked out is on a branch or has a tag, so that nothing of it is lost once something else is. In doubt it isn't.
+pub fn is_kept(here: &str) -> bool {
+    git::At(here).run(&["for-each-ref", "--count=1", "--contains", "HEAD"]).is_ok_and(|kept| !kept.is_empty())
+}
+
 /// Whether this clone was ever installed from. Each install leaves dashboard/bin/ there, which git ignores. But that is there before
 /// the first one too, as install.sh gets the program into it: then it also leaves a note, `unused`.
 pub fn was_used(here: &str) -> bool {
@@ -79,9 +84,22 @@ pub fn uses(here: &str) {
     let _ = fs::remove_file(bin.join("unused"));
 }
 
-/// Checks that release out. Its own install.sh and `heel uninstall` can be from before that note, so it doesn't stay.
+/// Checks that release out. Its own install.sh and `heel uninstall` can be from before that note, and before a program was called as this
+/// one is. So neither stays, unless that release runs the same program: what they don't know would count as the user's.
 pub fn goes_to(here: &str, tag: &str) -> ask::Result<()> {
-    git::At(here).goes_to_tag(tag).inspect(|()| uses(here))
+    git::At(here).goes_to_tag(tag)?;
+    uses(here);
+    let names = format!("{here}/dashboard/binary.sh");
+    if let Ok(its) = ask::run("bash", &["-c", "source \"$0\" && echo \"$program\"", &names]) {
+        let its = its.trim_end().rsplit('/').next().unwrap_or_default().to_owned();
+        let is_ours = |name: &str| {
+            let key = name.strip_prefix("heel-").unwrap_or_default();
+            key.len() == 12 && key.bytes().all(|one| one.is_ascii_hexdigit())
+        };
+        let programs = all_in(&Path::new(here).join("dashboard/bin")).into_iter().filter(|file| is_ours(&name_of(file)));
+        programs.filter(|file| name_of(file) != its).for_each(|file| drop(fs::remove_file(file)));
+    }
+    Ok(())
 }
 
 /// The skills that it has.
