@@ -1,4 +1,4 @@
-//! `heel layout`, which runs dashboard/open.sh, with the real git and real processes. What it does with which panes is checked in
+//! `heel layout`, also by its old path, dashboard/open.sh, with the real git and real processes. What it does with which panes is checked in
 //! src/layout/tests/.
 
 use crate::home::{Home, Said};
