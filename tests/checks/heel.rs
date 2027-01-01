@@ -8,6 +8,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
+/// What is on every computer, or belongs to what runs there.
+const SYSTEMS: &str = "bash sh env echo cat cp mv rm mkdir rmdir chmod ln ls find head tail sed awk grep egrep tr cut sort uniq paste \
+    wc date sleep touch mktemp pwd dirname basename readlink tar gzip gunzip unzip shasum sha256sum cmp diff cksum id uname kill tee \
+    xargs printf expr seq stat ps df nohup perl setsid python3 python ldd getconf stty sysctl xcrun xcode-select";
+
 /// The program of this checkout. After a change of its sources it's built first.
 pub fn program() -> &'static str {
     static PROGRAM: OnceLock<String> = OnceLock::new();
@@ -159,6 +164,22 @@ impl Check {
     /// To stand before a command: those come first then.
     pub fn with_bin(&self) -> String {
         format!("PATH={}:{}", self.at("bin"), self.var("PATH"))
+    }
+
+    /// From here on, besides the made-up ones, there are only the system's own commands and these: as links in a folder of the check. So
+    /// nothing that runs can come upon what is installed on this computer, above all its Heel.
+    pub fn has_only(&self, tools: &[&str]) {
+        let path = self.var("PATH");
+        let fakes = root().join("tests/fakes");
+        let folder = self.t.join("tools");
+        fs::create_dir(&folder).expect("can't make the folder");
+        for name in SYSTEMS.split_whitespace().chain(tools.iter().copied()) {
+            let mut all = std::env::split_paths(&path).filter(|folder| *folder != fakes).map(|folder| folder.join(name));
+            if let Some(file) = all.find(|file| file.is_file()) {
+                std::os::unix::fs::symlink(file, folder.join(name)).expect("can't link it");
+            }
+        }
+        self.set("PATH", format!("{}:{}", fakes.display(), folder.display()));
     }
 
     /// Where the real command of that name is, past the made-up ones.
