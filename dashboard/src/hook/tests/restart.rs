@@ -115,6 +115,12 @@ fn one_that_had_handed_over_goes_on_if_it_had_more_to_do() {
     its.hands_over();
     its.stops(json!({}));
     stays(&its);
+    // Nothing waits any more for the job that it left running.
+    its.prompt(ORDER);
+    its.hands_over();
+    its.stops(json!({"background_tasks": job()}));
+    stays(&its);
+    its.ended(How::Done);
     its.prompt(ITSELF);
     wakes(&its);
     its.prompt(ITSELF);
@@ -215,7 +221,7 @@ fn herdr_is_told_how_to_start_it_again() {
         "herdr pane report-agent-session w1:p1 --source turns --agent claude --agent-session-id abc-1 -- claude --resume abc-1";
     assert_eq!(its.w.calls().last().unwrap(), &format!("{words} --model opus"));
     its.w.without("socket-says");
-    // A coordinator has no file, and is told of by its name: only if the command `heel` is this one, and tests/test-restart.sh has one.
+    // A coordinator has no file, and is told of by its name: only if the command `heel` is this one, and dashboard/tests/real/restart.rs has one.
     let mut hook = its.hook(&json!({"hook_event_name": "Stop", "session_id": "abc-1"}));
     (hook.file, hook.start) = (None, ["heel-no-such-command", "resume", "app-coord"].map(str::to_owned).to_vec());
     assert_eq!(hook.then(false), Then::Nothing);

@@ -1,4 +1,4 @@
-//! answer.sh in a made-up world. tests/test-answer.sh calls the script.
+//! answer.sh in a made-up world. With the real hook it's in dashboard/tests/real/tell_agent.rs.
 
 use super::answers;
 use super::logic::No;

@@ -21,7 +21,7 @@ pub mod logic;
 pub mod view;
 
 use crate::agents::claude_starts::resumes;
-use crate::agents::claude_talks::{is_open_elsewhere, Process, Talk};
+use crate::agents::claude_talks::{Process, Talk};
 use crate::agents::{self, Agent, COORDINATORS};
 use crate::ask::beside::side_by_side;
 use crate::ask::prompt::{self, Ended};
@@ -31,10 +31,10 @@ use crate::shared::prompt::Empty;
 use crate::start::Stop;
 use crate::time::now;
 use crate::{coordinator, layout, order, print};
-use data::moves::{has_it, is_about_to, Move};
+use data::moves::{elsewhere, is_about_to, Move};
 use data::options::{has_role, options, role, Options, Settings};
 use data::{Front, Turn};
-use logic::{Call, Cant, No, Note, Resume, Session, Typed, Where, Wrong};
+use logic::{Call, Cant, Elsewhere, No, Note, Resume, Session, Typed, Where, Wrong};
 use std::fmt::Display;
 use std::process::exit;
 use std::sync::{Mutex, PoisonError};
@@ -305,11 +305,16 @@ fn its_resume(session: &Session, folder: &str, said: &mut Said) -> (Resume, bool
 fn back(who: &str, id: &str, said: &mut Said) -> Result<Last, Stop> {
     let talk = Talk::of(id).ok_or_else(|| logic::found_nothing(id, who))?;
     // A slow shell can run this long after herdr has typed it.
-    let isnt_open = || if stays_open(id) { Err(logic::is_open(who)) } else { Ok(()) };
+    let is_open = |open: &Elsewhere| view::line(who, &logic::is_open(who, open));
+    let isnt_open = || stays_open(id).map_or(Ok(()), |open| Err(is_open(&open)));
     isnt_open()?;
     let complete = complete(who, &talk, said)?;
     // That can take seconds, in which another one can have opened it.
     isnt_open()?;
+    // Two that couldn't see each other, as herdr didn't answer, both come here.
+    if !data::takes_talk(id) {
+        return Err(is_open(&Elsewhere::Somewhere).into());
+    }
     let Some(args) = complete else { return Ok(Last::Becomes(resumes(id))) };
     // Without its mark it only goes without what settle_in does.
     let _ = data::marks_back();
@@ -332,19 +337,23 @@ fn complete(who: &str, talk: &Talk, said: &mut Said) -> Result<Option<Vec<String
     Ok(its_options(&session, &folder, Some(talk), said).map(|options| options.args))
 }
 
-/// Whether another session has that conversation, and still does after a few seconds: one can be just ending, or only just writing down
-/// what it has. If herdr doesn't list its panes even then, or what a session has can't be read, it comes back, as nothing else may bring
-/// it. herdr can bring two panes back with the same one: while both are at it, only the one goes on whose pane has the first id, in the order of letters.
-fn stays_open(id: &str) -> bool {
+/// Where else that conversation is open, or about to be, if it still is after a few seconds: a session can be just ending, or only
+/// just writing down what it has. If herdr doesn't list its panes even then, or what a session has can't be read, it comes back, as
+/// nothing else may bring it. herdr can bring two panes back with the same one: while both are at it, only the one goes on whose pane has
+/// the first id, in the order of letters.
+fn stays_open(id: &str) -> Option<Elsewhere> {
     let (began, here) = (now(), herdr::pane().unwrap_or_default());
     loop {
-        let is_open = is_open_elsewhere(id, &here, None, |pane| has_it(pane, id, pane < here.as_str()));
-        if matches!(is_open, Ok(false)) || now() - began > 5.0 {
-            return is_open.unwrap_or(false);
+        let open = elsewhere(id, &here, None, |pane| pane < here.as_str());
+        if matches!(open, Ok(None)) || now() - began > 5.0 {
+            return open.unwrap_or(None);
         }
         pause(data::MOMENT);
     }
 }
+
+/// How long that may take. Its hook ends after 180 seconds, and then the coordinator wouldn't hear that it's back.
+const SETTLES: Duration = Duration::from_secs(110);
 
 /// For a Claude that came back like that, once: what belongs around it. It says then what the coordinator is to do next, where errors go,
 /// and ends with 2, as a hook does that wakes it.
@@ -353,15 +362,26 @@ fn settle_in(who: &str, process: &str, said: &mut Said) -> Last {
         return Last::Ends(0);
     }
     let session = Session { space: herdr::space().unwrap_or_default(), who: who.to_owned(), place: None };
-    if let Some(pane) = herdr::pane().filter(|_| !session.space.is_empty()) {
-        order::in_order(&session.space);
-        let learned = prompt::learn(&pane, &ask::folder().unwrap_or_default());
-        settle(&session, &pane, learned.empty.as_ref(), &mut Said::new(false));
-    }
+    let is_complete = herdr::pane().filter(|_| !session.space.is_empty()).is_none_or(|pane| {
+        ask::all_within(SETTLES, || {
+            order::in_order(&session.space);
+            let learned = prompt::learn(&pane, &ask::folder().unwrap_or_default());
+            settle(&session, &pane, learned.empty.as_ref(), &mut Said::new(false));
+            // One can take longer to start than the layout waits.
+            let is_soon = || {
+                pause(Duration::from_secs(1));
+                layout::is_complete(&session.space)
+            };
+            session.is_general() || layout::is_complete(&session.space) || (0..10).any(|_| is_soon())
+        })
+    });
     if session.is_general() {
         return Last::Ends(0);
     }
     said.note(view::RESTARTED.to_owned());
+    if !is_complete {
+        said.note(view::YOUR_DASHBOARD.to_owned());
+    }
     Last::Ends(2)
 }
 
@@ -473,10 +493,11 @@ impl One<'_> {
         }
         let typed_there = is_here && front.is_this();
         if !typed_there && process.is_none() && !front.is_prompt() {
-            return self.left(view::SOMETHING_ELSE, Left::InUse);
+            return self.left(view::something_else(who, &pane), Left::InUse);
         }
-        if !typed_there && process.is_none() && had.is_some_and(|had| is_about_to(&pane, &front, had)) {
-            return self.left(view::comes_up(who, &pane), Left::InUse);
+        let comes_up = || is_about_to(&pane, &front, had?);
+        if let Some(is_typed) = (!typed_there && process.is_none()).then(comes_up).flatten() {
+            return self.left(view::comes_up(who, &pane, is_typed), Left::InUse);
         }
         let Some(folder) = folder.and_then(|folder| coordinator::real(&folder)) else {
             return self.left(view::NO_FOLDER, Left::Needs);
@@ -491,10 +512,13 @@ impl One<'_> {
             return self.left(view::no_role(&role()), Left::Needs);
         }
         if let Some(talk) = &talk {
-            match is_open_elsewhere(&talk.id(), &pane, process, |other| has_it(other, &talk.id(), true)) {
-                Ok(false) => {}
-                Ok(true) => return self.left(logic::IS_OPEN, Left::Needs),
-                Err(failed) => return self.left(view::may_be_open(&failed), Left::InUse),
+            match elsewhere(&talk.id(), &pane, process, |_| true) {
+                Ok(None) => {}
+                Ok(Some(open)) => {
+                    let left = if matches!(open, Elsewhere::Soon(_)) { Left::InUse } else { Left::Needs };
+                    return self.left(logic::is_open(who, &open), left);
+                }
+                Err(failed) => return self.left(view::may_be_open(who, &failed), Left::InUse),
             }
             if talk.folder().as_ref() != Some(&folder) {
                 return self.left(view::another_folder(&folder), Left::Needs);
@@ -614,6 +638,7 @@ impl One<'_> {
             talk: its.talk.clone(),
             had: its.had,
             empty: learned.empty,
+            own: learned.own,
             new: None,
             args: options.args,
         };
@@ -641,7 +666,8 @@ impl One<'_> {
                     self.puts_away(&mut to);
                 }
                 // Then it can be there in a moment.
-                let left = if matches!(cant, Cant::ComesUp(_) | Cant::MayBeOpen(_)) { Left::InUse } else { Left::Needs };
+                let may_come = matches!(cant, Cant::ComesUp(_) | Cant::MayBeOpen(_) | Cant::IsOpen(Elsewhere::Soon(_)));
+                let left = if may_come { Left::InUse } else { Left::Needs };
                 return self.left(view::not_started(&cant, agent, who, its.process.is_some(), !with_talk), left);
             }
         };

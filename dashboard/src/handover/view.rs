@@ -4,7 +4,7 @@ use super::logic::{Fact, No, Wrong};
 use crate::shared::turn::State;
 use crate::watch_ci::view::{only_tried, short, tried};
 
-/// The same as at the top of handover.sh.
+/// The same as at the top of mod.rs.
 pub const USAGE: &str = "  handover.sh ready      the topic is done, and its pull request can have the final check
   handover.sh answered   it asked something, or for something without a pull request: the last message has it
   handover.sh stuck      it can't go on by itself

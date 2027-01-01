@@ -5,7 +5,9 @@ use crate::ask::lock;
 use crate::resume::come_back;
 use crate::resume::data::{takes_mark, Turn};
 use crate::resume::logic::Session;
+use crate::time::now;
 use std::os::unix::fs::symlink;
+use std::process::Command;
 
 /// As its plugin runs it. herdr says the pane with the focus then, which is the coordinator's here.
 #[track_caller]
@@ -45,6 +47,24 @@ fn only_a_clear_on_or_no_line_brings_it_back_by_itself() {
     w.settings("- Resume: on");
     has(&after_restart(&w), &["web-coord: back"]);
     assert!(has_ended(&w));
+}
+
+/// So what is set for all projects counts, or else that it comes back.
+#[test]
+fn a_line_for_it_without_a_value_is_as_if_it_werent_there() {
+    for (own, all, is_off) in [
+        ("- Resume:", "- Resume: off", true),
+        ("- Resume:\n- Resume: off", "", true),
+        ("- Resume:", "- Resume:", false),
+        ("- Resume: ", "", false),
+    ] {
+        let w = plain("idle");
+        w.settings(own);
+        w.write("heel/settings.md", &format!("{all}\n"));
+        let said = after_restart(&w);
+        assert_eq!(said == "web-coord: left as it is, as Resume is off in its settings", is_off, "{own}, {all}: {said}");
+        assert_eq!(has_ended(&w), !is_off, "{own}, {all}: {said}");
+    }
 }
 
 #[test]
@@ -171,13 +191,39 @@ fn what_runs_there_for_a_moment_is_waited_for() {
     chat(&w, "c1", &folder, &["web"]);
     // Typed, it doesn't wait.
     let said = leaves(&[]);
-    has(
-        &said,
-        &["web-coord: something else runs in its pane: left alone", "web-general: something else runs in its pane: left alone"],
-    );
+    has(&said, &["web-coord: something else runs in its pane p2, so", "web-general: something else runs in its pane g1, so"]);
     w.meanwhile(|files| files.change("panes", |panes| panes.iter_mut().for_each(|pane| pane["runs"] = json!(""))));
     let said = after_restart(&w);
     has(&said, &["web-general: started with a new conversation", "web-coord: back, with its conversation"]);
+    not_called(&w, &["notification show"]);
+}
+
+/// Where it may only be about to open in another pane, that shows in a moment: before anything is opened for it, or after that.
+#[test]
+fn what_may_open_elsewhere_is_waited_for() {
+    let looks = |files: &Files| has_called(files, "herdr pane read p2");
+    let w = ended();
+    another(&w, "another program");
+    w.meanwhile(move |files| {
+        if looks(files) > 0 {
+            files.remove("new-shell");
+        }
+    });
+    has(&after_restart(&w), &["web-coord: back, with its conversation"]);
+    not_called(&w, &["notification show"]);
+
+    let w = ended();
+    another(&w, "read");
+    w.says("start-errors", "{\"error\":{\"code\":\"agent_name_taken\"}}\n");
+    let mut before = None;
+    w.meanwhile(move |files| {
+        if has_called(files, "herdr agent start") > 0 {
+            let is_seen = looks(files) > *before.get_or_insert(looks(files));
+            files.put("screen-p2", if is_seen { "me@mac app % " } else { OURS });
+            files.remove("new-shell");
+        }
+    });
+    has(&after_restart(&w), &["web-coord: back, with its conversation"]);
     not_called(&w, &["notification show"]);
 }
 
@@ -368,6 +414,9 @@ fn one_that_cant_or_shouldnt_be_complete_becomes_the_plain_one() {
     assert_eq!(leaves(&["web-coord", "--back", "c9"]), gone);
 }
 
+const IS_OPEN: &str =
+    "heel: web-coord: its conversation is open in another session too: close that one first, then run heel resume web-coord again in a terminal";
+
 /// A slow shell runs it long after herdr has typed it. What another session says of its conversation can change within a few seconds.
 #[test]
 fn one_that_is_open_elsewhere_by_then_doesnt_come_back_twice() {
@@ -391,7 +440,7 @@ fn one_that_is_open_elsewhere_by_then_doesnt_come_back_twice() {
     for first in [HAS_C1, HALF] {
         let _w = with(first, HAS_C1);
         let said = leaves(&["web-coord", "--back", "c1"]);
-        assert_eq!(said, "heel: web-coord: its conversation is open in another session too: close that one first");
+        assert_eq!(said, IS_OPEN);
     }
     // One that was just ending, and one that can't be told even then: nothing else would bring it back.
     for (first, then) in [(HAS_C1, HAS_C2), (HALF, HALF)] {
@@ -403,7 +452,6 @@ fn one_that_is_open_elsewhere_by_then_doesnt_come_back_twice() {
 /// herdr says of both that they have it, before anything runs in either. Two on it would mix it up, but one has to come back.
 #[test]
 fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
-    const NO: &str = "heel: web-coord: its conversation is open in another session too: close that one first";
     let from = |here: &str, other: &str, what: &str| {
         let w = ended();
         another(&w, "read");
@@ -422,7 +470,8 @@ fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
                 becomes("web-coord", "c1");
                 assert_eq!(w.state().now, began, "{here} {what}: it has waited");
             } else {
-                assert_eq!(leaves(&["web-coord", "--back", "c1"]), NO, "{here} {what}");
+                let said = format!("heel: {}", is_open_in(other, what));
+                assert_eq!(leaves(&["web-coord", "--back", "c1"]), said, "{here} {what}");
             }
         }
     }
@@ -436,7 +485,7 @@ fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
             }
         });
         let said = leaves(&["web-coord", "--back", "c1"]);
-        assert!(said.ends_with(NO), "{resume}: {said}");
+        assert!(said.ends_with(&format!("heel: {}", is_open_in("p1", "ours runs"))), "{resume}: {said}");
     }
     // The first one ends without it, so the second one goes on.
     let w = from("p2", "p1", "read");
@@ -451,9 +500,49 @@ fn of_two_panes_with_one_conversation_exactly_one_comes_back() {
     becomes("web-coord", "c1");
 }
 
-/// Its hook runs that when it's there.
+/// Without herdr's list of panes, neither can see the other. But who becomes that Claude has noted it before.
 #[test]
-fn what_belongs_to_it_comes_once() {
+fn nor_do_both_if_herdr_lists_no_panes() {
+    let w = ended();
+    w.says("no-list", "pane.list");
+    let lock = crate::state().join("back-c1.lock");
+    fs::create_dir_all(crate::state()).unwrap();
+    let has = |process: u32| {
+        let _ = fs::remove_file(&lock);
+        symlink(format!("{process} {}", lock::started(process.try_into().unwrap()).unwrap()), &lock).unwrap();
+    };
+    for resume in ["on", "off"] {
+        w.settings(&format!("- Resume: {resume}"));
+        let mut other = Command::new("sleep").arg("60").spawn().unwrap();
+        has(other.id());
+        let said = leaves(&["web-coord", "--back", "c1"]);
+        assert!(said.ends_with(IS_OPEN), "{resume}: {said}");
+        // Also once it has written that down.
+        let its = format!(".claude/sessions/{}.json", other.id());
+        w.write(&its, r#"{"sessionId": "c1"}"#);
+        leaves(&["web-coord", "--back", "c1"]);
+        // It has gone on to another one, as after /clear.
+        w.write(&its, r#"{"sessionId": "c2"}"#);
+        becomes("web-coord", "c1");
+        assert_eq!(fs::read_link(&lock).unwrap().to_str(), Some(lock::me().as_str()), "{resume}");
+        // Or it has ended, as has the one that had another conversation.
+        has(other.id());
+        fs::remove_file(w.folder().join(&its)).unwrap();
+        leaves(&["web-coord", "--back", "c1"]);
+        symlink(fs::read_link(&lock).unwrap(), lock.with_file_name("back-c9.lock")).unwrap();
+        other.kill().unwrap();
+        other.wait().unwrap();
+        becomes("web-coord", "c1");
+        assert!(fs::symlink_metadata(lock.with_file_name("back-c9.lock")).is_err(), "it's left there");
+    }
+    // Where that can't be noted, one of them has to come back all the same.
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    becomes("web-coord", "c1");
+}
+
+/// A coordinator is there again, complete.
+fn is_back() -> World {
     let w = ended();
     runs_claude(&w, "p1", "idle", COMPLETE);
     w.list("agents")
@@ -462,7 +551,74 @@ fn what_belongs_to_it_comes_once() {
         w.state().sets.insert(name, is.to_owned());
     }
     w.state().folder = Some(w.tree("web-coord"));
-    let settles = |who: &str| heel_resume(&[who, "--settle", "4711"]);
+    w
+}
+
+fn settles(who: &str) -> (Last, String) {
+    heel_resume(&[who, "--settle", "4711"])
+}
+
+/// Claude Code ends that hook after 180 seconds, with all that it would still say.
+#[test]
+fn it_hears_of_the_restart_also_if_herdr_hangs() {
+    for from in ["pane split p1 --direction down", "pane read", "pane layout", "pane split p1 --direction right", "pane run"] {
+        let w = is_back();
+        w.write("heel/state/back/4711", "");
+        w.says("herdr-hangs", from);
+        let began = now();
+        let (last, said) = settles("web-coord");
+        assert_eq!(last, Last::Ends(2), "{from}");
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines.len(), 2, "{from}: {said}");
+        assert!(lines[0].starts_with("You have just been restarted, with this conversation"), "{from}: {said}");
+        assert!(lines[1].starts_with("Your dashboard may not be complete. Run heel layout"), "{from}: {said}");
+        assert_eq!(w.files().text("herdr-hangs").as_deref(), Some(""), "{from}: that is never asked");
+        assert!(now() - began < 150.0, "{from}: {}", now() - began);
+    }
+}
+
+/// Or if something is in the way there: the layout then leaves that alone.
+#[test]
+fn it_hears_if_its_dashboard_isnt_complete() {
+    let settled = |changes: &dyn Fn(&World)| {
+        let w = is_back();
+        w.write("heel/state/back/4711", "");
+        settles("web-coord"); // that opens both
+        changes(&w);
+        w.write("heel/state/back/4711", "");
+        settles("web-coord").1.contains("Your dashboard may not be complete")
+    };
+    let screen = |w: &World, name: &str| {
+        let its = w.list("panes").iter().find(|pane| pane["label"] == name).map(|pane| pane["pane_id"].clone());
+        its.and_then(|id| id.as_str().map(str::to_owned)).unwrap()
+    };
+    assert!(!settled(&|_| {}));
+    assert!(!settled(&|w| change(w, &screen(w, "usage"), json!({"runs": ""}))), "it's started again");
+    for name in ["report", "usage"] {
+        assert!(settled(&|w| change(w, &screen(w, name), json!({"runs": "vi notes"}))), "{name}: something else runs");
+        assert!(settled(&|w| change(w, &screen(w, name), json!({"runs": "", "typed": "ls"}))), "{name}: something is typed");
+    }
+    assert!(settled(&|w| change(w, &screen(w, "usage"), json!({"label": "report"}))), "two have the same name");
+    // One that is slow, as its shell is.
+    for (looks, is_told) in [(8, false), (100, true)] {
+        let starts_late = |w: &World| {
+            let usage = screen(w, "usage");
+            change(w, &usage, json!({"runs": "sh slow"}));
+            forgets_calls(w);
+            w.meanwhile(move |files| {
+                if has_called(files, &format!("herdr pane process-info --pane {usage}")) > looks {
+                    set(files, &usage, &json!({"runs": "~/.local/bin/heel usage"}));
+                }
+            });
+        };
+        assert_eq!(settled(&starts_late), is_told, "{looks}");
+    }
+}
+
+/// Its hook runs that when it's there.
+#[test]
+fn what_belongs_to_it_comes_once() {
+    let w = is_back();
     let nothing = (Last::Ends(0), String::new());
     assert_eq!(settles("web-coord"), nothing);
     assert_eq!(w.calls(), [""; 0]);
@@ -470,6 +626,7 @@ fn what_belongs_to_it_comes_once() {
     let (last, said) = settles("web-coord");
     assert_eq!(last, Last::Ends(2));
     assert!(said.starts_with("You have just been restarted, with this conversation"), "{said}");
+    lacks(&said, &["dashboard"]);
     called(&w, &["pane rename", "~/.local/bin/heel report"]);
     not_called(&w, &["agent prompt"]);
     forgets_calls(&w);
@@ -483,4 +640,14 @@ fn what_belongs_to_it_comes_once() {
         assert_eq!(heel_resume(&["web-coord", "--settle", odd]), nothing);
     }
     assert!(crate::state().join("one").exists());
+}
+
+#[test]
+fn a_general_session_doesnt_wait_for_a_dashboard() {
+    let w = is_back();
+    w.write("heel/state/back/4711", "");
+    let began = now();
+    assert_eq!(settles("web-general"), (Last::Ends(0), String::new()));
+    assert!(now() - began < 5.0, "{}", now() - began);
+    not_called(&w, &["~/.local/bin/heel report"]);
 }

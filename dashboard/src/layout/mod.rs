@@ -39,6 +39,13 @@ pub fn again(space: &str, empty: Option<&Empty>, say: Say) -> bool {
     tells(say, |say| opens(&of()?, None, empty, say))
 }
 
+/// Whether both are there beside the coordinator of that workspace, and run. No if that can't be told.
+pub fn is_complete(space: &str) -> bool {
+    let panes = herdr::panes(space).unwrap_or_default();
+    let runs = |screen: Screen| panes.iter().any(|pane| pane.is_called(screen.name()) && data::shows(&pane.id, screen));
+    runs(Screen::Report) && runs(Screen::Usage)
+}
+
 /// Opens them beside one that has just started in that pane, in that folder. What it does isn't said, only what went wrong.
 pub fn beside(pane: &str, folder: &str, no_repo: bool) -> Result<(), String> {
     let call = Call { place: Where::Beside { pane, folder, no_repo }, only: None };

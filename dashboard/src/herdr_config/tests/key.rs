@@ -79,6 +79,35 @@ fn write_adds_it_once_and_remove_takes_it_out_again() {
     assert_eq!(ends(&["--words"]), (String::new(), 1));
 }
 
+/// The key works, or stops, only once herdr has read that. One that doesn't run reads it when it starts.
+#[test]
+fn it_says_if_herdr_hasnt_read_that() {
+    let (w, config) = with(OURS);
+    let path = config.display();
+    let but = "But herdr hasn't taken that yet. In each of its sessions, run: herdr server reload-config";
+    for (one, by_name, is_told) in [
+        ("applied", "applied", false),
+        ("down", "down", false),
+        ("partial", "applied", true),
+        ("applied", "failed", true),
+        ("down", "old", true),
+    ] {
+        w.files().put("reload", one);
+        w.files().put("reload-session", by_name);
+        is_now(&config, OURS);
+        let press = if is_told { format!(". {but}\nThen press") } else { ". In herdr, press".to_owned() };
+        let added = key(&["--write"]);
+        assert!(added.ends_with(&format!("{press} ctrl+b, then shift+c")), "{one}, {by_name}: {added}");
+        let removed = key(&["--remove"]);
+        assert!(removed.starts_with(&format!("Took the key out of {path}, and kept")), "{removed}");
+        assert_eq!(removed.ends_with(&format!(". {but}")), is_told, "{one}, {by_name}: {removed}");
+        assert_eq!(removed.contains("reload-config"), is_told, "{one}, {by_name}: {removed}");
+        // The installer says no more than that.
+        assert_eq!(ask(Some("y\n")).1, if is_told { but } else { "" }, "{one}, {by_name}");
+        assert_eq!(read(&config).matches("heel.open").count(), 1);
+    }
+}
+
 #[test]
 fn a_key_that_does_something_else_is_left_alone() {
     let (w, config) = with(OURS);
