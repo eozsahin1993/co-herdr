@@ -120,9 +120,34 @@ pub enum Plan {
     Update(Old),
 }
 
+/// What the report sends, for the rows of this Heel and of earlier ones.
+const TOKENS: [&str; 5] = [r#""$project""#, r#""$stuck""#, r#""$working""#, r#""$need""#, r#""$stage""#];
+
 /// Whether herdr's bar runs `heel bar`, which only ours does.
 pub fn is_in_use(config: &Config) -> bool {
-    config.lines().any(|line| line.split('#').next().is_some_and(|line| line.contains("/heel bar\"")))
+    config.lines().any(runs_our_bar)
+}
+
+fn runs_our_bar(line: &str) -> bool {
+    line.split('#').next().is_some_and(|line| line.contains("/heel bar\""))
+}
+
+/// Whether some of our look is in it, maybe changed: a line that only Heel has.
+pub fn is_there(config: &Config) -> bool {
+    config.lines().any(is_only_ours)
+}
+
+fn is_only_ours(line: &str) -> bool {
+    line.starts_with(BEGINS) || runs_our_bar(line) || !is_comment(line) && TOKENS.iter().any(|token| line.contains(token))
+}
+
+/// All lines that are as in our look, or that only Heel has. Some of them anyone may have, such as the width. Without the names of
+/// the tables and the brackets, which do nothing by themselves.
+pub fn left(config: &Config) -> Vec<&str> {
+    let lines = lines();
+    let does_something = |line: &&str| !matches!(*line, "" | "rows = [" | "]") && !is_table(line);
+    let ours: Vec<&str> = lines.lines().chain([OLD_NAMES, OLD_WIDTH]).map(str::trim).filter(does_something).collect();
+    config.lines().map(str::trim).filter(|line| ours.contains(line) || is_only_ours(line)).collect()
 }
 
 pub fn plan(config: &Config, only_ours: bool) -> Plan {

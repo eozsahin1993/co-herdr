@@ -251,6 +251,7 @@ These stay, and it says where they are:
   branch or a tag that GitHub doesn't have. It says which. Offline it stays too, as GitHub can't be asked;
 - a file of yours that the installer moved out of the way, as `<name>.before-heel`, and herdr's config as it was before each change
   of Heel's, beside it under such a name. `onboarding = false` stays in that config: herdr's welcome screen is off with it;
+- Heel's look and key in herdr's config, if you changed them: it says what to take out by hand;
 - herdr, Claude Code and the other tools. If you don't use herdr without Heel: `herdr integration uninstall claude`, and
   `rm -r ~/.claude/skills/herdr`. The line for your `PATH` is in your shell's file, such as `~/.zshrc`, below "Where Heel puts
   heel".

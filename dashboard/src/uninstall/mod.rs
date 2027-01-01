@@ -89,6 +89,8 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
     // herdr first: its key and its bar would go on calling what is gone.
     let mut in_herdr = Vec::new();
     let mut is_out = config.hidden.is_none();
+    // Else what is as in Heel's look is the user's own.
+    let was_changed = there.look || all_kept(Path::new(&config.path)).is_ok_and(|copies| !copies.is_empty());
     if let Err(why) = if there.key { config.removes_key() } else { Ok(()) } {
         is_out = false;
         said.adds(view::key_stays(&why));
@@ -99,12 +101,13 @@ fn uninstall(clone: &Path, to: &Places, words: &[&str], said: &mut Said) -> Resu
             is_out = false;
             said.note(why);
         }
-        // Without its first line it isn't found, and stays without a word.
-        if herdr_config::ours().has_look {
-            is_out = false;
-            said.adds(view::look_stays(&to.short(Path::new(&config.path))));
-            in_herdr.push(view::LOOK.to_owned());
-        }
+    }
+    // It only goes as a whole, and the user may have taken a part of it out.
+    let look = herdr_config::look();
+    if was_changed && !look.lines.is_empty() {
+        is_out = false;
+        said.adds(view::look_stays(&to.short(Path::new(&config.path)), &look.lines, look.has_bar));
+        in_herdr.push(view::LOOK.to_owned());
     }
     herdr::reload_config();
     match plugin {

@@ -255,6 +255,7 @@ fn an_uninstall_takes_out_the_same() {
         (format!("{ours}\n\nwidth = \"50%\"\n"), None),
         (format!("{ours}\n\n[ui]\nx = 1\n"), Some("\n[ui]\nx = 1\n".to_owned())),
         (own.to_owned(), None),
+        ("[keys]\ncommand = [{ key = \"f5\", type = \"plugin_action\", command = \"heel.open\" }]\n".to_owned(), None),
         (format!("{ours}\n{own}"), None),
     ];
     for (before, after) in configs {

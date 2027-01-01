@@ -79,10 +79,20 @@ pub fn key_stays(why: &str) -> String {
     format!("heel: {why}.\nSo the key isn't taken out of herdr's config: do that by hand")
 }
 
-pub fn look_stays(config: &str) -> String {
+/// `lines`: what is left of it. `has_bar`: whether the one that herdr runs is among them.
+pub fn look_stays(config: &str, lines: &[String], has_bar: bool) -> String {
+    let runs = if has_bar { ", and herdr goes on running \"heel bar\" for it" } else { "" };
+    let is_at = |line: Option<&String>, begins: &str| line.is_some_and(|line| line.starts_with(begins));
+    if is_at(lines.first(), "# Heel: names only") && is_at(lines.last(), "panel_bg") {
+        return format!(
+            "Heel's look is still in {config}{runs}. Take it out by hand: the lines from \"# Heel: names only\" to \"panel_bg\". \
+             Then run: herdr server reload-config"
+        );
+    }
     format!(
-        "Heel's look is still in {config}, and herdr goes on running \"heel bar\" for it. Take it out by hand: the lines from \
-         \"# Heel: names only\" to \"panel_bg\". Then run: herdr server reload-config"
+        "A part of Heel's look is still in {config}{runs}. Take these lines out by hand, but for those that are your own:\n  {}\n\
+         Then run: herdr server reload-config",
+        lines.join("\n  ")
     )
 }
 
@@ -119,7 +129,7 @@ pub fn stopped(command: &str) -> String {
 // --- What is left in herdr ---
 
 pub const KEY: &str = "the key in herdr's config: see above";
-pub const LOOK: &str = "Heel's look in herdr's config: see above";
+pub const LOOK: &str = "Heel's look in herdr's config, or a part of it: see above";
 
 pub fn plugin_stays(id: &str) -> String {
     format!("the plugin in herdr. To take it away: herdr plugin uninstall {id}")

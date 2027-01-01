@@ -295,7 +295,10 @@ fn what_the_user_ran_is_named() {
     fs::remove_dir_all(c.at("heel/dashboard/bin")).unwrap();
     c.set("HEEL_FETCH_PAUSE", "0");
     let heel = format!("{clone}/bin/heel");
-    for command in "report|usage|settings --once|sidebar|resume app|open|help|init --no-repo|key app|layout report".split('|') {
+    for command in
+        "report|usage|settings --once|sidebar|sidebar --update|resume app|open|help|init --no-repo|key app|layout report"
+            .split('|')
+    {
         c.exits(1, &with(&heel, command)[..]);
         if !command.starts_with("layout") {
             c.has(&format!("missing  Heel's program, which heel {command} needs: it isn't published yet"));

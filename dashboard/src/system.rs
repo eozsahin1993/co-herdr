@@ -76,16 +76,28 @@ pub fn place_to_keep(file: &Path) -> PathBuf {
     [String::new(), dated.clone()].into_iter().chain(more).map(|more| named(&more)).find(is_free).unwrap_or_else(|| named(&dated))
 }
 
+/// Whether that, behind a file's name, is from there. Until 0.4.0 Heel was called co-herdr.
+fn is_from_heel(behind: &str) -> bool {
+    let Some(more) = [".before-heel", ".before-co-herdr"].iter().find_map(|one| behind.strip_prefix(one)) else { return false };
+    let is_number = |text: &&str| !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit());
+    let is_dated = |time: &str| {
+        let parts: Vec<&str> = time.split('-').collect();
+        parts.iter().all(is_number) && matches!(parts[..], [day, time] | [day, time, _] if day.len() == 8 && time.len() == 6)
+    };
+    more.is_empty() || more.strip_prefix('.').is_some_and(is_dated)
+}
+
 /// What is kept of that file in such places, in order.
 pub fn all_kept(file: &Path) -> io::Result<Vec<PathBuf>> {
-    let begins = format!("{}.before-heel", file.file_name().unwrap_or_default().to_string_lossy());
+    let its = file.file_name().unwrap_or_default().to_string_lossy();
     // For a name alone it's the folder that this runs in.
     let folder = file.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let all = match fs::read_dir(folder) {
         Err(error) if is_nothing(&error) => return Ok(vec![]),
         all => all?.map(|one| one.map(|one| one.file_name())).collect::<io::Result<Vec<_>>>()?,
     };
-    let mut kept: Vec<_> = all.iter().filter(|name| name.to_string_lossy().starts_with(&begins)).collect();
+    let mut kept: Vec<_> =
+        all.iter().filter(|name| name.to_string_lossy().strip_prefix(&*its).is_some_and(is_from_heel)).collect();
     kept.sort();
     Ok(kept.into_iter().map(|name| file.with_file_name(name)).collect())
 }
