@@ -766,7 +766,7 @@ fn look(folder: &Path, project: &str) -> Inside {
         }
         if parts == 3 {
             inside.repos.push(at);
-        } else if parts == 2 && has_objects && !at.ends_with(".git") {
+        } else if parts == 2 && has_objects && !at.ends_with(".git") && is_of_git(&at.join("objects")) {
             inside.half.push(at);
         }
     }
@@ -776,6 +776,13 @@ fn look(folder: &Path, project: &str) -> Inside {
         inside.unsure.extend(fs::File::open(file).err().map(|error| why(file, &error)));
     }
     inside
+}
+
+/// Whether a folder named "objects" is git's, and not one of a program, as the Python package GitPython has it: with a folder for many of them,
+/// or for those whose names begin alike. Also if nobody can tell.
+fn is_of_git(objects: &Path) -> bool {
+    let is_its = |name: &[u8]| name == b"pack" || name == b"info" || name.len() == 2 && name.iter().all(u8::is_ascii_hexdigit);
+    fs::read_dir(objects).map_or(true, |mut all| all.any(|one| one.map_or(true, |one| is_its(one.file_name().as_bytes()))))
 }
 
 /// Lets the user into each folder in there that locks them out. Only folders are changed for that: a file there can be the same one as

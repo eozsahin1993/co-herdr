@@ -320,7 +320,9 @@ pub fn had_by(tree: &Path, lead: &str, here: &HashSet<&str>) -> Vec<String> {
 fn had(lead: &str, here: &HashSet<&str>, ask: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<String>> {
     let mut named: Vec<&str> = here.iter().copied().filter(|branch| branch.replace('/', "-") == lead).collect();
     named.sort_unstable();
-    let (now, log) = (ask(&["branch", "--show-current"])?, ask(&["reflog", "show", "HEAD", "--format=%gs"])?);
+    let now = ask(&["branch", "--show-current"])?;
+    // There can be a file of that name too.
+    let log = ask(&["reflog", "show", "--format=%gs", "HEAD", "--"])?;
     let mut seen = HashSet::new();
     let all = named
         .into_iter()
