@@ -241,6 +241,11 @@ impl Check {
         env!("CARGO_BIN_EXE_heel-tools")
     }
 
+    /// The program with the made-up commands, for what of it isn't on the PATH: a terminal, and Claude's API.
+    pub fn stand_in(&self) -> &'static str {
+        stand_in()
+    }
+
     /// Its exit status. What it said is in `out()`.
     pub fn run(&self, words: impl Words) -> i32 {
         self.starts(words).ends()

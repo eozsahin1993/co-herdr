@@ -7,5 +7,6 @@ mod before_push;
 mod check;
 mod release;
 mod run;
+mod terminal;
 mod version_program;
 mod workflows;
