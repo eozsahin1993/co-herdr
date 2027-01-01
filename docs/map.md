@@ -6,8 +6,8 @@ you is in [How it works inside](how-it-works.md), and how to change it in [Worki
 ## The parts
 
 Heel is instructions for agents, shell scripts that those run, and one program in Rust, which draws the panes and knows the
-settings. The scripts are [moving into that program](developing.md#moving-a-script), one after another. One that has moved is
-still there under its old name, as a line that calls the program: `quiet.sh` is the first.
+settings. The scripts are [moving into that program](developing.md#moving-a-script), one after another. One that is all in there
+still has its old path, as a link to `bin/starter.sh`, which runs the program's command of that name: `quiet.sh` is `heel quiet`.
 
 | Where | What it does | Who runs it |
 |---|---|---|

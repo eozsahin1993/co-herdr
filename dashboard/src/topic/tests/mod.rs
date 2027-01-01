@@ -4,7 +4,7 @@
 use super::logic::{call, has_words, kept, Call};
 use super::view::{told, USAGE};
 use crate::shared::topic::Branch;
-use std::fs;
+use crate::starter::is_at_the_top;
 
 #[test]
 fn each_takes_so_many_words() {
@@ -57,9 +57,6 @@ fn it_tells_all_that_is_written_down() {
 }
 
 #[test]
-fn the_usage_is_at_the_top_of_the_script() {
-    let script = fs::read_to_string(crate::clone().join("skills/heel-watch/topic.sh")).unwrap();
-    let there: Vec<&str> =
-        script.lines().filter_map(|line| line.strip_prefix("# ")).filter(|line| line.starts_with("  topic.sh")).collect();
-    assert_eq!(there.join("\n"), USAGE);
+fn the_usage_is_written_at_the_top() {
+    assert!(is_at_the_top(USAGE, include_str!("../mod.rs")));
 }

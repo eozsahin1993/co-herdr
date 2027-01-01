@@ -1,5 +1,16 @@
-//! `heel watch-ci <branch>...`: waits until CI has finished on one of them. What it's for and what it prints is at the top of the
-//! heel-watch skill's watch-ci.sh, which runs it.
+//! `heel watch-ci`, for the heel-watch skill's watch-ci.sh.
+//!
+//! Wait until every CI run of the head commit of any of the given branches has finished, and
+//! print one line for each such branch: "<branch> <sha> <conclusion> <run id>". It's success only if
+//! no run went wrong. Else it's the conclusion and the id of one that did, a failure before a run that
+//! was cancelled or never got a runner, with the name of its workflow at the end.
+//! It goes through `gh run list`, which works with tokens that can't read
+//! `gh pr checks`. If none of them gets a run at all, it says "no CI run" and exits
+//! 1 after WAIT_LOOKS looks, rather than wait for ever. Run it from inside the repo, in the background.
+//!
+//!     watch-ci.sh <branch>...
+//!
+//! On a branch called try/... each run ends as a success, whatever failed in it: it says so, and exits 1.
 
 pub mod data;
 pub mod logic;

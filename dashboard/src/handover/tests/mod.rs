@@ -5,6 +5,7 @@ use super::data::Lead;
 use super::logic::{weigh, Fields, Pull, Pushed};
 use super::{hands_over, view};
 use crate::shared::turn::{Handover, Notes, State};
+use crate::starter::is_at_the_top;
 use crate::world::{and, World, BEGIN, MAIN};
 use serde_json::{json, Value};
 use std::fs;
@@ -330,8 +331,6 @@ fn an_agent_without_the_hook_can_hand_over_too() {
 }
 
 #[test]
-fn the_usage_is_what_the_script_says_at_its_top() {
-    let script = include_str!("../../../../skills/heel-watch/handover.sh");
-    let lines = script.lines().skip(4).take(17).map(|line| line.strip_prefix("# ").or(line.strip_prefix('#')).unwrap());
-    assert_eq!(lines.collect::<Vec<_>>().join("\n"), view::USAGE);
+fn the_usage_is_written_at_the_top() {
+    assert!(is_at_the_top(view::USAGE, include_str!("../mod.rs")));
 }
