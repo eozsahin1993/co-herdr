@@ -79,21 +79,10 @@ pub fn key_stays(why: &str) -> String {
     format!("heel: {why}.\nSo the key isn't taken out of herdr's config: do that by hand")
 }
 
-/// `lines`: what is left of it. `has_bar`: whether the one that herdr runs is among them.
-pub fn look_stays(config: &str, lines: &[String], has_bar: bool) -> String {
+/// `has_bar`: whether herdr's bar is still ours. `by_hand`: what to do about it.
+pub fn look_stays(config: &str, has_bar: bool, by_hand: &str) -> String {
     let runs = if has_bar { ", and herdr goes on running \"heel bar\" for it" } else { "" };
-    let is_at = |line: Option<&String>, begins: &str| line.is_some_and(|line| line.starts_with(begins));
-    if is_at(lines.first(), "# Heel: names only") && is_at(lines.last(), "panel_bg") {
-        return format!(
-            "Heel's look is still in {config}{runs}. Take it out by hand: the lines from \"# Heel: names only\" to \"panel_bg\". \
-             Then run: herdr server reload-config"
-        );
-    }
-    format!(
-        "A part of Heel's look is still in {config}{runs}. Take these lines out by hand, but for those that are your own:\n  {}\n\
-         Then run: herdr server reload-config",
-        lines.join("\n  ")
-    )
+    format!("Heel's look, or a part of it, is still in {config}{runs}. {by_hand}")
 }
 
 pub fn cant_ask_for_plugin(why: &impl Display) -> String {

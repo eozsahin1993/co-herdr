@@ -4,10 +4,12 @@
 //!
 //! No line but the one for a stuck lead has a color: herdr takes only a fixed one there, which doesn't follow its theme.
 
-use super::{split, Config};
+use super::{ends_a_table, split, Config};
 
 /// How ours are found.
 pub const BEGINS: &str = "# Heel: names only";
+/// And where they end.
+pub const ENDS: &str = "panel_bg";
 const ABOUT: &str =
     "# Heel: names only, and under a lead what it waits on you for, that it's ready or stuck, or how long it has worked, while the report runs.";
 /// Those of earlier Heels, which had no row for a stuck lead.
@@ -141,16 +143,34 @@ fn is_only_ours(line: &str) -> bool {
     line.starts_with(BEGINS) || runs_our_bar(line) || !is_comment(line) && TOKENS.iter().any(|token| line.contains(token))
 }
 
-/// All lines that are as in our look, or that only Heel has. Some of them anyone may have, such as the width: those are the user's
-/// if they were there `before` already, when Heel first changed it. Without the names of the tables and the brackets, which do nothing
-/// by themselves.
-pub fn left<'a>(config: &'a Config, before: &Config) -> Vec<&'a str> {
+/// What is left of our look.
+pub struct Left<'a> {
+    /// All lines that are as in it, or that only Heel has. Some of them anyone may have, such as the width. Without the names of the
+    /// tables and the brackets, which do nothing by themselves.
+    pub lines: Vec<&'a str>,
+    /// Whether it can go as one piece, from the first line of our look to its last: nothing of the user's is in there, nor goes on below
+    /// in its last table, and nothing of ours is anywhere else.
+    pub is_one_piece: bool,
+}
+
+/// What was in it `before`, when Heel first changed it, is the user's.
+pub fn left<'a>(config: &'a Config, before: &Config) -> Left<'a> {
     let lines = lines();
-    let does_something = |line: &&str| !matches!(*line, "" | "rows = [" | "]") && !is_table(line);
-    let ours: Vec<&str> = lines.lines().chain([OLD_NAMES, OLD_WIDTH]).map(str::trim).filter(does_something).collect();
+    let ours: Vec<&str> = lines.lines().chain([OLD_NAMES, OLD_WIDTH]).map(str::trim).collect();
     let theirs: Vec<&str> = if is_there(before) { vec![] } else { before.lines().map(str::trim).collect() };
-    let is_ours = |line: &&str| is_only_ours(line) || ours.contains(line) && !theirs.contains(line);
-    config.lines().map(str::trim).filter(is_ours).collect()
+    let does_nothing = |line: &str| matches!(line, "" | "rows = [" | "]") || is_table(line);
+    let is_ours = |line: &&&str| !does_nothing(line) && (is_only_ours(line) || ours.contains(line) && !theirs.contains(line));
+    let all: Vec<&str> = config.lines().map(str::trim).collect();
+    let left: Vec<&str> = all.iter().filter(is_ours).copied().collect();
+
+    let begin = all.iter().position(|line| line.starts_with(BEGINS));
+    let end = all.iter().rposition(|line| line.starts_with(ENDS));
+    let piece = begin.zip(end).filter(|(begin, end)| begin < end);
+    let is_one_piece = piece.is_some_and(|(begin, end)| {
+        let inside = all[begin..=end].iter().filter(|line| !(does_nothing(line) && ours.contains(line)));
+        inside.eq(&left) && ends_a_table(&all[end + 1..])
+    });
+    Left { lines: left, is_one_piece }
 }
 
 pub fn plan(config: &Config, only_ours: bool) -> Plan {

@@ -102,6 +102,11 @@ pub fn all_kept(file: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(kept.into_iter().map(|name| file.with_file_name(name)).collect())
 }
 
+/// The oldest of them: the file as it was when Heel first changed it.
+pub fn first_kept(file: &Path) -> Option<PathBuf> {
+    all_kept(file).ok()?.into_iter().next()
+}
+
 /// While it's there, Ctrl-C and the like wait: nothing may stop halfway.
 pub struct Calm(libc::sigset_t);
 

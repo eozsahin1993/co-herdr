@@ -604,17 +604,23 @@ fn each_part_of_the_look_that_stays_is_named() {
         (look.to_owned(), vec![range], true),
         (without(&["heel bar"]), vec![range], false),
         (
+            look.replace("[ui]\n", "[ui]\nconfirm_close = false\n"),
+            vec!["your own, ", "  # Heel: names only, and more\n  row_gap = 1\n"],
+            true,
+        ),
+        (
             without(&["names only", "heel bar"]),
             vec!["  row_gap = 1\n  [\"$working\"],\n  sidebar_width = 32\n  panel_bg = \"reset\"\n"],
             false,
         ),
         (without(&["names only", "working", "gap", "width", "panel"]), vec!["  tab_bar_right = [{ command"], true),
         ("tab_bar_right = [{ command = 'heel bar' }]\n".to_owned(), vec!["  tab_bar_right = [{ command"], true),
-        (without(&["names only", "working", "gap", "heel bar", "panel"]), vec!["your own:\n  sidebar_width = 32\n"], false),
+        (without(&["names only", "working", "gap", "heel bar", "panel"]), vec!["empty:\n  sidebar_width = 32\n"], false),
     ] {
         let said = uninstalls(&text);
         assert!(names.iter().all(|name| said.contains(name)) && said.contains(bar) == runs, "{text}: {said}");
         assert!(said.contains("  - Heel's look in herdr's config, or a part of it: see above\n"), "{text}: {said}");
+        assert!(!said.contains("confirm_close"), "{said}");
         assert!(said.contains(".before-heel\n") && !said.contains("You can delete them"), "{text}: {said}");
     }
     // Empty tables do nothing, and a width of another number is the user's.
@@ -629,7 +635,7 @@ fn each_part_of_the_look_that_stays_is_named() {
         let said = uninstalls(&text);
         assert!(!said.contains("  sidebar_width"), "{text}: {said}");
         assert_eq!(said.contains("You can delete them"), text == own, "{text}: {said}");
-        assert_eq!(said.contains("your own:\n  panel_bg = \"reset\"\n"), text != own, "{text}: {said}");
+        assert_eq!(said.contains("empty:\n  panel_bg = \"reset\"\n"), text != own, "{text}: {said}");
     }
     // And where Heel has changed nothing.
     fs::remove_file(&copy).unwrap();

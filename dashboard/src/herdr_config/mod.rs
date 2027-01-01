@@ -16,6 +16,7 @@ mod logic;
 mod view;
 
 use crate::ask::{self, herdr};
+use crate::system::first_kept;
 use crate::text::quoted;
 use data::Trial;
 use logic::key::{No, Wrong, KEY};
@@ -88,9 +89,9 @@ impl Ours {
         data::write(&config, &without).map(drop).map_err(|error| view::unwritten(&config.path, &error))
     }
 
-    /// The same for the look.
+    /// The same for the look. What to do by hand then is in `look`.
     pub fn removes_look(&self) -> Result<(), String> {
-        match remove_look(&data::look()) {
+        match remove_look(&data::look(), "") {
             Ok(_) => Ok(()),
             Err(Stop::Said(why) | Stop::Wrong(why, _)) => Err(why),
         }
@@ -99,17 +100,18 @@ impl Ours {
 
 /// What of the look is in the config now.
 pub struct Look {
-    /// Its lines, and those that are as if they were.
-    pub lines: Vec<String>,
+    /// What the user does to take it out.
+    pub by_hand: String,
     /// herdr runs `heel bar` for it.
     pub has_bar: bool,
 }
 
-/// `before`: the config as it was when Heel first changed it.
-pub fn look(before: &Path) -> Look {
-    let (config, before) = (data::look(), data::look_at(before));
-    let lines = logic::sidebar::left(&config, &before).into_iter().map(str::to_owned).collect();
-    Look { lines, has_bar: logic::sidebar::is_in_use(&config) }
+/// None if nothing of it is. `before`: the config as it was when Heel first changed it, if there is a copy of that.
+pub fn look(before: Option<&Path>) -> Option<Look> {
+    let (config, before) = (data::look(), before.map(data::look_at).unwrap_or_default());
+    let left = logic::sidebar::left(&config, &before);
+    let look = || Look { by_hand: view::sidebar::taken_out_by_hand(&left), has_bar: logic::sidebar::is_in_use(&config) };
+    (!left.lines.is_empty()).then(look)
 }
 
 /// The config without our key, or why that has to stay.
@@ -149,7 +151,8 @@ fn sidebar(words: &[&str]) -> Done {
     let config = data::look();
     let path = &config.path;
     if call == Call::Remove {
-        return remove_look(&config);
+        let look = look(first_kept(Path::new(path)).as_deref());
+        return remove_look(&config, &look.map_or_else(String::new, |look| format!(". {}", look.by_hand)));
     }
     if config.cant == Some(Cant::Read) {
         return wrong(view::cant_read(path));
@@ -186,7 +189,8 @@ fn sidebar(words: &[&str]) -> Done {
     Ok(kept.map_or_else(String::new, |kept| view::kept(&kept) + "\n") + &done)
 }
 
-fn remove_look(config: &Config) -> Done {
+/// `by_hand`: what to say if the user changed something in it.
+fn remove_look(config: &Config, by_hand: &str) -> Done {
     use view::sidebar as view;
     let (path, text) = (&config.path, config.text.as_deref().unwrap_or_default());
     if !text.lines().any(|line| line.starts_with(BEGINS)) {
@@ -195,7 +199,7 @@ fn remove_look(config: &Config) -> Done {
     if let Some(cant) = config.cant {
         return wrong(view::cant_remove(path, cant));
     }
-    let Some(without) = config.without(&logic::sidebar::lines()) else { return wrong(view::were_changed(path)) };
+    let Some(without) = config.without(&logic::sidebar::lines()) else { return wrong(view::were_changed(path) + by_hand) };
     data::write(config, &without).or_else(|error| wrong(view::cant_write(path, &error)))?;
     Ok(String::new())
 }
