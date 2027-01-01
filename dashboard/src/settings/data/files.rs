@@ -396,6 +396,10 @@ impl Files {
             }
             return Ok(Some(format!("{did}. As it was: {backup}")));
         }
+        // All of it is still in that file, and would be in the notes twice after the next time.
+        if mine.is_some() {
+            self.put(&self.notes, &base.unwrap_or_default(), mine.as_deref())?;
+        }
         Err(format!("{own} keeps changing, so it wasn't tidied up"))
     }
 

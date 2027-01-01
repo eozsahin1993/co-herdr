@@ -1,9 +1,11 @@
 //! Settings files that are links, that others write at the same moment, or that can't be written.
 
-use super::{is_root, items, mode, App};
+use super::{is_root, items, mode, App, Wrong};
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Arc;
 use std::thread::{sleep, spawn};
 use std::time::Duration;
 
@@ -70,29 +72,34 @@ fn one_that_was_cut_short_is_finished_without_doubles() {
     assert!(!Path::new(&lock).is_symlink(), "the lock is still there");
 }
 
-/// One that writes to the old file again and again while it's being tidied up, but less often than `tidy` tries.
+/// One that writes to the old file again and again for as long as it's being tidied up. That may give up, and is done the next time.
 #[test]
 fn nothing_is_lost_while_an_older_coordinator_writes() {
     let mut app = App::new();
     app.old_file();
-    let file = app.file();
+    let (file, over) = (app.file(), Arc::new(AtomicBool::new(false)));
+    let it_is = over.clone();
     let writes = spawn(move || {
-        for number in 1..=15 {
+        let mut number = 0;
+        while !it_is.load(Relaxed) {
+            number += 1;
             let mut all = fs::OpenOptions::new().append(true).create(true).open(&file).unwrap();
             std::io::Write::write_all(&mut all, format!("- idea {number}\n").as_bytes()).unwrap();
             drop(all);
-            sleep(Duration::from_millis(1));
+            sleep(Duration::from_millis(3));
         }
+        number
     });
-    while !writes.is_finished() {
-        app.passes("tidy");
-    }
-    writes.join().unwrap();
+    let calls: Vec<_> = (0..5).map(|_| app.call_in("app", &["tidy"])).collect();
+    over.store(true, Relaxed);
+    let written = writes.join().unwrap();
+    let gave_up = |wrong: &Wrong| matches!(wrong, Wrong::Said(why) if why.ends_with("so it wasn't tidied up"));
+    assert!(calls.iter().flatten().all(gave_up), "{calls:?}");
     app.passes("tidy");
     let notes = app.noted();
-    for number in 1..=15 {
+    for number in 1..=written {
         let idea = format!("- idea {number}");
-        assert_eq!(notes.lines().filter(|line| *line == idea).count(), 1, "{idea}");
+        assert_eq!(notes.lines().filter(|line| *line == idea).count(), 1, "{idea} of {written}");
     }
 }
 
