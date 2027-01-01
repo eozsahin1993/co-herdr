@@ -1,7 +1,8 @@
 //! The settings, side by side in one process: each check has a folder of its own and calls what settings.sh calls. They have
-//! the names that they had in tests/test-settings.sh and tests/test-flip.sh, where those stay that need the script itself, its
-//! processes or its links. In a folder of its own, so that a change of the tests alone needs no new program.
+//! the names that they had in tests/test-settings.sh and tests/test-flip.sh. What needs the program itself is in
+//! dashboard/tests/program/settings.rs. In a folder of its own, so that a change of the tests alone needs no new program.
 
+mod disk;
 mod table;
 
 use super::data::agents::Agents;

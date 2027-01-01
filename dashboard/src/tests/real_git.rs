@@ -15,14 +15,14 @@ const CONFIG: &str = "code/app/.git/config";
 type Files = Vec<(PathBuf, Vec<u8>)>;
 
 /// Lays out both in that folder, and gives git's environment there. They are made once for all tests, as git takes several times as
-/// long as writing its files.
-pub fn lay_out(root: &Path) -> BTreeMap<OsString, OsString> {
+/// long as writing its files. `at` is the time that its commits have from then on, if it isn't the real one.
+pub fn lay_out(root: &Path, at: Option<f64>) -> BTreeMap<OsString, OsString> {
     static MADE: OnceLock<(PathBuf, Files)> = OnceLock::new();
     let (first, files) = MADE.get_or_init(|| {
         let first = env::temp_dir().canonicalize().unwrap().join(format!("heel-repos-{}", std::process::id()));
         drop(fs::remove_dir_all(&first)); // of one that was stopped right here, and had the same number
         fs::create_dir(&first).unwrap();
-        make(&first);
+        make(&first, at);
         let mut files = vec![];
         read(&first, &first, &mut files);
         fs::remove_dir_all(&first).unwrap();
@@ -38,10 +38,10 @@ pub fn lay_out(root: &Path) -> BTreeMap<OsString, OsString> {
             fs::write(file, bytes).unwrap();
         }
     }
-    environment(root)
+    environment(root, at)
 }
 
-fn environment(root: &Path) -> BTreeMap<OsString, OsString> {
+fn environment(root: &Path, at: Option<f64>) -> BTreeMap<OsString, OsString> {
     // Its own upkeep would go on in the background, when the test is over and its folder is going.
     fs::write(root.join(".gitconfig"), "[maintenance]\nauto = false\n[gc]\nauto = 0\n[receive]\nautogc = false\n").unwrap();
     let mut all = BTreeMap::from([("PATH".into(), path().clone()), ("HOME".into(), root.into())]);
@@ -51,7 +51,9 @@ fn environment(root: &Path) -> BTreeMap<OsString, OsString> {
     for who in ["AUTHOR", "COMMITTER"] {
         all.insert(format!("GIT_{who}_NAME").into(), "Test".into());
         all.insert(format!("GIT_{who}_EMAIL").into(), "test@example.com".into());
-        all.insert(format!("GIT_{who}_DATE").into(), format!("{} +0000", super::BEGIN).into());
+        if let Some(at) = at {
+            all.insert(format!("GIT_{who}_DATE").into(), format!("{at:.0} +0000").into());
+        }
     }
     all
 }
@@ -73,8 +75,8 @@ fn path() -> &'static OsString {
     })
 }
 
-fn make(root: &Path) {
-    let set = environment(root);
+fn make(root: &Path, at: Option<f64>) {
+    let set = environment(root, at);
     let git = |folder: &str, args: &str| {
         let end =
             Command::new("git").env_clear().envs(&set).current_dir(root.join(folder)).args(args.split(' ')).output().unwrap();

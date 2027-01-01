@@ -159,7 +159,7 @@ out = {name_of(path) for path in left_out(sys.argv[2])}
 wanted = {name: text for name, text in checks.items() if name.split(":")[0] not in out}
 changed = changes(sys.argv[1]) & changes(sys.argv[2])
 # The last two have the same in Rust, whose tests hold both to it.
-if any(re.fullmatch(r"dashboard/(src/.*|Cargo\..*|rustfmt\.toml)|agents/.*\.rs|bin/(installed|lock)\.sh", path) for path in changed):
+if any(re.fullmatch(r"dashboard/((src|tests)/.*|Cargo\..*|rustfmt\.toml)|agents/.*\.rs|bin/(installed|lock)\.sh", path) for path in changed):
     print("rust")
 lines = []
 for path in sorted(changed):

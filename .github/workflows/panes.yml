@@ -102,7 +102,10 @@ jobs:
       # run with the very one that is published, before it is. This machine is done long before the other, and builds only its own kind.
       - name: The tests of what it does, with this one
         if: matrix.system == 'linux-arm64'
-        run: tests/run.sh settings table usage report sidebar show
+        run: |
+          tests/run.sh table usage report sidebar show
+          cargo build --locked --manifest-path dashboard/Cargo.toml --example stand-in
+          HEEL_PROGRAM=$(echo "$PWD"/dashboard/bin/heel-*) cargo test --locked --manifest-path dashboard/Cargo.toml --test program
         env:
           HEEL_AT_ONCE: 4
       - uses: actions/upload-artifact@v7

@@ -869,7 +869,7 @@ impl World {
     /// and commits are real too, and `branch` knows none of them.
     pub fn with_git() -> Self {
         let w = World::new();
-        let environment = real_git::lay_out(&w.here.folder);
+        let environment = real_git::lay_out(&w.here.folder, Some(BEGIN));
         let main = w.main().into();
         w.files().git = Some((main, environment));
         w

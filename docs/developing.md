@@ -34,6 +34,10 @@ remote in the test's own folder, and git knows nothing there of yours. `w.commit
 do that in it, and `w.git("merge -q feat/a")` runs anything else. All that the cleanup of topics removes is checked so, in
 `dashboard/src/sweep/tests/`. It takes some ten times as long as the made-up one, so use it only for that.
 
+**What only the program itself can show is in `dashboard/tests/program/`**: how it ends, several of them at once, a signal, a pipe that
+closes. `Home::new()` is a home folder of its own, with such a clone and the commands of `tests/fakes/`, and `home.heel(&["bar"])` is
+the program there. All else belongs beside the code: that is where a look at it costs nothing.
+
 **The made-up herdr, GitHub and Claude Code are there once**, in `dashboard/src/tests/stand_in/`, for the tests in Rust and in shell. They go by
 lists and marks with names: `agents` and `pulls` say what there is, and `gh-down` that GitHub can't be asked. Each name is said in
 `herdr.rs`, `github.rs` or `claude.rs` there, where it counts. What they were asked is in `calls`, and what herdr was told in `told`.
@@ -105,9 +109,9 @@ over three, with `tests/run.sh --part 0/3` and so on. A new test file, or a new 
 CI builds the program for every machine on Linux, also the ones for the Mac, and publishes them when a change of it
 comes to `main` (`panes.yml`). A real Mac only starts both of those for a release, before it's published.
 
-Before it publishes them, `panes.yml` runs the tests of the settings and the panes with the one it built for Linux on ARM. If one
-fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by chance, run it again,
-and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
+Before it publishes them, `panes.yml` runs the tests of the panes, and those in `dashboard/tests/`, with the one it built for
+Linux on ARM. If one fails on `main`, nothing is published, and `install.sh` finds no program for those sources. If it failed by
+chance, run it again, and it publishes them after that: `gh run rerun <run> --failed`. If not, fix it on a branch.
 
 In `dashboard/src/`, each window has a folder: `report/`, `usage/` and `settings/`. So has each script that has
 [moved in](#moving-a-script), such as `quiet/` and `hook/`. In each are the same three, as a file or a folder of files, and `mod.rs`, which only
@@ -247,7 +251,7 @@ Only the program reads and writes settings (`dashboard/src/settings/`). Scripts,
 `skills/heel-settings/settings.sh`, which just starts it: after a change, run `dashboard/build.sh` first. Never read a file of
 settings in a script, and never go on without a value when `settings.sh` fails: what the user has set, such as `Permissions`,
 would then count as not set. Its checks are Rust tests in `dashboard/src/settings/tests/`, which take two seconds together
-(`cargo test --manifest-path dashboard/Cargo.toml`). `tests/test-settings.sh` has only what needs the script itself.
+(`cargo test --manifest-path dashboard/Cargo.toml`), and in `dashboard/tests/program/settings.rs`, for what its process has to do with.
 
 A script that sets a project up can show the table first, as `heel init` does: `heel settings --start`, in the project's folder
 and in any terminal. It exits with 0 if the user went on with enter, and with 1 or 2 if it couldn't be shown. With any other

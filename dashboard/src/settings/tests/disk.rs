@@ -1,0 +1,312 @@
+//! Settings files that are links, that others write at the same moment, or that can't be written.
+
+use super::{is_root, items, mode, App};
+use std::fs;
+use std::os::unix::fs::{symlink, MetadataExt};
+use std::path::{Path, PathBuf};
+use std::thread::{sleep, spawn};
+use std::time::Duration;
+
+/// A folder beside the one of Heel, as of a user who keeps such files together.
+fn dotfiles(app: &App) -> PathBuf {
+    let folder = app.world.folder().join("dotfiles");
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+#[track_caller]
+fn is_link(path: impl AsRef<Path>) {
+    assert!(path.as_ref().is_symlink(), "{} is no link any more", path.as_ref().display());
+}
+
+/// From here on, on that machine. All of them have the same files, by links.
+fn on_machine(app: &mut App, name: &str) {
+    let (data, same) = (app.world.folder().join(name), dotfiles(app));
+    app.place.data = data.to_string_lossy().into_owned();
+    if !data.exists() {
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(same.join("projects")).unwrap();
+        symlink(same.join("settings.md"), app.shared()).unwrap();
+        symlink(same.join("projects"), data.join("projects")).unwrap();
+    }
+}
+
+#[test]
+fn machines_that_share_the_files_agree() {
+    let mut app = App::new();
+    on_machine(&mut app, "a");
+    app.passes("carry");
+    app.passes("--shared | set | Worker model | haiku");
+    app.passes("set | Worker model | sonnet");
+    on_machine(&mut app, "b");
+    assert_eq!(app.passes("carry"), "");
+    app.is("Lead model", "");
+    app.is("Worker model", "sonnet");
+    app.passes("--shared | set | Lead model | opus");
+    on_machine(&mut app, "a");
+    app.is("Lead model", "opus");
+    app.passes("--shared | remove | Lead model");
+    on_machine(&mut app, "c");
+    assert_eq!(app.passes("carry"), "");
+    app.is("Lead model", "");
+    is_link(app.shared());
+    is_link(Path::new(&app.place.data).join("projects"));
+}
+
+/// As when it was killed after it wrote the notes: the old file is still there, whole, and so is its lock.
+#[test]
+fn one_that_was_cut_short_is_finished_without_doubles() {
+    let mut app = App::new();
+    let old = app.old_file();
+    app.passes("tidy");
+    let notes = app.read(&app.notes());
+    app.write(&app.file(), old);
+    let lock = format!("{}/state/settings.lock", app.place.data);
+    symlink("999999", &lock).unwrap();
+    app.passes("tidy");
+    assert_eq!(app.read(&app.notes()), notes);
+    let copies = fs::read_dir(format!("{}/backup/projects", app.place.data)).unwrap();
+    assert_eq!(copies.map(|copy| copy.unwrap().file_name()).collect::<Vec<_>>(), ["app.md"]);
+    assert!(!Path::new(&lock).is_symlink(), "the lock is still there");
+}
+
+/// One that writes to the old file again and again while it's being tidied up.
+#[test]
+fn nothing_is_lost_while_an_older_coordinator_writes() {
+    let mut app = App::new();
+    app.old_file();
+    let file = app.file();
+    let writes = spawn(move || {
+        for number in 1..=40 {
+            let mut all = fs::OpenOptions::new().append(true).create(true).open(&file).unwrap();
+            std::io::Write::write_all(&mut all, format!("- idea {number}\n").as_bytes()).unwrap();
+            drop(all);
+            sleep(Duration::from_millis(1));
+        }
+    });
+    while !writes.is_finished() {
+        app.passes("tidy");
+    }
+    writes.join().unwrap();
+    app.passes("tidy");
+    let notes = app.noted();
+    for number in 1..=40 {
+        let idea = format!("- idea {number}");
+        assert_eq!(notes.lines().filter(|line| *line == idea).count(), 1, "{idea}");
+    }
+}
+
+#[test]
+fn linked_files_stay_links() {
+    let mut app = App::new();
+    app.old_file();
+    let (own, shared) = (dotfiles(&app).join("app.md"), dotfiles(&app).join("settings.md"));
+    fs::rename(app.file(), &own).unwrap();
+    symlink("../../dotfiles/app.md", app.file()).unwrap();
+    app.write(&shared.to_string_lossy(), "");
+    symlink(&shared, app.shared()).unwrap();
+    mode(&shared.to_string_lossy(), 0o600);
+    app.passes("--shared | set | Review | skim");
+    app.passes("--shared | add | English only");
+    app.passes("tidy");
+    is_link(app.file());
+    is_link(app.shared());
+    assert!(!own.is_symlink());
+    assert_eq!(items(&app.read(&shared.to_string_lossy())), "- Review: skim\n- English only");
+    assert_eq!(items(&app.read(&own.to_string_lossy())), "- Merge: me\n- PRs: stacked\n- Compact at: 200k");
+    assert_eq!(fs::metadata(&shared).unwrap().mode() & 0o777, 0o600);
+    assert!(!Path::new(&app.place.data).join("backup/projects/app.md").is_symlink(), "the copy is a link");
+    let mut left: Vec<_> = fs::read_dir(dotfiles(&app)).unwrap().map(|file| file.unwrap().file_name()).collect();
+    left.sort();
+    assert_eq!(left, ["app.md", "settings.md"]);
+}
+
+#[test]
+fn a_linked_folder_stays_a_link() {
+    let mut app = App::new();
+    app.old_file();
+    let (projects, moved) = (Path::new(&app.place.data).join("projects"), dotfiles(&app).join("projects"));
+    fs::rename(&projects, &moved).unwrap();
+    symlink(&moved, &projects).unwrap();
+    app.passes("tidy");
+    app.passes("set | Workers | 2");
+    is_link(&projects);
+    assert!(app.read(&moved.join("notes/app.md").to_string_lossy()).contains("npm ci"));
+    // Or all of it.
+    let (data, all) = (app.place.data.clone(), dotfiles(&app).join("all"));
+    fs::rename(&data, &all).unwrap();
+    symlink(&all, &data).unwrap();
+    app.passes("--shared | set | PRs | stacked");
+    is_link(&data);
+    assert!(all.join("settings.md").is_file());
+}
+
+#[test]
+fn a_link_to_a_file_that_isnt_there_yet_makes_it() {
+    let mut app = App::new();
+    let to = app.world.folder().join("not/yet/settings.md");
+    fs::create_dir_all(&app.place.data).unwrap();
+    symlink(&to, app.shared()).unwrap();
+    app.passes("--shared | set | Review | none");
+    is_link(app.shared());
+    assert!(to.is_file());
+    app.is("Review", "none");
+}
+
+/// What a call says last, behind the warnings.
+fn last(app: &App, lines: usize) -> String {
+    let all: Vec<&str> = app.out.lines().collect();
+    all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+#[test]
+fn a_file_that_is_read_only_can_still_be_read() {
+    if is_root() {
+        return;
+    }
+    let mut app = App::new();
+    app.old_file();
+    let folder = dotfiles(&app).to_string_lossy().into_owned();
+    let own = format!("{folder}/app.md");
+    fs::rename(app.file(), &own).unwrap();
+    symlink(&own, app.file()).unwrap();
+    mode(&folder, 0o500);
+    for _ in 0..2 {
+        app.passes("show");
+        for text in ["couldn't be tidied up", "- the last rule", "- Compact at: 200k"] {
+            app.has(text);
+        }
+        assert_eq!(app.out.matches("npm ci").count(), 1);
+        app.passes("next");
+        assert_eq!(last(&app, 2), "1. Merge: should leads do it?\n2. After merge: in a terminal, run it (#4)");
+    }
+    // Its rules stay there alone, so a change of them counts at once.
+    assert!(!Path::new(&app.notes()).exists(), "it wrote notes");
+    let changed = app.read(&own).replace("npm ci", "make setup").replace("the last rule", "another rule");
+    fs::write(&own, changed).unwrap();
+    app.passes("show");
+    app.has("make setup");
+    app.has("another rule");
+    app.lacks("npm ci");
+    app.lacks("the last rule");
+    // And nothing at all can be written.
+    let all = ["", "/projects", "/state"].map(|name| format!("{}{name}", app.place.data));
+    for folder in &all {
+        fs::create_dir_all(folder).unwrap();
+    }
+    all.iter().rev().for_each(|folder| mode(folder, 0o500));
+    app.passes("show");
+    all.iter().for_each(|folder| mode(folder, 0o700));
+    mode(&folder, 0o700);
+    app.has("- another rule");
+    app.has("1. Merge: should");
+    app.has("| Merge | me |");
+}
+
+#[test]
+fn one_that_cant_be_written_stays_and_still_counts() {
+    if is_root() {
+        return;
+    }
+    let mut app = App::new();
+    let old = app.old_file();
+    let all = ["", "/projects"].map(|name| format!("{}{name}", app.place.data));
+    fs::create_dir_all(format!("{}/state", app.place.data)).unwrap();
+    all.iter().rev().for_each(|folder| mode(folder, 0o500));
+    app.refuses("tidy");
+    all.iter().for_each(|folder| mode(folder, 0o700));
+    assert_eq!(app.read(&app.file()), old);
+    app.is("Review", "skim");
+    app.is("Merge", "me");
+}
+
+#[test]
+fn what_cant_be_written_is_said() {
+    if is_root() {
+        return;
+    }
+    let mut app = App::new();
+    app.passes("set | Review | skim");
+    let projects = format!("{}/projects", app.place.data);
+    mode(&projects, 0o500);
+    app.refuses("pick | Review | none");
+    assert_eq!(last(&app, 1), format!("settings.sh: couldn't write beside {}, so it stays as it is", app.file()));
+    mode(&projects, 0o700);
+    // Nothing is there yet, and nothing can be made.
+    app.place.data = app.world.folder().join("closed").to_string_lossy().into_owned();
+    fs::create_dir(&app.place.data).unwrap();
+    mode(&app.place.data, 0o500);
+    app.refuses("pick | Review | none");
+    assert_eq!(app.out, format!("settings.sh: can't write in {}, so nothing was changed", app.place.data));
+    mode(&app.place.data, 0o700);
+}
+
+// --- What `heel settings` prints, where it's no terminal ---
+
+#[track_caller]
+fn fits(app: &App) {
+    let long = app.out.lines().find(|line| line.chars().count() > 80);
+    assert_eq!(long, None, "it's over 80 columns");
+}
+
+#[test]
+fn a_table_for_people_says_where_each_is_from() {
+    let mut app = App::new();
+    for call in [
+        "--shared | set | Review | skim",
+        "--shared | set | Workers | 3",
+        "--shared | set | Coordinator model | opus xhigh",
+        "--shared | set | Worker effort | high",
+        "--shared | add | Pull requests in English, · with enough words in the rule to need a second line of it",
+        "set | Review | thorough",
+        "set | Merge | me",
+        "set | Worker model | a-model-with-a-name-that-is-longer-than-the-column-is-wide",
+        "add | Setup: npm ci",
+    ] {
+        app.passes(call);
+    }
+    app.passes("show | --terminal");
+    fits(&app);
+    app.has("Settings of app\n\nSetting            Value                                    From\n");
+    app.has(&format!("Review             thorough: a full code review             this project\n{:60}(others: skim)", ""));
+    for line in [
+        "Merge              the coordinator: it merges by itself     this project",
+        "Busy at once       3: leads and workers together            all projects",
+        "PRs                single: one per task                     default",
+        "Coordinator model  opus, effort xhigh                       all projects",
+        "Lead model         not set: Claude Code's own default       default",
+        "Compact at         not set: your own /autocompact decides   default",
+        "Rules for all projects\n\n- Pull requests",
+        "\n  ",
+        "Rules for this project\n\n- Setup: npm ci",
+    ] {
+        app.has(line);
+    }
+    for mark in ["|", "**", "# "] {
+        app.lacks(mark);
+    }
+    assert_eq!(last(&app, 1), "To change them: heel settings in a terminal, or say in Claude what to change.");
+}
+
+#[test]
+fn of_a_project_without_its_own_it_says_what_counts() {
+    let mut app = App::new();
+    app.passes("show | --terminal");
+    fits(&app);
+    app.has("Settings of app");
+    app.has("Merge              you: you merge ");
+    app.lacks("this project");
+    app.lacks("Rules");
+    assert!(!Path::new(&app.place.data).exists(), "looking made files");
+}
+
+#[test]
+fn it_says_where_the_settings_are() {
+    let mut app = App::new();
+    let (shared, own) = (app.shared(), app.file());
+    assert_eq!(app.passes("path"), own);
+    assert_eq!(app.passes("files"), format!("{shared}\n{own}"));
+    app.passes_in("other", &["set", "Merge", "me"]);
+    assert!(!Path::new(&app.file()).exists(), "it wrote app's settings");
+    assert_eq!(app.passes_in("other", &["get", "Merge"]), "me");
+}
