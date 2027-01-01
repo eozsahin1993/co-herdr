@@ -179,7 +179,8 @@ impl At<'_> {
 
     /// The commits that these names have had, as far as their logs go: of a name without one, none.
     pub fn were_at(&self, names: &[&str]) -> Result<Vec<String>> {
-        let mut all: Vec<String> = self.run(&[&WALK[..], &["--format=%H"], names].concat())?.lines().map(str::to_owned).collect();
+        let all = self.run(&[&WALK[..], &["--format=%H"], names, &["--"]].concat())?;
+        let mut all: Vec<String> = all.lines().map(str::to_owned).collect();
         all.sort();
         all.dedup();
         Ok(all)
@@ -508,18 +509,38 @@ pub struct Did {
 impl Did {
     /// Whether that commit was made then.
     pub fn was_made(&self) -> bool {
+        // What comes after that can be the first line of the commit: anything.
+        let (did, how) = self.what.split_once(": ").unwrap_or((&self.what, ""));
         // Of a rebase each one on its way, but not where it starts or ends.
-        let is_old = ["(start)", "(finish)", "(abort)", ": Fast-forward"].iter().any(|old| self.what.contains(old));
-        let on_its_way = ["rebase", "pull"].iter().any(|one| self.what.starts_with(one)) && !is_old;
-        on_its_way || is_made(&self.commit, &self.what) || self.what.contains(": Merge made by")
+        let is_old = how == "Fast-forward" || ["(start)", "(finish)", "(abort)"].iter().any(|old| did.contains(old));
+        let on_its_way = ["rebase", "pull"].iter().any(|one| did.starts_with(one)) && !is_old;
+        on_its_way || is_made(&self.commit, &self.what) || how.starts_with("Merge made by")
     }
 
-    /// Where it came from just as it is, in the words of whoever fetched it.
+    /// Where it came from just as it is, in the words of whoever fetched it. None if they say more than is known here: the word after an
+    /// option can be a part of that.
     pub fn from(&self) -> Option<&str> {
+        const ALONE: [&str; 14] = [
+            "-q",
+            "--quiet",
+            "-v",
+            "--verbose",
+            "-f",
+            "--force",
+            "-n",
+            "--no-tags",
+            "-t",
+            "--tags",
+            "-p",
+            "--prune",
+            "--ff-only",
+            "--depth",
+        ];
         let pull = || self.what.strip_prefix("pull ").filter(|_| self.what.ends_with(": Fast-forward"));
         let words = self.what.strip_prefix("fetch ").or_else(pull)?;
         // As in "fetch -q --depth 1 origin pull/12/head:tried: storing head".
-        words.split(' ').find(|word| !word.starts_with('-') && !word.bytes().all(|c| c.is_ascii_digit()))
+        let mut words = words.split(' ').skip_while(|word| ALONE.contains(word) || word.bytes().all(|c| c.is_ascii_digit()));
+        words.next().filter(|word| !word.starts_with('-'))
     }
 }
 
@@ -628,9 +649,15 @@ impl Stray<'_> {
         Ok(all.into_iter().map(|(commit, when)| (commit, when.parse().unwrap_or_default())).collect())
     }
 
-    /// The commits with a tag that were made before that second.
+    /// The commits with a tag that came with a clone made in that second: not one that was set later, which has a file of its own.
     pub fn tagged_before(&self, when: i64) -> Result<Vec<String>> {
-        let all = self.list("", &["--no-walk", "--tags", &format!("--until={}", when - 1)], "")?;
+        let all = self.run(&["for-each-ref", "--format=%(objectname) %(refname)", "refs/tags"])?;
+        let all = all.lines().filter_map(|line| line.split_once(' ')).filter(|(_, tag)| !Path::new(self.0).join(tag).exists());
+        let all: String = all.map(|(its, _)| format!("{its}\n")).collect();
+        if all.is_empty() {
+            return Ok(vec![]);
+        }
+        let all = self.list("", &["--no-walk", "--stdin", &format!("--until={}", when - 1)], &all)?;
         Ok(all.into_iter().map(|(commit, _)| commit).collect())
     }
 
@@ -659,6 +686,21 @@ impl Stray<'_> {
         }
         let all = self.run(&["ls-tree", "-r", "-z", "--name-only", commit])?;
         Ok(all.split_terminator('\0').map(str::to_owned).collect())
+    }
+
+    /// Those of these folders in that worktree of it that are no repositories of their own for it: git ignores them, or has all that is in
+    /// one as its own files.
+    pub fn passes_over<'a>(&self, worktree: &str, these: &[&'a str]) -> Result<Vec<&'a str>> {
+        let ask = |input: Option<&str>, args: &[&str]| self.ask(input, &["--work-tree", worktree], args);
+        let ignored = said_or_no(ask(Some(&(these.join("\0") + "\0")), &["check-ignore", "-z", "--stdin"]))?.unwrap_or_default();
+        let ignored: HashSet<&str> = ignored.split_terminator('\0').collect();
+        let files = ask(None, &["ls-files", "-z"])?;
+        let files: HashSet<&str> = files.split_terminator('\0').collect();
+        let is_files = |one: &str| {
+            let name = one.strip_prefix(worktree).map(|name| format!("{}/HEAD", name.trim_start_matches('/')));
+            name.is_some_and(|name| files.contains(name.as_str()))
+        };
+        Ok(these.iter().filter(|one| ignored.contains(**one) || is_files(one)).copied().collect())
     }
 
     /// What isn't committed in that worktree of it, each file by itself. Not that one is gone: there is nothing to lose.

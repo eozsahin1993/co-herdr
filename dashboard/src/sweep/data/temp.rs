@@ -4,7 +4,7 @@
 //! Only what surely belongs to those sessions goes, by the agent's own record of them, and nothing that is still in use or has something
 //! that is nowhere else. In any doubt it stays, and somebody is told.
 
-use super::only::{let_in, shown, why, Elsewhere, Told};
+use super::only::{let_in, shown, why, Elsewhere, Found, Told};
 use super::{known, there, Place};
 use crate::agents;
 use crate::ask::git::At;
@@ -119,6 +119,16 @@ impl Place {
         let elsewhere = Elsewhere { project: &self.repo.common, trees: &trees, commits: &commits, all: &all };
 
         let mut cleared = Cleared::default();
+        for aside in mem::take(&mut left.going).into_iter().filter(|aside| aside.contains(ASIDE) && Path::new(aside).exists()) {
+            let size = Used::now().leaves(Path::new(&aside)).and_then(|()| size(Path::new(&aside)).map_err(Stays::Unsure));
+            match size.and_then(|size| delete_aside(Path::new(&aside)).map(|()| size.on_disk)) {
+                Ok(freed) => cleared.frees(freed),
+                Err(why) => {
+                    left.going.push(aside.clone());
+                    cleared.stays.push((aside, why));
+                }
+            }
+        }
         for folder in left.folders.iter().filter(|folder| !all.iter().any(|one| one == Path::new(folder))) {
             let why = "nothing says any more which session it belongs to, as its conversation is gone";
             cleared.stays.push((folder.clone(), Stays::Unsure(why.to_owned())));
@@ -135,7 +145,7 @@ impl Place {
         let (others, mut judged, mut waiting): (Vec<_>, _, _) = (others.collect(), vec![], all.clone());
         loop {
             let (used, runs) = (Used::now(), left.processes.iter().any(|one| still_runs(one)));
-            judged.extend(mem::take(&mut waiting).into_iter().map(|folder| {
+            let may = |folder: PathBuf| {
                 let unsure = |why: &str| Err(Stays::Unsure(why.to_owned()));
                 let may = match () {
                     () if go_on.contains(&folder) => unsure("its conversation goes on in another worktree"),
@@ -143,21 +153,28 @@ impl Place {
                     () if runs => Err(Stays::Runs),
                     () => used.leaves(&folder),
                 };
-                match may {
-                    Ok(()) => judge(folder, &elsewhere, left),
-                    Err(why) => Judged { needs: elsewhere.needs(&folder), folder, why: vec![why], was: None },
+                (folder, may)
+            };
+            let all: Vec<_> = mem::take(&mut waiting).into_iter().map(may).collect();
+            // While none may go, nobody has to know what those need that are looked at again.
+            let none_goes = all.iter().all(|(_, may)| may.is_err()) && judged.iter().all(|one: &Judged| !one.why.is_empty());
+            judged.extend(all.into_iter().map(|(folder, may)| match may {
+                Ok(()) => judge(folder, &elsewhere, &left.agreed),
+                Err(why) => {
+                    let needs = if none_goes && why.is_for_now() { vec![] } else { elsewhere.needs(&folder) };
+                    Judged { needs, folder, why: vec![why], was: None }
                 }
             }));
             while let Some(next) = next(&judged, &others) {
-                match delete(&judged[next], |folder| self.is_going(left, folder)) {
+                match self.delete_folder(left, &mut judged[next]) {
                     Ok(freed) => {
-                        cleared.freed = Some(cleared.freed.unwrap_or_default() + freed);
+                        cleared.frees(freed);
                         judged.remove(next);
                     }
                     Err(why) => judged[next].why.push(why),
                 }
             }
-            let is_for_now = |one: &Judged| matches!(one.why[..], [Stays::Runs | Stays::Open | Stays::Written]);
+            let is_for_now = |one: &Judged| matches!(&one.why[..], [why] if why.is_for_now());
             if looks == 0 || !judged.iter().any(is_for_now) {
                 break;
             }
@@ -177,12 +194,41 @@ impl Place {
         cleared
     }
 
-    /// Writes down that this one may go, right before it does. Cut off halfway, nobody could tell that of the rest any more.
-    fn is_going(&self, left: &mut Left, folder: &Path) {
-        left.going.push(shown(folder));
-        left.going.dedup();
+    /// Deletes one that may go, and says how many bytes that freed. It gets another name for that: cut off halfway, the rest can't be judged
+    /// any more, and where it was, a session that goes on can have made a new one by then.
+    fn delete_folder(&self, left: &mut Left, one: &mut Judged) -> std::result::Result<u64, Stays> {
+        let folder = &one.folder;
+        // Once more, as all that was done since then can take a while.
+        Used::now().leaves(folder)?;
+        let size = size(folder).map_err(Stays::Unsure)?;
+        if one.was != Some(size.written) {
+            return Err(Stays::Written);
+        }
+        let aside = PathBuf::from(format!("{}{ASIDE}{:.3}", shown(folder), now()));
+        left.going.push(shown(&aside));
         // A full disk must not keep it there.
         let _ = self.keep(left);
+        // A link that is there by now is no more than that.
+        fs::rename(folder, &aside).map_err(cant_be_deleted)?;
+        one.folder = aside.clone();
+        delete_aside(&aside)?;
+        left.going.retain(|one| *one != shown(&aside));
+        Ok(size.on_disk)
+    }
+}
+
+/// What the name of one that is being deleted has in it.
+const ASIDE: &str = ".heel-deletes-";
+
+fn cant_be_deleted(error: io::Error) -> Stays {
+    Stays::Unsure(format!("it can't be deleted: {error}"))
+}
+
+/// It never follows a link, also not one that gets there meanwhile.
+fn delete_aside(aside: &Path) -> std::result::Result<(), Stays> {
+    match fs::remove_dir_all(aside) {
+        Err(error) if aside.exists() => Err(cant_be_deleted(error)),
+        _ => Ok(()),
     }
 }
 
@@ -318,19 +364,14 @@ struct Judged {
 }
 
 /// Of one that nothing uses.
-fn judge(folder: PathBuf, elsewhere: &Elsewhere, left: &Left) -> Judged {
+fn judge(folder: PathBuf, elsewhere: &Elsewhere, agreed: &[String]) -> Judged {
     let_in(&folder);
     // Before anything is looked at: whatever is written there from now on can be missed.
     let was = size(&folder);
-    let mut unsure: Vec<String> = was.as_ref().err().cloned().into_iter().collect();
-    let (mut only, mut needs) = (vec![], vec![]);
-    if !left.going.contains(&shown(&folder)) {
-        let found = elsewhere.only_in(&folder);
-        (only, needs) = (found.only, found.needs);
-        unsure.splice(..0, found.unsure.into_iter().filter(|why| was.as_ref().err() != Some(why)));
-    }
-    only.retain(|one| !left.agreed.contains(&one.key()));
-    let mut why: Vec<Stays> = unsure.into_iter().map(Stays::Unsure).collect();
+    let Found { mut only, unsure, needs } = elsewhere.only_in(&folder);
+    only.retain(|one| !agreed.contains(&one.key()));
+    let unsure = unsure.into_iter().filter(|why| was.as_ref().err() != Some(why)).chain(was.as_ref().err().cloned());
+    let mut why: Vec<Stays> = unsure.map(Stays::Unsure).collect();
     why.extend(Some(only).filter(|only| !only.is_empty()).map(Stays::Only));
     Judged { folder, why, needs, was: was.ok().map(|size| size.written) }
 }
@@ -349,23 +390,6 @@ fn next(all: &[Judged], others: &[Judged]) -> Option<usize> {
     let is_free = |one: &Judged| may_go(one) && !all.iter().any(|other| needs(other, one));
     // Two can need each other.
     all.iter().position(is_free).or_else(|| all.iter().position(may_go))
-}
-
-/// Deletes one that may go, and says how many bytes that freed.
-fn delete(one: &Judged, begins: impl FnOnce(&Path)) -> std::result::Result<u64, Stays> {
-    let folder = &one.folder;
-    // Once more, as all that was done since then can take a while.
-    Used::now().leaves(folder)?;
-    let size = size(folder).map_err(Stays::Unsure)?;
-    if one.was != Some(size.written) {
-        return Err(Stays::Written);
-    }
-    begins(folder);
-    match fs::remove_dir_all(folder) {
-        // It never follows a link, also not one that gets there meanwhile.
-        Err(error) if folder.exists() => Err(Stays::Unsure(format!("it can't be deleted: {error}"))),
-        _ => Ok(size.on_disk),
-    }
 }
 
 /// How big a folder is, and what tells a write there.

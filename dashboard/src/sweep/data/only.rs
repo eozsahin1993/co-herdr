@@ -153,11 +153,18 @@ impl Elsewhere<'_> {
     pub fn only_in(&self, folder: &Path) -> Found {
         let Inside { repos, trees, copies, unsure } = look(folder, self.project);
         let needs = self.needed(folder, &repos);
-        let (mut found, mut made_up) = (Found { unsure, needs, ..Found::default() }, HashSet::new());
+        let (mut found, mut passed) = (Found { unsure, needs, ..Found::default() }, HashSet::new());
+        let around = trees.iter().map(|(tree, git)| (tree, text(git))).chain(copies.iter().map(|copy| (copy, Ok(self.project))));
+        for (tree, git) in around {
+            passed.extend(git.map(|git| self.passed_over(tree, git, &repos)).unwrap_or_default());
+        }
         for git in &repos {
             let worktrees = worktrees(git).unwrap_or_else(|why| found.cant_tell(why));
             if let Some(tree) = worktrees.iter().find(|tree| !tree.starts_with(folder)) {
                 found.unsure.push(format!("{} is a worktree of {}", tree.display(), git.display()));
+            }
+            if passed.contains(git) {
+                continue;
             }
             let only = |(commit, line): (String, String)| {
                 let what = format!("{} {line}", commit.get(..7).unwrap_or(&commit));
@@ -165,7 +172,7 @@ impl Elsewhere<'_> {
             };
             match self.commits_only_in(git, &[]) {
                 Ok(Some(commits)) => found.only.extend(commits.into_iter().map(only)),
-                Ok(None) => drop(made_up.insert(git.clone())),
+                Ok(None) => drop(passed.insert(git.clone())),
                 Err(why) => found.unsure.push(why),
             }
         }
@@ -178,7 +185,7 @@ impl Elsewhere<'_> {
                 Ok(common) if !repos.contains(&common) => {
                     found.unsure.push(format!("{}: its repository can't be read", tree.display()))
                 }
-                Ok(common) if made_up.contains(&common) => {}
+                Ok(common) if passed.contains(&common) => {}
                 Ok(_) => match text(git).and_then(|git| Ok((git, text(tree)?))) {
                     Ok((its, at)) => {
                         found.add_files(tree, Stray(its).uncommitted(at), false, self.project);
@@ -215,6 +222,31 @@ impl Elsewhere<'_> {
             }
         }
         found
+    }
+
+    /// Those in that clone or copy that git passes over there, as the packages that a build has got. They go like other files that it ignores,
+    /// as they do with the topic's own worktree. But not one with a commit of the project.
+    fn passed_over(&self, tree: &Path, git: &str, repos: &[PathBuf]) -> Vec<PathBuf> {
+        let is_inner = |git: &&PathBuf| top(git).starts_with(tree) && top(git) != tree && !git.starts_with(tree.join(".git"));
+        let inner: Vec<&PathBuf> = repos.iter().filter(is_inner).collect();
+        let (Some(at), names) = (tree.to_str(), inner.iter().filter_map(|git| top(git).to_str()).collect::<Vec<_>>()) else {
+            return vec![];
+        };
+        if names.is_empty() {
+            return vec![];
+        }
+        // Where git can't tell, each is looked at.
+        let passed = Stray(git).passes_over(at, &names).unwrap_or_default();
+        let is_another = |git: &PathBuf| match text(git).map(|git| Stray(git).first_commits()) {
+            Ok(Ok(first)) => {
+                let first: Vec<&str> = first.iter().map(|(commit, _)| commit.as_str()).collect();
+                Stray(self.project).has(&first, "commit").is_ok_and(|its| !its.contains(&true))
+            }
+            // In a copy of the worktree one can have its commits from there. It was looked at when that was there still.
+            _ => borrows(git).iter().any(|from| !from.exists() && self.trees.iter().any(|tree| from.starts_with(tree))),
+        };
+        let is_passed = |git: &&PathBuf| top(git).to_str().is_some_and(|name| passed.contains(&name)) && is_another(git);
+        inner.into_iter().filter(is_passed).cloned().collect()
     }
 
     /// The commits that are only in that repository, each with its first line. None if it's one that was made up there.
@@ -271,7 +303,11 @@ impl Elsewhere<'_> {
         let made_here: HashSet<&str> = made_here.map(|did| did.commit.as_str()).collect();
         others.sort();
         others.dedup();
+        let mut only_looked_at = HashSet::new();
         for other in others {
+            if let Some(from) = lent(Path::new(&other)).iter().find(|from| self.folder_of(from).is_some()) {
+                return Err(format!("{other} has something from {}", from.display()));
+            }
             let all: Vec<&str> = commits.iter().map(|(commit, _)| commit.as_str()).collect();
             let there = Stray(&other).has(&all, "commit").map_err(failed)?;
             if !there.contains(&true) {
@@ -282,10 +318,16 @@ impl Elsewhere<'_> {
             let led_to = Stray(&other).all_commits(if other == self.project { self.commits } else { &[] }).map_err(failed)?;
             let mut there = there.into_iter();
             commits.retain(|(commit, _)| {
-                there.next() != Some(true) || made_here.contains(commit.as_str()) && !led_to.contains(commit)
+                let (is_there, is_left) =
+                    (there.next() == Some(true), made_here.contains(commit.as_str()) && !led_to.contains(commit));
+                if is_there && is_left {
+                    only_looked_at.insert(commit.clone());
+                }
+                !is_there || is_left
             });
         }
-        // One beside it goes too. But what is no loss there is none here, as in the copies that a build makes of a clone of its own.
+        // One beside it goes too. But what is no loss there is none here, as in the copies that a build makes of a clone of its own. Only that
+        // one can't know that a commit was made here.
         beside.sort();
         beside.dedup();
         for other in beside {
@@ -296,7 +338,7 @@ impl Elsewhere<'_> {
                 let only: HashSet<String> = only.into_iter().map(|(commit, _)| commit).collect();
                 let known = commits_in(other, &[], &[])?.into_iter().map(|(commit, _)| commit);
                 let known: HashSet<String> = known.filter(|commit| !only.contains(commit)).collect();
-                commits.retain(|(commit, _)| !known.contains(commit));
+                commits.retain(|(commit, _)| !known.contains(commit) || only_looked_at.contains(commit));
             }
         }
         Ok(Some(commits))
@@ -398,7 +440,8 @@ fn commits_in(git: &Path, kept: &[&str], came: &[String]) -> Told<Vec<(String, S
     Ok(all)
 }
 
-/// Whether nothing was pushed or fetched into a bare clone since it was made: git writes all names into one file then, and HEAD last.
+/// Whether nothing was pushed or fetched into a bare clone since it was made: git writes all commits into one file then, all names into
+/// another one, and HEAD last. When it packs them anew, the commits are the last ones.
 fn is_as_cloned(git: &Path) -> bool {
     fn is_empty(folder: &Path) -> bool {
         let all = fs::read_dir(folder).and_then(|all| all.collect::<io::Result<Vec<_>>>());
@@ -406,7 +449,12 @@ fn is_as_cloned(git: &Path) -> bool {
     }
     let when = |name: &str| fs::symlink_metadata(git.join(name)).map(|about| (about.mtime(), about.mtime_nsec()));
     let (Ok(settings), Ok(names), Ok(head)) = (when("config"), when("packed-refs"), when("HEAD")) else { return false };
-    settings <= head && names <= head && is_empty(&git.join("refs")) && git_folders(git).len() == 1
+    let all = |folder: &str| fs::read_dir(git.join(folder)).into_iter().flatten().flatten().map(|one| one.file_name());
+    let packs: Vec<_> = all("objects/pack").filter(|name| name.to_string_lossy().ends_with(".pack")).collect();
+    let [pack] = packs.as_slice() else { return false };
+    let is_packed = when(&format!("objects/pack/{}", pack.to_string_lossy())).is_ok_and(|pack| pack <= names);
+    let has_one = is_packed && all("objects").all(|name| name == "pack" || name == "info");
+    has_one && settings <= head && names <= head && is_empty(&git.join("refs")) && git_folders(git).len() == 1
 }
 
 /// How a repository was cloned, and from where, by its log.
@@ -430,11 +478,14 @@ fn fetched(git: &Path) -> Vec<(String, How)> {
 
 /// Where it has commits and files from without having them itself, as with `git clone --shared`, or where that folder itself leads.
 fn lent(git: &Path) -> Vec<PathBuf> {
+    [git.join("objects")].into_iter().chain(borrows(git)).filter_map(|from| fs::canonicalize(from).ok()).collect()
+}
+
+/// The first ones of those, as they're written there.
+fn borrows(git: &Path) -> Vec<PathBuf> {
     let objects = git.join("objects");
-    let mut all: Vec<PathBuf> = fs::canonicalize(&objects).into_iter().collect();
-    let others = fs::read(objects.join("info/alternates")).unwrap_or_default();
-    all.extend(String::from_utf8_lossy(&others).lines().filter_map(|line| fs::canonicalize(objects.join(line)).ok()));
-    all
+    let all = fs::read(objects.join("info/alternates")).unwrap_or_default();
+    String::from_utf8_lossy(&all).lines().map(|line| objects.join(line)).collect()
 }
 
 /// Changes with each write there, to that file or to one in that folder.

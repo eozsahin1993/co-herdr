@@ -310,7 +310,7 @@ object! {
         pub processes: Vec<String>,
         /// What is only in these folders, and the user agreed to lose.
         pub agreed: Vec<String>,
-        /// Those of the folders that may go for sure, and where that has begun: it can be cut off.
+        /// Those that were being deleted, by the name that they got for that: it can be cut off.
         pub going: Vec<String>,
         /// When its worktree was removed. None if nobody came to write that down.
         pub gone: Option<f64>,
@@ -336,10 +336,23 @@ pub enum Stays {
     Unsure(String),
 }
 
+impl Stays {
+    /// Whether that can be over in a moment.
+    pub fn is_for_now(&self) -> bool {
+        matches!(self, Stays::Runs | Stays::Open | Stays::Written)
+    }
+}
+
 /// What became of them.
 #[derive(Debug, Default, PartialEq)]
 pub struct Cleared {
     /// How many bytes were freed. None if none of them went.
     pub freed: Option<u64>,
     pub stays: Vec<(String, Stays)>,
+}
+
+impl Cleared {
+    pub fn frees(&mut self, bytes: u64) {
+        self.freed = Some(self.freed.unwrap_or_default() + bytes);
+    }
 }
