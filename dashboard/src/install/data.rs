@@ -27,7 +27,7 @@ fn is_free(path: &Path) -> bool {
 }
 
 /// All in that folder but what is hidden, by name. None if there is no such folder.
-fn all_in(folder: &Path) -> Vec<PathBuf> {
+pub fn all_in(folder: &Path) -> Vec<PathBuf> {
     let mut all: Vec<_> = fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path()).collect();
     all.retain(|file| !name_of(file).starts_with('.'));
     all.sort();
@@ -87,7 +87,9 @@ pub fn uses(here: &str) {
 /// Checks that release out. Its own install.sh and `heel uninstall` can be from before that note, and before a program was called as this
 /// one is. So neither stays, unless that release runs the same program: what they don't know would count as the user's.
 pub fn goes_to(here: &str, tag: &str) -> ask::Result<()> {
-    git::At(here).goes_to_tag(tag)?;
+    let git = git::At(here);
+    git.gets_tag(tag)?;
+    git.goes_to_tag(tag)?;
     uses(here);
     let names = format!("{here}/dashboard/binary.sh");
     if let Ok(its) = ask::run("bash", &["-c", "source \"$0\" && echo \"$program\"", &names]) {

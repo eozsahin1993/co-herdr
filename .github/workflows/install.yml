@@ -1,8 +1,8 @@
 name: install
 
 # get.sh and heel init from nothing, with the real downloads: tests/from-nothing.sh. Only for changes that can break it, as it
-# depends on other people's servers. tests/test-get.sh and test-init.sh, with stand-ins, run in checks.yml each time, and here
-# with an old bash, as does dashboard/build.sh.
+# depends on other people's servers. tests/test-get.sh and test-init.sh have stand-ins, and run in checks.yml each time. Here they
+# run with an old bash, as does dashboard/build.sh.
 # Only on Linux: release.yml does it on a Mac, before a version is published.
 on:
   push:
@@ -44,9 +44,11 @@ jobs:
           'bin'
           'agents'
           'dashboard/*.sh'
+          'dashboard/src/get'
           'dashboard/src/init'
           'dashboard/src/install'
           'dashboard/src/installed.rs'
+          'dashboard/src/system.rs'
           'dashboard/src/herdr_config'
           'dashboard/src/ask'
           'dashboard/src/version'

@@ -3,7 +3,10 @@
 # and so does whatever needs the program when it isn't there, as after a `git pull`: it sets HEEL_RAN to what the user ran, so
 # that this can say what to run again. With the program there already, it does nothing.
 #
-#   fetch.sh [--dry-run]
+#   fetch.sh [--dry-run | --newest]
+#
+# --newest: the one of main's last version that has one, beside this checkout's and under its own name. It's for `heel update`, from a
+# version whose program can't be had: see bin/heel.
 #
 # `heel update` of every earlier version runs this one of the new version, in a folder without bin/ beside it.
 # CI builds it for each change of its sources on main (.github/workflows/panes.yml), and
@@ -25,17 +28,26 @@ clear_others() {
     rm -f "$old"
   done
 }
+releases=${HEEL_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/download}
+if [[ ${1:-} == --newest ]]; then
+  program_key=$(curl -fsSL --retry 2 --connect-timeout 10 --max-time 30 "$releases/panes-newest/key" 2>/dev/null) || program_key=""
+  [[ $program_key =~ ^[0-9a-f]{12}$ ]] || { echo "missing  Heel's newest program: GitHub couldn't be asked which one that is" >&2; exit 1; }
+  program="$program_dir/bin/heel-$program_key"
+  # It's not this checkout's, so nothing else has to do with it.
+  link_settings() { :; }
+  clear_others() { :; }
+fi
 if [[ -x $program ]]; then
   if [[ ${1:-} != --dry-run ]]; then link_settings && clear_others || true; fi
   echo "ok       $program"; exit 0
 fi
-from="${HEEL_PANES_URL:-https://github.com/eozsahin1993/herdr-heel/releases/download}/panes-$program_key"
+from="$releases/panes-$program_key"
 if [[ ${1:-} == --dry-run ]]; then echo "would download $from for this machine, to $program"; exit 0; fi
 
 again=${HEEL_RAN:-$program_dir/fetch.sh}
 # fail <what happened> <what to do> [<exit status>]
 fail() {
-  { mkdir -p "$program_dir/bin" && echo "$program_key" >"$program_dir/bin/failed"; } 2>/dev/null || true  # see fetch_failed
+  { mkdir -p "$program_dir/bin" && echo "$program_key" >"$program_dir/bin/failed"; } 2>/dev/null || true  # see fetch_failed: by its key
   printf "missing  Heel's program%s: %s\n         %s\n" "${HEEL_RAN:+, which $HEEL_RAN needs}" "$1" "$2" >&2
   exit "${3:-1}"
 }

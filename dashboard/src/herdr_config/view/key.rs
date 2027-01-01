@@ -75,8 +75,11 @@ pub fn cant_write(path: &str, unwritten: &Unwritten) -> String {
 }
 
 /// `cant` is why, where it can't be changed at all.
-pub fn stays(path: &str, cant: Option<super::Cant>) -> String {
-    let why = cant.map_or_else(|| format!("the key in {path} isn't as Heel wrote it"), |cant| super::cant(path, cant));
+pub fn why_it_stays(path: &str, cant: Option<super::Cant>) -> String {
+    cant.map_or_else(|| format!("the key in {path} isn't as Heel wrote it"), |cant| super::cant(path, cant))
+}
+
+pub fn stays(why: &str) -> String {
     format!("heel: {why}, so it stays as it is. Take it out by hand")
 }
 

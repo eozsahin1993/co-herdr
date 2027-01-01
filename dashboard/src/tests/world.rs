@@ -49,6 +49,9 @@ pub struct Branch {
     pub log: Vec<String>,
 }
 
+/// What the real herdr says if it doesn't run, where that matters. Else it's enough that it fails.
+const NOT_RUNNING: &str = r#"{"id":"cli","error":{"code":"server_not_running","message":"no herdr server is running"}}"#;
+
 /// A project's repository.
 pub struct Repo {
     pub branches: Vec<Branch>,
@@ -208,6 +211,11 @@ pub fn forgets(names: &[&str]) -> bool {
     .is_some()
 }
 
+/// The program has these in its environment from now on. False in a test without a world.
+pub fn gives(all: &[(&'static str, &str)]) -> bool {
+    here(|here| here.state.borrow_mut().sets.extend(all.iter().map(|(name, value)| (*name, (*value).to_owned())))).is_some()
+}
+
 /// None in a test without a world, and for a script that the test itself has put into its home folder: then the command is run.
 pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<End, Why>> {
     let (command, args) =
@@ -255,6 +263,10 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
             }
             ("gh", _) => github::run(&mut state.files, args),
             ("claude", _) => claude::run(&mut state.files, args),
+            ("herdr", ["agent", "list"]) if state.files.has("herdr-down") => Some(Said::fails(1, NOT_RUNNING)),
+            ("herdr", ["session", "list", ..]) if state.files.has("herdr-down") => {
+                Some(Said::text("{\"sessions\": [{\"name\": \"default\", \"running\": false}]}\n"))
+            }
             ("herdr", _) if state.files.has("herdr-down") && args != ["server"] => Some(Said::fails(1, "")),
             // `herdr-slow`: it's there, but the socket gives no answer, nor the first command that begins with that.
             ("herdr", _) if state.files.text("herdr-slow").is_some_and(|slow| args.join(" ").starts_with(&slow)) => {
@@ -315,6 +327,7 @@ pub fn end_of(command: &str, args: &[&str], limit: Duration) -> Option<Result<En
                 let list = address.strip_suffix("/latest").unwrap_or_default();
                 Some(Said::text(&state.files.text("latest").map_or(list.to_owned(), |tag| format!("{list}/tag/{tag}"))))
             }
+            ("uname", [what]) => Some(Said::text(if *what == "-s" { "Darwin\n" } else { "arm64\n" })),
             // `commands`: with what each process on this computer was started. Without it, that can't be told.
             ("ps", ["-axww", "-o", "command="]) => Some(Said::text(&state.files.text("commands").unwrap_or_default())),
             // Every pane has the shell 100 here. What it has started is in `children`, a line for each. `children-change`: there is another
@@ -523,6 +536,9 @@ impl State {
             ["-C", path, "rev-parse", "--show-toplevel"] => tree(on(path)?) + "\n",
             ["rev-parse", "--path-format=absolute", "--git-common-dir"] => main + "/.git\n",
             // `no-remote`: the repository was made here, not cloned, and so it doesn't know at which branch new ones begin.
+            ["-C", path, "symbolic-ref", "--quiet", "HEAD"] => {
+                format!("refs/heads/{}\n", on(path).map_or("main", |branch| branch.name.as_str()))
+            }
             ["-C", path, "symbolic-ref", "--quiet", "--short", name] => match *name {
                 "HEAD" => on(path).map_or("main", |branch| branch.name.as_str()).to_owned() + "\n",
                 _ => (!self.files.has("no-remote")).then(|| "origin/main\n".to_owned())?,
@@ -671,7 +687,7 @@ impl State {
             ["rev-parse", "--show-toplevel"] => Some(Said::text(&(clone + "\n"))),
             ["rev-parse", "--short", "HEAD"] => Some(Said::text("abc1234\n")),
             ["symbolic-ref", ..] if !self.files.has("clone-on") => Some(Said::fails(1, "")),
-            ["symbolic-ref", ..] => says("clone-on"),
+            ["symbolic-ref", ..] => Some(Said::text(&format!("refs/heads/{}", self.files.text("clone-on")?))),
             ["tag", ..] => says("clone-tags"),
             ["describe", ..] => Some(Said::fails(128, "fatal: No names found")),
             ["status", "--porcelain", "--untracked-files=no"] => says("clone-changes"),
@@ -683,7 +699,7 @@ impl State {
             }
             ["fetch", ..] if self.files.has("offline") => Some(Said::fails(128, "fatal: unable to access GitHub")),
             ["fetch", ..] => Some(Said::nothing()),
-            ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", tag] => {
+            ["-c", "advice.detachedHead=false", "checkout", "--quiet", "--no-overwrite-ignore", "--detach", tag] => {
                 self.files.remove("clone-on");
                 self.files.put("clone-tags", &format!("{}\n", tag.strip_prefix("refs/tags/")?));
                 Some(Said::nothing())
@@ -1273,6 +1289,11 @@ impl World {
     /// Every command that was run.
     pub fn calls(&self) -> Vec<String> {
         self.lines("calls")
+    }
+
+    /// The questions to the user.
+    pub fn asked(&self) -> Vec<String> {
+        self.lines("asked")
     }
 
     fn lines(&self, name: &str) -> Vec<String> {

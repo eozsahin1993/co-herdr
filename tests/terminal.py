@@ -5,8 +5,9 @@
     terminal.py --none -- <command>...                without any terminal, as in CI
 
 A text that starts with "$ " is a command instead: the keys are typed once it succeeds. They come a moment after the text, as what
-asks may still be setting the terminal up, and then they would be lost: 0.2 seconds, or $TERMINAL_PAUSE. Keys can have \\r, \\x03 and the like. Texts are waited for in order, each after the last one. It
-ends with the command's exit status, or 124 after 60 seconds ($TERMINAL_SECONDS).
+asks may still be setting the terminal up, and then they would be lost: 0.2 seconds, or $TERMINAL_PAUSE. Keys can have \\r, \\x03 and the like.
+"close" in their place closes the window. Texts are waited for in order, each after the last one. It ends with the command's exit
+status, or 124 after 60 seconds ($TERMINAL_SECONDS).
 """
 import fcntl
 import os
@@ -27,7 +28,8 @@ if steps == ['--none']:
 
 pid, tty = pty.fork()
 if not pid:
-    signal.signal(signal.SIGINT, signal.SIG_DFL)  # a test in the background has it ignored
+    for one in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP):
+        signal.signal(one, signal.SIG_DFL)  # a test in the background has them ignored
     os.environ['TERM'] = 'xterm-256color'  # there is none in CI
     os.execvp(command[0], command)
 fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 160, 0, 0))
@@ -53,6 +55,10 @@ while True:
         text, keys = waits.pop(0)
         seen = len(out) if text.startswith(b'$ ') else out.index(text, seen) + len(text)
         time.sleep(float(os.environ.get('TERMINAL_PAUSE', 0.2)))
+        if keys == b'close':
+            os.close(tty)
+            signal.alarm(int(limit))  # if it doesn't end by that
+            break
         os.write(tty, keys)
     if time.time() > end:
         os.kill(pid, signal.SIGKILL)

@@ -3,7 +3,7 @@
 use super::logic::{Cant, Config, Left, Unwritten};
 use crate::ask::{herdr, says};
 use crate::settings::logic::lines::{bytes, text};
-use crate::system::place_to_keep;
+use crate::system::{is_nothing, lost_on_the_way, place_to_keep, Calm};
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, File};
 use std::io;
@@ -31,6 +31,18 @@ pub fn look() -> Config {
     Config { path: named, text: read.map(|read| text(&read)), cant }
 }
 
+/// Why what is in that file can't be told. None if there is no such file, and no folder on the way there that is only away.
+pub fn cant_read(path: &str) -> Option<String> {
+    let path = Path::new(path);
+    let error = fs::read(path).err()?;
+    if !is_nothing(&error) {
+        return Some(error.to_string());
+    }
+    let lost = lost_on_the_way(path)?;
+    let it = if lost == path { "it".to_owned() } else { lost.display().to_string() };
+    Some(format!("{it} leads to what isn't there now"))
+}
+
 /// For a name alone, as in HERDR_CONFIG_PATH=config.toml, it's the one that this runs in.
 fn folder_of(path: &Path) -> &Path {
     path.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."))
@@ -49,6 +61,7 @@ pub fn write(config: &Config, new: &str) -> Result<Option<String>, Unwritten> {
 
 /// With `writes` in place of the disk, as a test can't fill that up.
 pub fn write_by(writes: Writes, config: &Config, new: &str) -> Result<Option<String>, Unwritten> {
+    let _calm = Calm::new(); // halfway, it would be neither the old one nor the new one
     let path = Path::new(&config.path);
     let before = |error: io::Error| Unwritten { why: error.to_string(), left: Left::AsItWas };
     fs::create_dir_all(folder_of(path)).map_err(before)?;

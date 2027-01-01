@@ -301,9 +301,6 @@ Who calls whom, and which files the sessions talk through, is on [a page of its 
 
 ```
 bin/heel                 the command: hands on to the program, which starts a coordinator, or to the scripts beside it
-bin/key.sh               takes that key out of herdr's config, for heel uninstall
-bin/uninstall.sh         heel uninstall
-bin/version.sh           heel --version and heel update
 bin/installed.sh         where Heel's own files are, for all the scripts
 bin/guard.sh             the hook that refuses a coordinator changes
 bin/starter.sh           what the scripts that are in the program now are links to: it runs that
@@ -311,10 +308,12 @@ roles/coordinator.md     the coordinator's role, loaded as its system prompt
 skills/                  the skills above
 dashboard/               the panes beside a coordinator, in Rust, and the status line that saves the limits
 dashboard/src/init/      heel init and heel <name>: logins, trust, the settings, herdr itself, and the start
+dashboard/src/update/    heel update. heel --version is in version/ beside it
+dashboard/src/uninstall/ heel uninstall
 dashboard/src/open/      heel open, /heel, and what the key in herdr does
 dashboard/src/resume/    heel resume: brings coordinators back after a restart of herdr
 agents/                  what is special about Claude Code, and how to add another agent
-get.sh                   gets what is missing, and Heel itself: what people pipe into bash
+get.sh                   gets the program, which then gets what is missing, and Heel itself: dashboard/src/get/. What people pipe into bash
 install.sh               gets the program, which then links it all into place: dashboard/src/install/
 herdr-plugin.toml        what makes this repo a plugin of herdr
 release/release.sh       checks a version's tag, writes the notes, and publishes the release, in CI

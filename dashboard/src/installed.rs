@@ -30,6 +30,16 @@ pub struct Places {
     pub state: PathBuf,
 }
 
+impl Places {
+    /// With ~ for the home folder.
+    pub fn short(&self, path: &Path) -> String {
+        match path.strip_prefix(&self.home) {
+            Ok(rest) if rest != Path::new("") => format!("~/{}", rest.display()),
+            _ => path.display().to_string(),
+        }
+    }
+}
+
 /// These places, or why there are none.
 pub fn places() -> Result<Places, String> {
     let around = Around::now();
@@ -37,6 +47,11 @@ pub fn places() -> Result<Places, String> {
     let state = in_set(&around.state).unwrap_or_else(|| home.join(".local/state/heel"));
     around.keep_in(&state)?;
     Ok(Places { at_home: home.join(".config/heel"), data, state, home })
+}
+
+/// Why that folder may not be changed, if it's outside of the one that all has to stay in.
+pub fn may_use(folder: &Path) -> Result<(), String> {
+    Around::now().keep_in(folder)
 }
 
 impl Around {

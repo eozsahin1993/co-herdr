@@ -41,6 +41,53 @@ pub fn updates_sidebar(dry: bool) -> Result<String, String> {
     }
 }
 
+/// What Heel put into the config, for `heel uninstall`, which takes it out again.
+pub struct Ours {
+    /// Where that is.
+    pub path: String,
+    plugin: String,
+    pub has_key: bool,
+    pub has_look: bool,
+    /// Why neither is known, if it's there and can't be read.
+    pub hidden: Option<String>,
+}
+
+pub fn ours() -> Ours {
+    let (config, plugin) = (data::look(), logic::key::plugin(&data::manifest()).to_owned());
+    let (has_key, has_look) = (logic::key::is_there(&config, &plugin), logic::sidebar::is_in_use(&config));
+    let hidden = if config.text.is_none() { data::cant_read(&config.path) } else { None };
+    Ours { path: config.path, plugin, has_key, has_look, hidden }
+}
+
+impl Ours {
+    /// Which plugin of herdr's it is.
+    pub fn plugin(&self) -> &str {
+        &self.plugin
+    }
+
+    /// Takes the key out, or says why it stays.
+    pub fn removes_key(&self) -> Result<(), String> {
+        let config = data::look();
+        let without = without_key(&config, &self.plugin)?;
+        data::write(&config, &without).map(drop).map_err(|error| view::unwritten(&config.path, &error))
+    }
+
+    /// The same for the look.
+    pub fn removes_look(&self) -> Result<(), String> {
+        match remove_look(&data::look()) {
+            Ok(_) => Ok(()),
+            Err(Stop::Said(why) | Stop::Wrong(why, _)) => Err(why),
+        }
+    }
+}
+
+/// The config without our key, or why that has to stay.
+fn without_key(config: &Config, plugin: &str) -> Result<String, String> {
+    let is_out = |text: &String| config.cant.is_none() && !text.contains(&format!("{plugin}.open"));
+    let without = config.without(&logic::key::lines(plugin)).filter(is_out);
+    without.ok_or_else(|| view::key::why_it_stays(&config.path, config.cant))
+}
+
 fn end(done: Done) -> ! {
     let status = match &done {
         Ok(_) => 0,
@@ -142,8 +189,7 @@ fn key(words: &[&str], answer: &mut dyn FnMut(&str) -> Option<String>) -> Done {
         },
         Call::Remove if !is_there => Ok(view::is_not_there(path)),
         Call::Remove => {
-            let is_out = |text: &String| config.cant.is_none() && !text.contains(&format!("{plugin}.open"));
-            let Some(without) = config.without(&lines).filter(is_out) else { return wrong(view::stays(path, config.cant)) };
+            let without = without_key(&config, plugin).or_else(|why| wrong(view::stays(&why)))?;
             let kept = data::write(&config, &without).or_else(|error| wrong(view::cant_write(path, &error)))?;
             Ok(view::removed(path, kept.as_deref(), herdr::reload_config()))
         }

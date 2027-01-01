@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # From nothing to a coordinator that says hello, with the real downloads, the real herdr and the real
 # Claude Code, in a throwaway home with a herdr of its own. Only Claude's API is a stand-in, and the
-# Heel that is installed is this checkout. CI runs it on a Mac and in a clean Linux
-# (.github/workflows/install.yml), and each week, as herdr and its plugins change. Then the same install once more as a
-# plugin of herdr. It takes about two minutes, and leaves nothing behind.
+# Heel that is installed is this checkout. CI runs it in a clean Linux when something changes that it goes by
+# (.github/workflows/install.yml), and on a Mac before each release (release.yml). Then the same install once more as a plugin of herdr.
+# It takes about two minutes, and leaves nothing behind.
 #
 #   tests/from-nothing.sh             here, with Homebrew out of sight
 #   tests/from-nothing.sh --no-git    where git is missing on a Linux: it only has to say so
@@ -34,8 +34,21 @@ has() { [[ $out == *"$1"* ]] || fail "it doesn't say: $1"; }
 snapshot() { (cd "$HOME" && find . | sort | cksum); }
 in_terminal() { python3 -I "$root/tests/terminal.py" "$@" 2>&1; }
 
+# publishes <key> <program>: as CI does it, but only for this run.
+publishes() {
+  mkdir -p "$work/panes/panes-$1" "$work/panes/panes-newest"; export HEEL_PANES_URL="file://$work/panes"
+  echo "$1" >"$work/panes/panes-newest/key"
+  (cd "$work/panes/panes-$1" && for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
+    cp "$2" "heel-$name"; sha256sum "heel-$name" 2>/dev/null || shasum -a 256 "heel-$name"
+  done >SHA256SUMS)
+}
+
 if [[ ${1:-} == --no-git ]]; then
-  before=$(snapshot)
+  before=$(snapshot) out=""
+  # Without git, nobody can tell which program belongs to a checkout. There is only one, as a build takes the others away.
+  built=$(find "$root/dashboard/bin" -name 'heel-*' -type f)
+  [[ -x $built ]] || fail "there isn't one program here: run dashboard/build.sh first"
+  publishes "${built##*-}" "$built"
   out=$(bash "$root/get.sh" --yes 2>&1) && fail "it went on without git"
   has "git is missing, and only your system can install it"; has "apt-get install -y git"
   [[ $(snapshot) == "$before" ]] || fail "it changed something"
@@ -54,10 +67,7 @@ if ! curl -fsSLI -o /dev/null "https://github.com/eozsahin1993/herdr-heel/releas
   built="$root/dashboard/bin/heel-$key" out=""
   [[ -x $built ]] || fail "the program $key isn't published, and not built here either: run dashboard/build.sh first"
   echo "note  the program $key isn't published, so this has the one that was built here"
-  mkdir -p "$work/panes/panes-$key"; export HEEL_PANES_URL="file://$work/panes"
-  (cd "$work/panes/panes-$key" && for name in macos-arm64 macos-x86_64 linux-arm64 linux-x86_64; do
-    cp "$built" "heel-$name"; sha256sum "heel-$name" 2>/dev/null || shasum -a 256 "heel-$name"
-  done >SHA256SUMS)
+  publishes "$key" "$built"
 fi
 # shellcheck disable=SC2016  # that bash's own arguments
 get=(bash -c 'cat "$1" | bash -s -- --main "${@:2}"' _ "$root/get.sh")

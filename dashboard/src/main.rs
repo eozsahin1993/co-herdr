@@ -41,6 +41,11 @@
 //!     heel cleanup <words>...                   what /heel cleanup says and does, for skills/heel/cleanup.sh
 //!     heel status-line                          Claude Code's status line, for dashboard/status-line.sh
 //!     heel install <clone> <words>...           links that clone of Heel into place, for install.sh
+//!     heel version <clone>                      what `heel --version` says of that clone of Heel
+//!     heel update <clone> <words>...            gets the latest version into it: `heel update`
+//!     heel uninstall <clone> <words>...         takes away what an install put in place: `heel uninstall`
+//!     heel get <folder> <clone> <words>...      gets Heel and what it needs, for get.sh: with a folder for temporary files, and the
+//!                                               clone that get.sh is in, if any
 //!     heel settings.sh <folder> <words>...      what skills/heel-settings/settings.sh does with those words, for the
 //!                                               settings in that folder
 //!
@@ -57,6 +62,7 @@ mod bell;
 mod cleanup;
 mod colors;
 mod coordinator;
+mod get;
 mod go;
 mod guard;
 mod handover;
@@ -94,6 +100,8 @@ mod text;
 mod time;
 mod topic;
 mod ui;
+mod uninstall;
+mod update;
 mod usage;
 mod version;
 mod wait_agent;
@@ -165,9 +173,14 @@ pub fn print(text: &str) {
     let _ = writeln!(io::stdout(), "{text}"); // to a pipe that is gone: nobody reads it
 }
 
+/// The same where errors go. That can be gone too, as with a window that is closed: then `eprintln!` would break this off halfway.
+pub fn warn(text: &str) {
+    let _ = writeln!(io::stderr(), "{text}");
+}
+
 /// Ends it, with what went wrong.
 pub fn fail(text: &str) -> ! {
-    eprintln!("{text}");
+    warn(text);
     exit(1)
 }
 
@@ -195,6 +208,12 @@ fn main() {
         ["start-coordinator", ref words @ ..] => open::skill(words),
         ["init", ref words @ ..] => init::run(By::Init, words),
         ["install", here, ref words @ ..] => install::run(here, words),
+        ["version" | "update" | "uninstall"] => exit(0), // bin/heel asks whether this knows the word
+        ["version", clone, ref words @ ..] => version::run(clone, words),
+        ["update", clone, ref words @ ..] => update::run(clone, words),
+        ["uninstall", clone, ref words @ ..] => uninstall::run(clone, words),
+        ["get"] => exit(0), // get.sh asks whether this knows the word
+        ["get", temp, mine, ref words @ ..] => get::run(temp, mine, words),
         ["coordinator", ref words @ ..] => init::run(By::Name, words),
         ["sidebar", ref words @ ..] => herdr_config::run_sidebar(words),
         ["key", ref words @ ..] => herdr_config::run_key(words),

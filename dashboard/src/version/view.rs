@@ -2,6 +2,10 @@
 
 use super::logic::{At, Since};
 
+pub fn wrong(word: &str) -> String {
+    format!("heel: --version doesn't know {word}. See: heel help --version")
+}
+
 pub fn unknown(clone: &str) -> String {
     format!("Heel, version unknown: {clone} isn't a git clone")
 }
