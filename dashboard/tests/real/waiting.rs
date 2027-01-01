@@ -463,14 +463,14 @@ fn without_github_git_tells_of_the_merge() {
 #[test]
 fn a_new_branch_is_not_taken_for_a_merged_one() {
     let c = Two::new();
-    c.worktree("feat/new");
+    let new = c.worktree("feat/new");
     c.passes("heel topic feat/b waits feat/new");
     c.stands("open");
     // Nor one that only has what is new in main.
     commit(&c, &c.repo, "work");
     c.passes("git push -q origin main");
-    c.passes("git fetch -q origin main:feat/newer");
-    c.passes("heel topic feat/b waits feat/newer");
+    c.passes(["git", "-C", &new.to_string_lossy(), "merge", "-q", "main"]);
+    assert_eq!(c.commit("feat/new"), c.commit("main"));
     c.stands("open");
 }
 
