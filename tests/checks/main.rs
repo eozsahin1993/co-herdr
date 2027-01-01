@@ -5,6 +5,7 @@ mod as_merged;
 mod at_github;
 mod before_push;
 mod check;
+mod get;
 mod heel;
 mod install;
 mod release;

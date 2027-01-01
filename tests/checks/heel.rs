@@ -81,6 +81,11 @@ impl Snapshot {
         Snapshot(all)
     }
 
+    /// But for what git keeps for itself, which can change by a look at it.
+    pub fn without_git(self) -> Self {
+        Snapshot(self.0.into_iter().filter(|line| !line.contains("/.git/")).collect())
+    }
+
     /// Nothing there has changed since then.
     #[track_caller]
     pub fn is(&self, now: &Snapshot) {
@@ -121,9 +126,14 @@ impl Check {
 
     /// This checkout in that folder, as a clone would be.
     pub fn copies(&self, folder: impl AsRef<Path>) -> String {
+        self.copies_by("git", folder)
+    }
+
+    /// The same where the PATH may have no git, or not the real one.
+    pub fn copies_by(&self, git: &str, folder: impl AsRef<Path>) -> String {
         let folder = self.t.join(folder).to_string_lossy().into_owned();
-        let copies = r#"mkdir -p "$2" && cd "$1" && git ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null | tar xf - -C "$2""#;
-        self.tells(["bash", "-c", copies, "_", &root().to_string_lossy(), &folder]);
+        let copies = r#"mkdir -p "$2" && cd "$1" && "$3" ls-files -z --cached --others --exclude-standard | xargs -0 tar cf - 2>/dev/null | tar xf - -C "$2""#;
+        self.tells(["bash", "-c", copies, "_", &root().to_string_lossy(), &folder, git]);
         folder
     }
 
@@ -140,14 +150,19 @@ impl Check {
 
     /// The same with that checksum, right or wrong.
     pub fn publishes_with(&self, clone: &str, sum: &str) {
+        self.puts_at_github(&self.key_of(clone), program(), sum);
+    }
+
+    /// This file as the program of that key.
+    pub fn puts_at_github(&self, key: &str, file: &str, sum: &str) {
         self.set("HEEL_PANES_URL", format!("file://{}", self.at("panes")));
-        let (folder, mut sums) = (format!("panes/panes-{}", self.key_of(clone)), String::new());
+        let (folder, mut sums) = (format!("panes/panes-{key}"), String::new());
         for machine in ["macos-arm64", "macos-x86_64", "linux-arm64", "linux-x86_64"] {
             sums += &format!("{sum}  heel-{machine}\n");
         }
         self.write(format!("{folder}/SHA256SUMS"), sums);
         for machine in ["macos-arm64", "macos-x86_64", "linux-arm64", "linux-x86_64"] {
-            fs::copy(program(), self.t.join(&folder).join(format!("heel-{machine}"))).expect("can't copy the program");
+            fs::copy(file, self.t.join(&folder).join(format!("heel-{machine}"))).expect("can't copy the program");
         }
     }
 
@@ -169,17 +184,25 @@ impl Check {
     /// From here on, besides the made-up ones, there are only the system's own commands and these: as links in a folder of the check. So
     /// nothing that runs can come upon what is installed on this computer, above all its Heel.
     pub fn has_only(&self, tools: &[&str]) {
-        let path = self.var("PATH");
-        let fakes = root().join("tests/fakes");
-        let folder = self.t.join("tools");
+        self.links_systems("tools", tools, &[]);
+        self.set("PATH", format!("{}:{}", root().join("tests/fakes").display(), self.at("tools")));
+    }
+
+    /// Those links, in a new folder of the check: to the system's own commands and some more, but not to these.
+    pub fn links_systems(&self, folder: &str, and: &[&str], but: &[&str]) {
+        let (path, fakes, folder) = (self.var("PATH"), root().join("tests/fakes"), self.t.join(folder));
         fs::create_dir(&folder).expect("can't make the folder");
-        for name in SYSTEMS.split_whitespace().chain(tools.iter().copied()) {
+        for name in SYSTEMS.split_whitespace().chain(and.iter().copied()).filter(|name| !but.contains(name)) {
             let mut all = std::env::split_paths(&path).filter(|folder| *folder != fakes).map(|folder| folder.join(name));
             if let Some(file) = all.find(|file| file.is_file()) {
                 std::os::unix::fs::symlink(file, folder.join(name)).expect("can't link it");
             }
         }
-        self.set("PATH", format!("{}:{}", fakes.display(), folder.display()));
+    }
+
+    /// That of root may do anything, so nothing can be in its way.
+    pub fn is_root(&self) -> bool {
+        self.tells("id -u") == "0"
     }
 
     /// Where the real command of that name is, past the made-up ones.

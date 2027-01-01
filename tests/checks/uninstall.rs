@@ -176,11 +176,6 @@ impl Heel {
         self.in_git("commit -q --allow-empty -m mine");
     }
 
-    /// That of root may do anything, so nothing can be in its way.
-    fn is_root(&self) -> bool {
-        self.tells("id -u") == "0"
-    }
-
     /// A commit in a pack of its own, and HEAD at the release, so that git needs neither. The pack's path, without an ending.
     fn has_a_pack(&self) -> String {
         self.commits();
