@@ -45,6 +45,7 @@ jobs:
           'dashboard/src'
           'dashboard/*.sh'
           'agents/*.rs'
+          'tools'
           '.github/workflows/panes.yml'
       - id: tried
         run: tools/run.sh tried
